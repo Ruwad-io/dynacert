@@ -17,6 +17,7 @@ pub mod cube_cones;
 pub mod degenerate;
 pub mod dulac;
 pub mod flow;
+pub mod focal;
 pub mod fourier;
 pub mod gluing;
 pub mod graph;
