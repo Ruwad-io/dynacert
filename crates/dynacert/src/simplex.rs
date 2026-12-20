@@ -52,14 +52,6 @@ impl Num for Iv {
     }
 }
 
-fn assert_finite(v: &Iv) {
-    assert!(v.lo.is_finite() && v.hi.is_finite() && v.lo <= v.hi, "non-finite interval");
-}
-
-// ---------------------------------------------------------------- data
-fn q(s: &str) -> Rational {
-    s.parse::<Rational>().expect("rational")
-}
 fn qi(i: i64) -> Rational {
     Rational::from(i)
 }
@@ -90,7 +82,7 @@ struct Ctx {
     lattice: HashMap<(usize, usize), (Vec<Vec<Rational>>, Vec<Vec<Rational>>)>,
 }
 
-fn exact_inverse(m: &[Vec<Rational>]) -> Vec<Vec<Rational>> {
+fn exact_inverse(m: &[Vec<Rational>]) -> Option<Vec<Vec<Rational>>> {
     let n = m.len();
     let mut a: Vec<Vec<Rational>> = m
         .iter()
@@ -104,7 +96,7 @@ fn exact_inverse(m: &[Vec<Rational>]) -> Vec<Vec<Rational>> {
         })
         .collect();
     for c in 0..n {
-        let pv = (c..n).find(|&r| a[r][c].cmp0() != std::cmp::Ordering::Equal).expect("singular matrix");
+        let pv = (c..n).find(|&r| a[r][c].cmp0() != std::cmp::Ordering::Equal)?;
         a.swap(c, pv);
         let d = a[c][c].clone();
         for x in a[c].iter_mut() {
@@ -120,7 +112,7 @@ fn exact_inverse(m: &[Vec<Rational>]) -> Vec<Vec<Rational>> {
             }
         }
     }
-    a.into_iter().map(|r| r[n..].to_vec()).collect()
+    Some(a.into_iter().map(|r| r[n..].to_vec()).collect())
 }
 
 fn factorial(n: usize) -> Integer {
@@ -184,7 +176,7 @@ fn lattice(nn: usize, m1: usize) -> (Vec<Vec<Rational>>, Vec<Vec<Rational>>) {
         }
         cm.push(row);
     }
-    (lam, exact_inverse(&cm))
+    (lam, exact_inverse(&cm).expect("invertible Bernstein basis"))
 }
 
 // ---------------------------------------------------------------- generic computation
@@ -341,6 +333,10 @@ fn check_modulo(f: &Face, layer: i64, p: i64) {
 }
 
 impl Ctx {
+    fn valid_vertices(&self, s: &[usize], layer: i64) -> bool {
+        (0..self.p).contains(&layer)
+            && s.iter().all(|&v| self.idx.get(v).is_some_and(|ix| ix[0] == layer || ix[0] == (layer + 1) % self.p))
+    }
     fn x(&self, v: usize) -> &Vec<Rational> {
         &self.pi[v]
     }
@@ -359,7 +355,7 @@ impl Ctx {
         &self,
         simp: &[usize],
         layer: i64,
-    ) -> (Vec<Vec<Rational>>, Vec<Vec<Rational>>, Vec<Vec<Rational>>, Vec<Rational>) {
+    ) -> Option<(Vec<Vec<Rational>>, Vec<Vec<Rational>>, Vec<Vec<Rational>>, Vec<Rational>)> {
         let n = self.n;
         let xs: Vec<Vec<Rational>> = simp.iter().map(|&v| self.x(v).clone()).collect();
         let qs: Vec<Vec<Rational>> = simp.iter().map(|&v| self.param(v, layer)).collect();
@@ -367,7 +363,7 @@ impl Ctx {
             (0..n).map(|r| (1..=n).map(|c| Rational::from(&xs[c][r] - &xs[0][r])).collect()).collect();
         let qe: Vec<Vec<Rational>> =
             (0..n).map(|r| (1..=n).map(|c| Rational::from(&qs[c][r] - &qs[0][r])).collect()).collect();
-        let qinv = exact_inverse(&qe);
+        let qinv = exact_inverse(&qe)?;
         let jm: Vec<Vec<Rational>> = (0..n)
             .map(|r| {
                 (0..n)
@@ -381,8 +377,8 @@ impl Ctx {
                     .collect()
             })
             .collect();
-        let gth = exact_inverse(&jm)[0].clone();
-        (xs, qs, jm, gth)
+        let gth = exact_inverse(&jm)?[0].clone();
+        Some((xs, qs, jm, gth))
     }
 }
 
@@ -476,14 +472,14 @@ fn cv<T: Num>(m: &[Vec<Rational>]) -> Vec<Vec<T>> {
 }
 
 /// (Lmin, Mmin, Omax, defects) for a simplex of the zone
-fn zone_one<T: Num>(ctx: &Ctx, pr: &Prep<T>, f: &Face, ft: &FaceT<T>, ti: usize) -> (T, T, T, usize) {
+fn zone_one<T: Num>(ctx: &Ctx, pr: &Prep<T>, f: &Face, ft: &FaceT<T>, ti: usize) -> Result<(T, T, T, usize), String> {
     let n = ctx.n;
     let m = n - 1;
     let (nl, nmm) = if f.k == 1 { (f.d - 1 + ctx.deg_v, f.d - 1) } else { (f.d + ctx.deg_v, f.d) };
     let simp = &ctx.simp[ti];
     let layer = ctx.cell0[ti];
     check_modulo(f, layer, ctx.p);
-    let (xs, qs, jm, gth) = ctx.geom(simp, layer);
+    let (xs, qs, jm, gth) = ctx.geom(simp, layer).ok_or("simplex: singular zone geometry")?;
     let xs: Vec<Vec<T>> = cv(&xs);
     let ths: Vec<T> = qs.iter().map(|q| T::from_q(&q[0])).collect();
     let jm: Vec<Vec<T>> = cv(&jm);
@@ -543,7 +539,7 @@ fn zone_one<T: Num>(ctx: &Ctx, pr: &Prep<T>, f: &Face, ft: &FaceT<T>, ti: usize)
             }
         }
     }
-    (b, bt, om, bad)
+    Ok((b, bt, om, bad))
 }
 
 fn sign_one<T: Num>(
@@ -590,7 +586,7 @@ fn global_one<T: Num>(ctx: &Ctx, pr: &Prep<T>, ti: usize) -> (i32, Option<T>, us
     if sgn == 0 {
         return (0, None, 1);
     }
-    let (_, _, _, gth) = ctx.geom(simp, layer);
+    let (_, _, _, gth) = ctx.geom(simp, layer).expect("nonzero determinants checked");
     let gth: Vec<T> = gth.iter().map(T::from_q).collect();
     let xst: Vec<Vec<T>> = cv(&xs);
     let ths: Vec<T> = qs.iter().map(|q| T::from_q(&q[0])).collect();
@@ -618,30 +614,35 @@ fn reduce_min<T: Num>(a: Option<T>, b: Option<T>) -> Option<T> {
     }
 }
 
-fn run<T: Num>(ctx: &Ctx, faces: &[Face], tasks: &Value, mode: &str) -> Value {
+fn run<T: Num>(ctx: &Ctx, faces: &[Face], tasks: &Value, mode: &str) -> Result<Value, String> {
     let pr: Prep<T> = prep(ctx, faces);
     let mut out = serde_json::Map::new();
     let t0 = Instant::now();
     for (fi, f) in faces.iter().enumerate() {
         let ft = &pr.faces[fi];
         let tk = &tasks["faces"][fi];
-        let zone: Vec<usize> = tk["zone"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as usize).collect();
-        let items = |key: &str| -> Vec<(Vec<usize>, i64)> {
-            tk[key]
-                .as_array()
-                .unwrap()
+        let name = tk["name"].as_str().ok_or("simplex: face name missing")?;
+        let zone = indices(&tk["zone"])?;
+        if zone.is_empty() || zone.iter().any(|&i| i >= ctx.simp.len()) {
+            return Err("simplex: empty or invalid zone".into());
+        }
+        let items = |key: &str| -> Result<Vec<(Vec<usize>, i64)>, String> {
+            array(&tk[key])?
                 .iter()
                 .map(|it| {
-                    (
-                        it[0].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as usize).collect(),
-                        it[1].as_i64().unwrap(),
-                    )
+                    let s = indices(&it[0])?;
+                    let l = signed(&it[1])?;
+                    if !(ctx.n..=ctx.n + 1).contains(&s.len()) || !ctx.valid_vertices(&s, l) {
+                        return Err("simplex: invalid face vertices or layer".into());
+                    }
+                    Ok((s, l))
                 })
                 .collect()
         };
-        let inter = items("inter");
-        let fac = items("fac");
-        let rz: Vec<(T, T, T, usize)> = zone.par_iter().map(|&ti| zone_one(ctx, &pr, f, ft, ti)).collect();
+        let inter = items("inter")?;
+        let fac = items("fac")?;
+        let rz: Vec<(T, T, T, usize)> =
+            zone.par_iter().map(|&ti| zone_one(ctx, &pr, f, ft, ti)).collect::<Result<_, _>>()?;
         let ri: Vec<(T, usize)> = inter.par_iter().map(|(s, l)| sign_one(ctx, &pr, f, ft, s, *l, true)).collect();
         let ro: Vec<(T, usize)> = fac.par_iter().map(|(s, l)| sign_one(ctx, &pr, f, ft, s, *l, false)).collect();
         let l = rz.iter().map(|r| r.0.clone()).fold(None, |a, b| reduce_min(a, Some(b))).unwrap();
@@ -657,7 +658,7 @@ fn run<T: Num>(ctx: &Ctx, faces: &[Face], tasks: &Value, mode: &str) -> Value {
         let bad: usize = rz.iter().map(|r| r.3).sum::<usize>()
             + ri.iter().map(|r| r.1).sum::<usize>()
             + ro.iter().map(|r| r.1).sum::<usize>();
-        out.insert(tk["name"].as_str().unwrap().to_string(), json!({"L": l.to_json(), "M": mm.to_json(), "O": om.to_json(),
+        out.insert(name.to_string(), json!({"L": l.to_json(), "M": mm.to_json(), "O": om.to_json(),
             "I": i.map(|v| v.to_json()), "Oo": oo.map(|v| v.to_json()), "defects": bad, "t": t0.elapsed().as_secs_f64()}));
         eprintln!("{} {} {:.2} s", mode, tk["name"], t0.elapsed().as_secs_f64());
     }
@@ -673,140 +674,161 @@ fn run<T: Num>(ctx: &Ctx, faces: &[Face], tasks: &Value, mode: &str) -> Value {
         res["global"] = json!({"positives": pos, "negatives": neg, "degenerate_cases": zer, "theta_min": thmin.map(|t| t.to_json()), "defects": badg});
     }
     res["t"] = json!(t0.elapsed().as_secs_f64());
-    res
+    Ok(res)
 }
 
-/// Run a verification. `Err` = refused input (the binary then exits with code 2, like verif_rs).
+fn array(v: &Value) -> Result<&[Value], String> {
+    v.as_array().map(Vec::as_slice).ok_or_else(|| "simplex: expected an array".into())
+}
+
+fn index(v: &Value) -> Result<usize, String> {
+    v.as_u64().and_then(|u| usize::try_from(u).ok()).ok_or_else(|| "simplex: expected an index".into())
+}
+
+fn signed(v: &Value) -> Result<i64, String> {
+    v.as_i64().ok_or_else(|| "simplex: expected an integer".into())
+}
+
+fn ints(v: &Value) -> Result<Vec<i64>, String> {
+    array(v)?.iter().map(signed).collect()
+}
+
+fn indices(v: &Value) -> Result<Vec<usize>, String> {
+    array(v)?.iter().map(index).collect()
+}
+
+fn degree(e: &[usize]) -> Result<usize, String> {
+    e.iter()
+        .try_fold(0usize, |a, b| a.checked_add(*b))
+        .filter(|&d| d <= u32::MAX as usize)
+        .ok_or_else(|| "simplex: degree overflow".into())
+}
+
+fn parse_face(f: &Value) -> Result<Face, String> {
+    let qq = u32::try_from(index(&f["Q"])?).map_err(|_| "simplex: Q overflow")?;
+    let c = array(&f["centers_2p10"])?
+        .iter()
+        .map(|r| Ok(ints(r)?.into_iter().map(|c| Rational::from((c, 1024))).collect()))
+        .collect::<Result<_, String>>()?;
+    let sinv = ints(&f["log2S"])?
+        .into_iter()
+        .map(|e| {
+            let shift = u32::try_from(e.unsigned_abs()).map_err(|_| "simplex: scale overflow")?;
+            let power = Integer::from(1) << shift;
+            Ok(if e >= 0 { Rational::from((1, power)) } else { Rational::from(power) })
+        })
+        .collect::<Result<_, String>>()?;
+    let coef = array(&f["coef"])?
+        .iter()
+        .map(|c| {
+            let num = Integer::from_str_radix(&c.to_string(), 10).map_err(|_| "simplex: invalid coefficient")?;
+            Ok(Rational::from((num, Integer::from(1) << qq)))
+        })
+        .collect::<Result<_, String>>()?;
+    Ok(Face {
+        j: index(&f["j"])?,
+        sign: signed(&f["sign"])?,
+        eps: signed(&f["eps"])?,
+        k: index(&f["K"])?,
+        d: index(&f["d"])?,
+        nu: ints(&f["nodes"])?,
+        c,
+        sinv,
+        ex: array(&f["monomials"])?.iter().map(indices).collect::<Result<_, _>>()?,
+        coef,
+    })
+}
+
+/// Run a verification. Invalid data are refused before indexing mesh arrays or evaluating the field.
 pub fn run_check(data: &Value, mode: &str) -> Result<Value, String> {
     let mode = crate::legacy::value("mode", mode);
-    let n = data["n"].as_u64().unwrap() as usize;
-    let den = Integer::from_str_radix(data["den"].as_str().unwrap(), 10).unwrap();
-    let ints = |v: &Value| -> Vec<i64> { v.as_array().unwrap().iter().map(|x| x.as_i64().unwrap()).collect() };
-    let pi: Vec<Vec<Rational>> = data["PI"]
-        .as_array()
-        .unwrap()
+    if !matches!(mode, "exact" | "interval") {
+        return Err("mode: exact or interval".into());
+    }
+    let n = index(&data["n"])?;
+    let p = signed(&data["p"])?;
+    let den = Integer::from_str_radix(data["den"].as_str().ok_or("simplex: denominator expected")?, 10)
+        .map_err(|_| "simplex: invalid denominator")?;
+    if den == 0 || n == 0 || n >= u32::MAX as usize || !(1..=i64::from(u32::MAX)).contains(&p) {
+        return Err("simplex: invalid dimension, period or denominator".into());
+    }
+    let pi: Vec<Vec<Rational>> = array(&data["PI"])?
         .iter()
-        .map(|r| ints(r).into_iter().map(|c| Rational::from((Integer::from(c), den.clone()))).collect())
-        .collect();
-    let terms: Vec<Vec<(Vec<usize>, Rational)>> = data["terms"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|t| {
-            t.as_array()
-                .unwrap()
-                .iter()
-                .map(|mc| {
-                    (
-                        mc[0].as_array().unwrap().iter().map(|e| e.as_u64().unwrap() as usize).collect(),
-                        q(mc[1].as_str().unwrap()),
-                    )
-                })
-                .collect()
+        .map(|r| Ok(ints(r)?.into_iter().map(|c| Rational::from((Integer::from(c), den.clone()))).collect()))
+        .collect::<Result<_, String>>()?;
+    let idx: Vec<Vec<i64>> = array(&data["idx"])?.iter().map(ints).collect::<Result<_, _>>()?;
+    let n32: Vec<Rational> = ints(&data["N32"])?.into_iter().map(|c| Rational::from((c, 32))).collect();
+    if pi.is_empty()
+        || pi.len() != idx.len()
+        || pi.iter().any(|r| r.len() != n)
+        || idx.iter().any(|r| {
+            r.len() != n || !(0..p).contains(&r[0]) || r[1..].iter().any(|&v| v < 0 || v as usize >= n32.len())
         })
-        .collect();
-    let deg_v = terms.iter().flat_map(|t| t.iter().map(|(m, _)| m.iter().sum::<usize>())).max().unwrap();
-    let faces: Vec<Face> = data["faces"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|f| {
-            let qq = f["Q"].as_u64().unwrap() as u32;
-            Face {
-                j: f["j"].as_u64().unwrap() as usize,
-                sign: f["sign"].as_i64().unwrap(),
-                eps: f["eps"].as_i64().unwrap(),
-                k: f["K"].as_u64().unwrap() as usize,
-                d: f["d"].as_u64().unwrap() as usize,
-                nu: ints(&f["nodes"]),
-                c: f["centers_2p10"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|r| ints(r).into_iter().map(|c| Rational::from((c, 1024))).collect())
-                    .collect(),
-                sinv: ints(&f["log2S"])
-                    .into_iter()
-                    .map(|e| {
-                        if e >= 0 {
-                            Rational::from((1, Integer::from(1) << (e as u32)))
-                        } else {
-                            Rational::from(Integer::from(1) << ((-e) as u32))
-                        }
-                    })
-                    .collect(),
-                ex: f["monomials"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|e| e.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as usize).collect())
-                    .collect(),
-                coef: f["coef"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|c| {
-                        Rational::from((Integer::from_str_radix(&c.to_string(), 10).unwrap(), Integer::from(1) << qq))
-                    })
-                    .collect(),
+    {
+        return Err("simplex: invalid grid dimensions or index".into());
+    }
+    let simp: Vec<Vec<usize>> = array(&data["simp"])?.iter().map(indices).collect::<Result<_, _>>()?;
+    let cell0 = ints(&data["cell0"])?;
+    let mut deg_v = 0;
+    let mut terms = Vec::new();
+    for t in array(&data["terms"])? {
+        let mut row = Vec::new();
+        for mc in array(t)? {
+            let e = indices(&mc[0])?;
+            if e.len() != n {
+                return Err("simplex: field exponent dimension".into());
             }
-        })
-        .collect();
-    // Shape check (same rule as forme_face of exact.py, plus the mesh indices): a malformed input
-    // stops the kernel with a message (code 2), never an out-of-bounds access.
-    let nv = data["PI"].as_array().unwrap().len();
-    let n32 = data["N32"].as_array().unwrap().len();
-    let refuse = |m: String| -> Result<Value, String> { Err(m) };
+            deg_v = deg_v.max(degree(&e)?);
+            let c = mc[1]
+                .as_str()
+                .ok_or("simplex: expected rational string")?
+                .parse::<Rational>()
+                .map_err(|_| "simplex: invalid rational")?;
+            row.push((e, c));
+        }
+        terms.push(row);
+    }
+    if terms.len() != n || terms.iter().all(Vec::is_empty) {
+        return Err("simplex: missing field terms".into());
+    }
+    let mut ctx = Ctx { n, p, pi, idx, n32, simp, cell0, terms, deg_v, lattice: HashMap::new() };
+    if ctx.simp.is_empty()
+        || ctx.simp.len() != ctx.cell0.len()
+        || !ctx.simp.iter().zip(&ctx.cell0).all(|(s, &l)| s.len() == n + 1 && ctx.valid_vertices(s, l))
+    {
+        return Err("simplex: invalid mesh or layer".into());
+    }
+    let faces: Vec<Face> = array(&data["faces"])?.iter().map(parse_face).collect::<Result<_, _>>()?;
     for (fi, f) in faces.iter().enumerate() {
-        let nm = f.ex.len();
-        if f.k < 1 || f.nu.len() != f.k || f.c.len() != f.k || f.sinv.len() != f.k || f.coef.len() != f.k * nm {
-            return refuse(format!("face {}: lengths", fi));
+        if f.k == 0
+            || f.nu.len() != f.k
+            || f.c.len() != f.k
+            || f.sinv.len() != f.k
+            || f.k.checked_mul(f.ex.len()) != Some(f.coef.len())
+        {
+            return Err(format!("face {fi}: lengths"));
         }
-        if f.j + 1 >= n || !(f.eps == 1 || f.eps == -1) || !(f.sign == 1 || f.sign == -1) || f.d < 1 {
-            return refuse(format!("face {}: j, eps, sign or d", fi));
+        if f.j >= n - 1
+            || !matches!(f.eps, -1 | 1)
+            || !matches!(f.sign, -1 | 1)
+            || f.d == 0
+            || f.d > (u32::MAX as usize).saturating_sub(deg_v.max(1))
+        {
+            return Err(format!("face {fi}: j, eps, sign or d"));
         }
-        if f.c.iter().any(|c| c.len() != n) {
-            return refuse(format!("face {}: center", fi));
+        if f.c.iter().any(|c| c.len() != n)
+            || f.ex.iter().any(|e| e.len() != n || degree(e).ok().is_none_or(|d| d > f.d))
+        {
+            return Err(format!("face {fi}: center or monomial"));
         }
-        if f.ex.iter().any(|e| e.len() != n || e.iter().sum::<usize>() > f.d) {
-            return refuse(format!("face {}: monomial of degree > d", fi));
-        }
-        let p = data["p"].as_i64().unwrap();
         if f.nu.iter().any(|&v| v < 0 || v >= p) || f.nu.windows(2).any(|w| w[0] >= w[1]) {
-            return refuse(format!("face {}: nodes", fi));
+            return Err(format!("face {fi}: nodes"));
         }
     }
-    for r in data["simp"].as_array().unwrap() {
-        for v in r.as_array().unwrap() {
-            if v.as_u64().is_none_or(|v| v as usize >= nv) {
-                return refuse("simplex: vertex outside the mesh".into());
-            }
-        }
+    let tasks = &data["tasks"];
+    if tasks["global"].as_bool().is_none() || (!faces.is_empty() && array(&tasks["faces"])?.len() != faces.len()) {
+        return Err("simplex: invalid tasks".into());
     }
-    for r in data["idx"].as_array().unwrap() {
-        for (t, v) in r.as_array().unwrap().iter().enumerate() {
-            if t > 0 && v.as_u64().is_none_or(|v| v as usize >= n32) {
-                return refuse("grid index".into());
-            }
-        }
-    }
-    let mut ctx = Ctx {
-        n,
-        p: data["p"].as_i64().unwrap(),
-        pi,
-        idx: data["idx"].as_array().unwrap().iter().map(&ints).collect(),
-        n32: ints(&data["N32"]).into_iter().map(|c| Rational::from((c, 32))).collect(),
-        simp: data["simp"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|r| ints(r).into_iter().map(|v| v as usize).collect())
-            .collect(),
-        cell0: data["cell0"].as_array().unwrap().iter().map(|v| v.as_i64().unwrap()).collect(),
-        terms,
-        deg_v,
-        lattice: HashMap::new(),
-    };
     let mut keys = vec![(deg_v, n + 1)];
     for f in &faces {
         if f.k == 1 {
@@ -824,25 +846,20 @@ pub fn run_check(data: &Value, mode: &str) -> Result<Value, String> {
     for k in keys {
         ctx.lattice.entry(k).or_insert_with(|| lattice(k.0, k.1));
     }
-    let res = match mode {
-        "exact" => run::<Rational>(&ctx, &faces, &data["tasks"], mode),
-        "interval" => {
-            let r = run::<Iv>(&ctx, &faces, &data["tasks"], mode);
-            // guard: no non-finite bound
-            fn walk(v: &Value) {
-                match v {
-                    Value::Array(a) if a.len() == 2 && a[0].is_f64() => {
-                        assert_finite(&Iv { lo: a[0].as_f64().unwrap(), hi: a[1].as_f64().unwrap() })
-                    }
-                    Value::Array(a) => a.iter().for_each(walk),
-                    Value::Object(o) => o.values().for_each(walk),
-                    _ => {}
-                }
-            }
-            walk(&r);
-            r
+    if mode == "exact" {
+        return run::<Rational>(&ctx, &faces, tasks, mode);
+    }
+    let report = run::<Iv>(&ctx, &faces, tasks, mode)?;
+    // Non-finite JSON numbers become null, so check both endpoints.
+    fn valid(v: &Value) -> bool {
+        match v {
+            Value::Array(a) => a.len() == 2 && matches!((a[0].as_f64(),a[1].as_f64()), (Some(lo),Some(hi)) if lo<=hi),
+            Value::Object(o) => o.values().all(valid),
+            _ => true,
         }
-        _ => return Err("mode: exact or interval".into()),
-    };
-    Ok(res)
+    }
+    if !valid(&report) {
+        return Err("simplex: invalid interval bound".into());
+    }
+    Ok(report)
 }

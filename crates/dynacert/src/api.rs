@@ -414,8 +414,15 @@ fn poly_affine(m: usize, v: &Value) -> Result<PolyXQ, String> {
     let mut mon = vec![];
     for t in v.as_array().ok_or("polynomial: list expected")? {
         let e = t[0].as_array().ok_or("polynomial: exponents expected")?;
+        if e.len() != 2 {
+            return Err("polynomial: two exponents expected".into());
+        }
         let (i, j) = (e[0].as_u64().ok_or("exponent")? as usize, e[1].as_u64().ok_or("exponent")? as usize);
-        mon.push(((i, j), qs(&t[1])?));
+        let coefficients = qs(&t[1])?;
+        if coefficients.len().saturating_sub(1) > m {
+            return Err("polynomial: affine coefficient too long".into());
+        }
+        mon.push(((i, j), coefficients));
     }
     Ok(PolyXQ::from_affine(m, &mon))
 }
@@ -428,6 +435,9 @@ fn box_param(d: &Value) -> Result<Vec<(Rational, Rational)>, String> {
 pub fn slice(d: &Value) -> Result<Value, String> {
     let (depth, exact_depth) = (u(d, "depth", 10), u(d, "exact_depth", 4));
     let n = d["n"].as_u64().ok_or("n missing")? as usize;
+    if n == 0 || d["slices"].as_array().is_none_or(Vec::is_empty) {
+        return Err("slice: positive dimension and nonempty slices required".into());
+    }
     let ch = crate::input::field(d, n)?;
     let trs = d["slices"]
         .as_array()
@@ -511,6 +521,9 @@ pub fn dulac(d: &Value) -> Result<Value, String> {
     }
     let r0 = q(&d["R0"])?;
     let hole = if d["hole"].is_null() { None } else { Some(q(&d["hole"])?) };
+    if r0 <= 0 || hole.as_ref().is_some_and(|r| r < &0 || r > &r0) {
+        return Err("dulac: invalid chart radii".into());
+    }
     let (depth, exact_depth) = (u(d, "depth", 30), u(d, "exact_depth", 6));
     // mode "F": prove F(x, y; q) > 0 directly on the charts (equilibria, Jacobian, …)
     let mp =
@@ -541,14 +554,24 @@ pub fn dulac(d: &Value) -> Result<Value, String> {
 pub fn staircase(d: &Value) -> Result<Value, String> {
     let m = d["m"].as_u64().ok_or("m missing")? as usize;
     let box_param = box_param(d)?;
+    if box_param.len() != m {
+        return Err("box of dimension m".into());
+    }
     let (p, qq, v) = (poly_affine(m, &d["P"])?, poly_affine(m, &d["Q"])?, poly_affine(m, &d["V"])?);
     let kappa = q(&d["kappa"])?;
     if kappa == 0 {
         return Err("κ ≠ 0".into());
     }
     let r0 = q(&d["R0"])?;
-    let rh = q(&d["hole_radius"])?.to_f64();
+    let radius = q(&d["hole_radius"])?;
+    let rh = radius.to_f64();
+    if r0 <= 0 || radius < 0 || radius > r0 || !rh.is_finite() {
+        return Err("staircase: invalid chart radii".into());
+    }
     let walks = u(d, "walks", 12);
+    if walks.checked_add(1).is_none() {
+        return Err("staircase: walks overflow".into());
+    }
     let (depth, exact_depth) = (u(d, "depth", 30), u(d, "exact_depth", 6));
     let mp = cherkas(&p, &qq, &v, &kappa);
     let (charts, corners) = degenerate::staircase_charts(&r0, rh, walks);
