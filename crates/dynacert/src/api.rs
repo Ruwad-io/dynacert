@@ -36,6 +36,7 @@ pub const COMMANDS: &[&str] = &[
     "gluing",
     "witness",
     "return_map",
+    "return_folds",
     "section",
     "lean_emul",
     "twist_cones",
@@ -91,6 +92,7 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         "witness" => crate::witness::call_json(d, &crate::witness::Rules::standard()),
         // certified first-return map around a focus (dynacert::flow::polar)
         "return_map" => return_(d),
+        "return_folds" => return_folds(d),
         "section" => crate::flow::section::section_json(d),
         "lean_emul" => crate::lean_emul::call_json(d, &crate::lean_emul::Rules::standard()),
         // certified cones of a twist map (conservative case, criterion C-K)
@@ -458,6 +460,131 @@ pub fn scale(d: &Value) -> Result<Value, String> {
 }
 
 // ---------- certified first return (dynacert::flow) ----------
+
+/// RP-Φ (THEORIE-RETOUR §7 quater) for UF-K (K4), one parameter (m = 1): no fold (F = ∂_sF = 0) of the displacement
+/// F(s, λ) of the polar return with s in the segments and λ in the box Q. Input: as `return_map` with m = 1, plus
+/// "lambda0" (rational in Q) and "alpha" (rational > 0). Hypothesis, certified elsewhere and stated in the output:
+/// ∂_λF ≥ α on the segments × Q (UF-K (K2) with a margin: `section` task "monotone", "margin" α). On a piece J:
+/// F(J, λ0) has a strict sign σ and |F(J, λ0)| ≤ M (order-2 Taylor form); then every zero of F over J lies in the
+/// band B = [λ0 − σM/α, λ0] ∩ Q, and the piece is cleared when 0 ∉ ∂_sF(J × B). Otherwise the piece is split.
+fn return_folds(d: &Value) -> Result<Value, String> {
+    use crate::arith::{Iv, Num};
+    use rayon::prelude::*;
+    if u(d, "m", 0) != 1 {
+        return Err("return_folds: m = 1 expected".into());
+    }
+    let pv = box_param(d)?;
+    let lam0 = crate::api::q(&d["lambda0"])?;
+    // α > 0: lower bound of ∂_λF on the segments × Q (hypothesis, certified by `section` task "monotone" with
+    // "margin" α)
+    let alpha = Iv::from_q(&crate::api::q(&d["alpha"])?).lo;
+    if !(alpha > 0.0) {
+        return Err("return_folds: alpha > 0 expected".into());
+    }
+    if lam0 < pv[0].0 || lam0 > pv[0].1 {
+        return Err("return_folds: lambda0 outside the box".into());
+    }
+    let terms = |v: &Value| -> Result<Vec<((usize, usize), Rational, Rational)>, String> {
+        let mut out = vec![];
+        for t in v.as_array().ok_or("polynomial: list expected")? {
+            let e = t[0].as_array().ok_or("polynomial: exponents expected")?;
+            let (i, j) = (e[0].as_u64().ok_or("exponent")? as usize, e[1].as_u64().ok_or("exponent")? as usize);
+            let c = qs(&t[1])?;
+            if c.len() != 2 {
+                return Err("return_folds: affine coefficient of length 2 expected".into());
+            }
+            out.push(((i, j), c[0].clone(), c[1].clone()));
+        }
+        Ok(out)
+    };
+    let (tp, tq) = (terms(&d["P"])?, terms(&d["Q"])?);
+    // the polar return with λ in [l1, l2] (exact rationals, outward rounding of c0 + c1 λ)
+    let ret = |l1: &Rational, l2: &Rational| -> Result<crate::flow::Return, String> {
+        let at = |t: &[((usize, usize), Rational, Rational)]| -> Vec<((usize, usize), Iv)> {
+            t.iter()
+                .map(|(e, c0, c1)| {
+                    let (a, b) =
+                        (Rational::from(c0 + &Rational::from(c1 * l1)), Rational::from(c0 + &Rational::from(c1 * l2)));
+                    let (lo, hi) = if a < b { (a, b) } else { (b, a) };
+                    (*e, Iv { lo: Iv::from_q(&lo).lo, hi: Iv::from_q(&hi).hi })
+                })
+                .collect()
+        };
+        crate::flow::Return::new_one(&at(&tp), &at(&tq))
+    };
+    let r0 = ret(&lam0, &lam0)?;
+    let rules = crate::flow::Rules::standard();
+    let mut segments = vec![];
+    for sg in d["segments"].as_array().ok_or("return_folds: segments missing")? {
+        let (a, b) = (Iv::from_q(&crate::api::q(&sg[0])?).lo, Iv::from_q(&crate::api::q(&sg[1])?).hi);
+        if !(0.0 < a && a < b) {
+            return Err("return_folds: segment 0 < a < b expected".into());
+        }
+        // pieces of the first level in parallel, then a depth-first split of each
+        let n0 = 64usize;
+        let firsts: Vec<(f64, f64)> = (0..n0)
+            .map(|i| {
+                (
+                    a + (b - a) * i as f64 / n0 as f64,
+                    if i + 1 == n0 { b } else { a + (b - a) * (i + 1) as f64 / n0 as f64 },
+                )
+            })
+            .collect();
+        let res: Vec<(usize, Vec<(f64, f64)>)> = firsts
+            .par_iter()
+            .map(|&(lo0, hi0)| {
+                let (mut cleared, mut left) = (0usize, vec![]);
+                let mut stack = vec![(lo0, hi0, 0usize)];
+                while let Some((lo, hi, k)) = stack.pop() {
+                    let ok = (|| -> Option<bool> {
+                        // σ = sign of F(J, λ0), M = max |F(J, λ0)| (order-2 Taylor form)
+                        let (f0, _) = r0.taylor2(lo, hi)?;
+                        let sigma = if f0.lo > 0.0 {
+                            1.0
+                        } else if f0.hi < 0.0 {
+                            -1.0
+                        } else {
+                            return Some(false);
+                        };
+                        let mag = f0.lo.abs().max(f0.hi.abs());
+                        // σ F(s, λ) ≥ σ F(s, λ0) on the side +σ of λ0, and σ F(s, λ) ≤ M − α |λ − λ0| on the side −σ:
+                        // every zero over J has |λ − λ0| ≤ M/α, on the side −σ: band B = [λ0 − σβ, λ0] ∩ Q, β ≥ M/α rounded up
+                        let beta = Rational::from_f64(mag / alpha * (1.0 + 4.0 * f64::EPSILON))?; // two roundings ≤ ½ ulp each
+                        let lb = Rational::from(&lam0 - &Rational::from(&beta * sigma as i32));
+                        let lb = if lb < pv[0].0 {
+                            pv[0].0.clone()
+                        } else if lb > pv[0].1 {
+                            pv[0].1.clone()
+                        } else {
+                            lb
+                        };
+                        let (l1, l2) = if lb < lam0 { (lb, lam0.clone()) } else { (lam0.clone(), lb) };
+                        let (_, fs) = ret(&l1, &l2).ok()?.taylor2(lo, hi)?;
+                        Some(fs.lo > 0.0 || fs.hi < 0.0)
+                    })()
+                    .unwrap_or(false);
+                    if ok {
+                        cleared += 1;
+                    } else if k >= rules.count_depth {
+                        left.push((lo, hi));
+                    } else {
+                        let m = 0.5 * (lo + hi);
+                        stack.push((m, hi, k + 1));
+                        stack.push((lo, m, k + 1));
+                    }
+                }
+                (cleared, left)
+            })
+            .collect();
+        let cleared: usize = res.iter().map(|r| r.0).sum();
+        let left: Vec<(f64, f64)> = res.into_iter().flat_map(|r| r.1).collect();
+        segments.push(json!({"a": sg[0], "b": sg[1], "pieces": cleared, "unresolved": left,
+                             "no_fold": left.is_empty()}));
+    }
+    Ok(json!({"segments": segments, "theorem": "RP-Phi", "lambda0": lam0.to_string(),
+              "hypothesis": format!("d F/d lambda > {} on the segments x box (UF-K K2 with margin), certified separately", d["alpha"]),
+              "rules": format!("{:?}", rules)}))
+}
 
 /// Input: {"m", "box" (if m > 0), "P", "Q" (same form as `dulac`, coefficients affine in m parameters),
 /// "segments": [["a", "b"], …]} (0 < a < b on the ray θ = 0). Output: per segment, exact number of zeros of the

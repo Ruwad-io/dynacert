@@ -230,13 +230,32 @@ impl Return {
     fn turn_with(&self, field: &Field, u0: &[Iv]) -> Option<(Vec<(Vec<Iv>, Iv)>, Vec<Iv>)> {
         let duration = two_pi();
         let mut n_steps = self.rules.steps_per_turn;
+        // first success: up to two doublings of the number of steps (a box that fails is cheaper to split)
+        let mut best = None;
         for _ in 0..=self.rules.doublings.min(2) {
             if let Some(t) = self.turn_n(field, u0, &duration, n_steps) {
-                return Some(t);
+                best = Some(t);
+                break;
             }
             n_steps *= 2;
         }
-        None
+        let mut best = best?;
+        // then the rule of THEORIE-RETOUR §7 ter.3 (step 1, in time): halve the step while it halves the width of
+        // the result (truncation error dominates); stop as soon as rounding or the width of the data dominates
+        let width = |u: &[Iv]| u[2..].iter().map(|x| x.hi - x.lo).sum::<f64>();
+        let scale = |u: &[Iv]| u[2..].iter().map(|x| x.lo.abs().max(x.hi.abs())).sum::<f64>();
+        for _ in 0..self.rules.doublings.min(2) {
+            // already at the rounding level of the values: halving the step cannot help
+            if width(&best.1) <= 1e3 * f64::EPSILON * scale(&best.1) {
+                break;
+            }
+            n_steps *= 2;
+            match self.turn_n(field, u0, &duration, n_steps) {
+                Some(t) if width(&t.1) < 0.5 * width(&best.1) => best = t,
+                _ => break,
+            }
+        }
+        Some(best)
     }
 
     fn turn_n(&self, field: &Field, u0: &[Iv], duration: &Iv, n_steps: usize) -> Option<(Vec<(Vec<Iv>, Iv)>, Vec<Iv>)> {
@@ -254,6 +273,27 @@ impl Return {
                 return None;
             }
             let (mut end_, e) = picard::step(field, &u, &hk, &self.rules)?;
+            // mean-value step (1-D Lohner) on each component y ∈ {r, v, z} whose equation is y' = g_r·y + (terms free
+            // of y): ∂y(h)/∂y(0) = exp ∫₀^h g_r ∈ exp(h·g_r(E)), so y(h) ∈ y_m(h) + exp(h g_r(E))·(y − m), y_m run
+            // from the midpoint m (other components kept as boxes). The signed exponent keeps the cancellations of
+            // g_r along the turn that the Picard box loses (its width grows like exp ∫|g_r|). Same tube E: still valid.
+            let lin: &[usize] = if field.n == 6 { &[2, 4, 5] } else { &[2] };
+            if let Some(fe) = field.f(&e) {
+                if let Some(v) = derivative(&hk.mul(&fe[3])) {
+                    let v = v.add(&pt(1.0));
+                    for &i in lin {
+                        if u[i].hi > u[i].lo {
+                            let m = 0.5 * (u[i].lo + u[i].hi);
+                            let mut um = u.clone();
+                            um[i] = pt(m);
+                            if let Some((em, _)) = picard::step(field, &um, &hk, &self.rules) {
+                                let y = em[i].add(&v.mul(&u[i].sub(&pt(m))));
+                                end_[i] = intersect(&end_[i], &y)?;
+                            }
+                        }
+                    }
+                }
+            }
             let (c, s) = cos_sin(&t);
             end_[0] = intersect(&end_[0], &c)?;
             end_[1] = intersect(&end_[1], &s)?;
@@ -265,63 +305,50 @@ impl Return {
 
     /// Exact number of zeros of d on [a, b] (0 < a < b), or on ]0, b] if a = 0 (the focus itself excluded).
     pub fn count(&self, a: f64, b: f64) -> Count {
+        // tests on one piece, given d(J), d'(J) and d(m): sign of d (no zero), then interval Newton
+        // N = m − d(m)/d'(J) (N ⊂ J: exactly one zero; N ∩ J = ∅: none). Returns Some(zeros) when decided.
+        let decide = |lo: f64, hi: f64, dj: &Iv, dpr: &Iv, dm: Option<Iv>| -> Option<usize> {
+            if dj.lo > 0.0 || dj.hi < 0.0 {
+                return Some(0);
+            }
+            if dpr.lo > 0.0 || dpr.hi < 0.0 {
+                let n = pt(0.5 * (lo + hi)).sub(&div(&dm?, dpr)?);
+                if n.hi < lo || n.lo > hi {
+                    return Some(0);
+                } else if lo < n.lo && n.hi < hi {
+                    return Some(1);
+                }
+            }
+            None
+        };
         let mut stack = vec![(a, b, 0usize)];
         let (mut zeros, mut pieces, mut remainder) = (0usize, 0usize, vec![]);
         while let Some((lo, hi, k)) = stack.pop() {
-            let mut done = false;
-            if let Some(dp) = self.displacement(&Iv { lo, hi }) {
-                let m = 0.5 * (lo + hi);
-                if lo == 0.0 {
-                    // the focus: d(0) = 0; if d' has a strict sign on [0, hi], d ≠ 0 on ]0, hi] (no cycle)
-                    done = dp.ln_v.lo > 0.0 || dp.ln_v.hi < 0.0;
-                } else if dp.d.lo > 0.0 || dp.d.hi < 0.0 {
-                    done = true;
-                } else if let (Some(dpr), Some(dm)) = (derivative(&dp.ln_v), self.displacement(&pt(m))) {
-                    // mean-value enclosure d(J) ⊆ d(m) + d'(J)·(J − m): much tighter than the direct enclosure
-                    let dj = dm.d.add(&dpr.mul(&Iv { lo, hi }.sub(&pt(m))));
-                    if dj.lo > 0.0 || dj.hi < 0.0 {
-                        done = true;
-                    } else if dpr.lo > 0.0 || dpr.hi < 0.0 {
-                        // interval Newton: N = m − d(m)/d'(J); N ⊂ J: exactly one zero; N ∩ J = ∅: none
-                        if let Some(qt) = div(&dm.d, &dpr) {
-                            let n = pt(m).sub(&qt);
-                            if n.hi < lo || n.lo > hi {
-                                done = true;
-                            } else if lo < n.lo && n.hi < hi {
-                                zeros += 1;
-                                done = true;
-                            }
-                        }
+            let m = 0.5 * (lo + hi);
+            let mut done = None;
+            if lo == 0.0 {
+                // the focus: d(0) = 0; if d' has a strict sign on [0, hi], d ≠ 0 on ]0, hi] (no cycle)
+                if let Some(dp) = self.displacement(&Iv { lo, hi }) {
+                    if dp.ln_v.lo > 0.0 || dp.ln_v.hi < 0.0 {
+                        done = Some(0);
                     }
                 }
-            }
-            if !done && lo > 0.0 {
-                // order 1 failed: the Taylor form of order 2 (same tests) before splitting
-                if let Some((dj, dpr)) = self.taylor2(lo, hi) {
-                    let m = 0.5 * (lo + hi);
-                    if dj.lo > 0.0 || dj.hi < 0.0 {
-                        done = true;
-                    } else if dpr.lo > 0.0 || dpr.hi < 0.0 {
-                        if let Some((dm, _, _)) = self.displacement2(&pt(m)) {
-                            if let Some(qt) = div(&dm, &dpr) {
-                                let n = pt(m).sub(&qt);
-                                if n.hi < lo || n.lo > hi {
-                                    done = true;
-                                } else if lo < n.lo && n.hi < hi {
-                                    zeros += 1;
-                                    done = true;
-                                }
-                            }
-                        }
-                    }
+            } else if let Some((dj, dpr)) = self.taylor2(lo, hi) {
+                // order 2 (THEORIE-RETOUR §7 bis): d(J) ⊆ d(m) + d'(m)(J − m) + ½ d''(J)(J − m)²
+                done = decide(lo, hi, &dj, &dpr, self.displacement2(&pt(m)).map(|x| x.0));
+            } else if let Some(dp) = self.displacement(&Iv { lo, hi }) {
+                // order 1 when the second-order run fails: mean-value form d(J) ⊆ d(m) + d'(J)·(J − m)
+                if let (Some(dpr), Some(dm)) = (derivative(&dp.ln_v), self.displacement(&pt(m))) {
+                    let dj = intersect(&dm.d.add(&dpr.mul(&Iv { lo, hi }.sub(&pt(m)))), &dp.d).unwrap_or(dp.d);
+                    done = decide(lo, hi, &dj, &dpr, Some(dm.d));
                 }
             }
-            if done {
+            if let Some(z) = done {
+                zeros += z;
                 pieces += 1;
             } else if k >= self.rules.count_depth {
                 remainder.push((lo, hi));
             } else {
-                let m = 0.5 * (lo + hi);
                 stack.push((m, hi, k + 1));
                 stack.push((lo, m, k + 1));
             }
@@ -336,7 +363,8 @@ mod tests {
 
     /// ẋ = μx − y − x r², ẏ = x + μy − y r²: r' = μr − r³ in time θ, solved in closed form (Bernoulli). The order-2
     /// Taylor form must contain the true d and d', and its d' must be tighter than the order-1 enclosure
-    /// (here d'' is large, so the gain is only ≈ 3; for a weak cycle it is ≈ C/|d''|).
+    /// (here d'' is large and the order-1 run already keeps the signed exponent, so the gain is small; for a weak
+    /// cycle it is ≈ C/|d''|, THEORIE-RETOUR §7 bis).
     #[test]
     fn taylor2_contains_closed_form() {
         let mu = 0.1;
@@ -356,7 +384,7 @@ mod tests {
         }
         let one = ret.displacement(&Iv { lo: x - w, hi: x + w }).unwrap();
         let w1 = derivative(&one.ln_v).unwrap();
-        assert!(dp.hi - dp.lo < 0.5 * (w1.hi - w1.lo), "order 2 {dp:?} order 1 {w1:?}");
+        assert!(dp.hi - dp.lo <= w1.hi - w1.lo, "order 2 {dp:?} order 1 {w1:?}");
     }
 
     #[test]

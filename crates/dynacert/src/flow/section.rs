@@ -1152,14 +1152,30 @@ impl Section {
 
     /// Sign of ∂F_i/∂q_l, proved constant on S × Q (hypothesis (a) of RP-M), or None.
     pub fn monotone(&self, c: &Field, s: &[Iv], q: &[Iv], i: usize, l: usize, tmax: f64) -> Result<Option<i8>, String> {
+        self.monotone_margin(c, s, q, i, l, tmax, 0.0)
+    }
+
+    /// As `monotone`, with a margin α ≥ 0: Some(σ) proves σ ∂F_i/∂q_l > α on S × Q (α is the lower bound that RP-Φ,
+    /// THEORIE-RETOUR §7 quater, needs).
+    #[allow(clippy::too_many_arguments)]
+    pub fn monotone_margin(
+        &self,
+        c: &Field,
+        s: &[Iv],
+        q: &[Iv],
+        i: usize,
+        l: usize,
+        tmax: f64,
+        alpha: f64,
+    ) -> Result<Option<i8>, String> {
         let (gi, der) = self.prepare(c, s, q)?;
         if i >= s.len() || l >= q.len() {
             return Err("component or parameter index out of range".into());
         }
         let r = Rules::standard();
         let test = |e: &Eval| match e {
-            Eval::Val(_, _, jq) if jq[i][l].lo > 0.0 => Some(1),
-            Eval::Val(_, _, jq) if jq[i][l].hi < 0.0 => Some(-1),
+            Eval::Val(_, _, jq) if jq[i][l].lo > alpha => Some(1),
+            Eval::Val(_, _, jq) if jq[i][l].hi < -alpha => Some(-1),
             _ => None,
         };
         Ok(common_sign(self, c, &der, &gi, s, q, tmax, &r, &test))
@@ -1453,12 +1469,24 @@ pub fn section_json(d: &serde_json::Value) -> Result<serde_json::Value, String> 
         "monotone" => {
             let i = d["component"].as_u64().unwrap_or(0) as usize;
             let l = d["parameter"].as_u64().unwrap_or(0) as usize;
-            let sign = sec.monotone(&c, &s, &qb, i, l, tmax)?;
+            // optional margin α ≥ 0 (rational): proves σ ∂F_i/∂q_l > α (the lower bound RP-Φ needs)
+            let alpha = match d.get("margin") {
+                Some(v) => {
+                    let a = crate::api::q(v)?;
+                    if a < 0 {
+                        return Err("monotone: margin ≥ 0 expected".into());
+                    }
+                    Iv::from_q(&a).hi
+                }
+                None => 0.0,
+            };
+            let sign = sec.monotone_margin(&c, &s, &qb, i, l, tmax, alpha)?;
             Ok(json!({
                 "task": "monotone",
                 "outcome": if sign.is_some() { "proved" } else { "not_concluded" },
                 "theorem": "RP-M (a)",
                 "sign": sign,
+                "margin": d.get("margin").cloned().unwrap_or(json!("0")),
                 "component": i,
                 "parameter": l,
                 "transversality": "proved",
