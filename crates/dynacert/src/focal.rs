@@ -1105,3 +1105,4 @@ pub fn curve_json(d: &Value) -> Result<Value, String> {
 
 pub mod equilibrium_indices;
 pub(crate) mod origin;
+pub(crate) mod submersion;

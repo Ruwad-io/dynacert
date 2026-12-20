@@ -16,14 +16,7 @@ fn upper(q: &R) -> String {
     ((q.clone() * 1_000_000u32).ceil() / 1_000_000u32).to_string()
 }
 
-pub(crate) fn call(input: &Value) -> Result<Value, String> {
-    if input["m"] != 1 || input.get("coefficient_radius").map(q).transpose()?.is_some_and(|x| x != 0) {
-        return Err("one radial parameter and no coefficient perturbation required".into());
-    }
-    let radius = q(&input["radius"])?;
-    if radius <= 0 {
-        return Err("positive disk radius required".into());
-    }
+pub(super) fn rotation(input: &Value) -> Result<[Vec<(usize, usize, QI)>; 2], String> {
     let mut field = [vec![], vec![]];
     for (axis, name) in ["P", "Q"].iter().enumerate() {
         let mut linear = [R::new(), R::new()];
@@ -46,6 +39,18 @@ pub(crate) fn call(input: &Value) -> Result<Value, String> {
             return Err("linear part must be the unit rotation plus lambda times identity".into());
         }
     }
+    Ok(field)
+}
+
+pub(crate) fn call(input: &Value) -> Result<Value, String> {
+    if input["m"] != 1 || input.get("coefficient_radius").map(q).transpose()?.is_some_and(|x| x != 0) {
+        return Err("one radial parameter and no coefficient perturbation required".into());
+    }
+    let radius = q(&input["radius"])?;
+    if radius <= 0 {
+        return Err("positive disk radius required".into());
+    }
+    let field = rotation(input)?;
     let unresolved = |reason: &str| Ok(json!({"proved":false,"reason":reason}));
     let Some(c) = complex_form(&field[0], &field[1], &[]) else {
         return unresolved("linear field");

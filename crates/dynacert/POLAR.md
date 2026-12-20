@@ -40,3 +40,27 @@ For equilibrium_indices provide a planar polynomial problem, a parameter sub-box
 ## Regression tests
 
 See tests/polar_branch.rs and tests/origin_slope.rs for internal analytic examples. Set DYNACERT_DATA to the external research data directory for tests/q03_cover.rs and tests/c2_wall.rs. The long tests require --include-ignored. The external data also exercise the order-13 wall in degenerate, including the exact norm lower bound wall_norm_lower and the fallback to a Bernstein bound when that lower bound does not suffice.
+
+## Signed counts and transverse weak foci
+
+These commands share the Cartesian input P, Q, m = 1 and coefficient_radius above. The scalar angular equation is analytic at signed radius zero because there is no constant term. All errors are fixed along the orbit. Logical decisions use directed enclosures before printing. Diagnostic floats in a saved report are not exact inputs.
+
+### return_wall
+
+Supply box and a list of adjacent segments as in return_branch. Negative starting radii are allowed. The optional odd order from 1 to 13 defaults to 13 and sign defaults to +1, with −1 also allowed. A true proved flag certifies strict positivity of sign times the requested derivative of the signed displacement d over the entire interval. Entry jet[k] encloses d^(k) / k! and half_turn encloses the radial solution at π, **before** negating it to obtain the opposite signed cut.
+
+For [−B,A] with A,B positive, cycle_bound is supplied only after the angular speed, positive transversal up to all required endpoints and opposite cut tests pass. It bounds the sum of multiplicities of limit cycles meeting 0 < x ≤ A on the positive ray. Each such cycle has a pair of conjugate roots in [−B,A]. The root at zero consumes one more order in Rolle's theorem. For an order of 2n+1 this gives n. A strict derivative sign alone need not give a cycle count.
+
+The scalar flow acts on spatial power series by substitution. Its differential is convolution with the series of scalar derivatives. The moving basis in flow/polar/branch/wall.rs transports this convolution on degrees 0 through 21. The degree 22 interval jet on the whole segment bounds all Taylor remainders after each Picard step.
+
+### focal_submersion
+
+Require the linear part (λx−y,x+λy), fixed nonlinear terms and positive coefficient_radius. At λ = 0 choose one through six distinct quadratic or cubic perturbations. Each row of slice is [axis,i,j,offset,radius], with axis "P" or "Q", giving an additive offset interval inside the allowed perturbation box. Other perturbations vanish. For n rows, proved certifies a simultaneous zero of the first n focal values in the open slice and rank n. Krawczyk inclusion uses the exact rational complex recurrence at the center and the same recurrence with interval dual numbers for the Jacobian. The result alone makes no assertion about the next focal value or the number of cycles.
+
+### return_count
+
+Pass a return_wall request with an additional outer object containing only box, lambda0, alpha, ray and segments for return_branch. The outer box must contain the wall box and the two positive intervals must meet exactly. The field and coefficient error bound are shared. The command recomputes both proofs. A successful result extends the cycle bound to the outer positive_cutoff when the derivative at every outer zero has the wall sign. Indeed, an exterior zero forces the opposite displacement sign at the joint. Saturating the inner count would force the wall sign there by the Hermite remainder at all paired roots and the origin. Excluding cycles missing this segment requires additional geometry.
+
+An optional slice invokes focal_submersion with n−1 directions for order 2n+1 and requires zero interior to the parameter interval. When sharp is true, the bound is attained in this family. At the transverse zero the origin has exact order 2n+1 by the wall. Tracing the independent focal coefficients in reverse order, then varying the trace, produces alternating signs at successively smaller radii. Each step consumes two orders at the origin and produces one simple cycle. This is an existence statement, without a numerical realization of all the small roots at once. A false sharp flag makes no claim of non-attainment.
+
+See tests/return_wall.rs and tests/focal_submersion.rs for analytic examples and failure cases. Tests in tests/q03_central.rs use DYNACERT_DATA. The complete replay also needs --include-ignored in Rust or DYNACERT_LONG=1 in Python.

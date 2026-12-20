@@ -98,6 +98,15 @@ impl<const N: usize, const MIX: bool, T: Coef> JetNum for Jet<N, MIX, T> {
         Self(std::array::from_fn(|i| add(self.0[i], b.0[i].negative())))
     }
     fn times(&self, b: &Self) -> Self {
+        // Time series for the angle have no spatial coefficients.
+        if N > 9 {
+            if self.0[1..].iter().all(|v| v.exact_zero()) {
+                return Self(b.0.map(|x| mul(self.0[0], x)));
+            }
+            if b.0[1..].iter().all(|v| v.exact_zero()) {
+                return Self(self.0.map(|x| mul(x, b.0[0])));
+            }
+        }
         Self(std::array::from_fn(|i| Self::prod(&self.0, &b.0, i, 0)))
     }
     fn quotient(&self, b: &Self) -> Option<Self> {
@@ -236,7 +245,7 @@ fn advance<const N: usize, const MIX: bool>(
 // by the point jet at its midpoint and the top coefficient over the segment.
 fn recenter(center: &[Iv], wide: &mut [Iv], delta: Iv) -> Option<()> {
     let k = wide.len() - 1;
-    if k > 16 {
+    if k > 24 {
         return None;
     }
     for j in 0..k {
@@ -607,3 +616,5 @@ pub(crate) fn call(input: &Value) -> Result<Value, String> {
     Ok(json!({"proved":proved,"segments":results,"normal":iv(normal),"connected":connected,
          "coefficient_radius":input.get("coefficient_radius").cloned().unwrap_or(json!(0)),"stability":if !proved{"unresolved"}else if repelling{"repelling"}else{"attracting"}}))
 }
+
+pub(crate) mod wall;

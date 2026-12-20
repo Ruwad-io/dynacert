@@ -40,6 +40,8 @@ pub const COMMANDS: &[&str] = &[
     "return_map",
     "return_folds",
     "return_branch",
+    "return_count",
+    "return_wall",
     "polar_barrier",
     "section",
     "lean_emul",
@@ -48,6 +50,7 @@ pub const COMMANDS: &[&str] = &[
     "exclusion_judge",
     "separatrix_loop",
     "mh_cells",
+    "focal_submersion",
     "focal_rank",
     "focal_curve",
     "origin_slope",
@@ -105,6 +108,10 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         // certified first-return map around a focus (dynacert::flow::polar)
         "return_map" => return_(d),
         "return_folds" => return_folds(d),
+        "return_count" => std::panic::catch_unwind(|| crate::flow::polar::branch::wall::count(d))
+            .map_err(|_| "polar count arithmetic failure")?,
+        "return_wall" => std::panic::catch_unwind(|| crate::flow::polar::branch::wall::call(d))
+            .map_err(|_| "polar arithmetic failure")?,
         "return_branch" => {
             std::panic::catch_unwind(|| crate::flow::polar::branch::call(d)).map_err(|_| "polar arithmetic failure")?
         }
@@ -158,6 +165,10 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         "groebner_check" => crate::algcert::ideal::groebner_json(d),
         // MH-F area-rate certificate of a polynomial flow on cells (THEORIE-MH §I.4 bis, THEORIE-SH (C2))
         "mh_cells" => crate::mh_cells::call_json(d),
+        // Transverse simultaneous zeros in a Cartesian coefficient slice.
+        "focal_submersion" => {
+            std::panic::catch_unwind(|| crate::focal::submersion::call(d)).map_err(|_| "focal arithmetic failure")?
+        }
         // exact rank mod p of the linear parts of focal values: lower bounds on small cycles (THEORIE-MINORATION)
         "focal_rank" => crate::focal::call_json(d, &crate::focal::Rules::standard()),
         // exact focal values along a rational curve, Newton polygon, certified small cycles (MIN-8)
