@@ -139,6 +139,10 @@ impl Field {
     pub fn value(&self, u: &[Iv]) -> Option<Vec<Iv>> {
         self.f(u)
     }
+    /// enclosure of the Jacobian matrix ∂F_i/∂u_j on a box (the one of the variational equation)
+    pub fn jacobian(&self, u: &[Iv]) -> Option<Vec<Vec<Iv>>> {
+        variational::Derivatives::of(self).jacobian(self, u)
+    }
     pub(crate) fn f(&self, u: &[Iv]) -> Option<Vec<Iv>> {
         let x = self.extended(u)?;
         (0..self.n)

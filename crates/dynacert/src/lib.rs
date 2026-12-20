@@ -41,6 +41,7 @@ pub mod persistence;
 pub mod poly;
 pub mod regimes;
 pub mod scale;
+pub mod separatrix;
 pub mod sh_cells;
 pub mod sh_cones;
 pub mod simplex;

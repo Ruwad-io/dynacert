@@ -41,6 +41,7 @@ pub const COMMANDS: &[&str] = &[
     "twist_cones",
     "exclusion",
     "exclusion_judge",
+    "separatrix_loop",
     "mh_cells",
     "focal_rank",
     "focal_curve",
@@ -96,6 +97,7 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         // certified exclusion of periodic orbits away from holes and at infinity, any dimension (THEORIE-EX)
         "exclusion" => crate::exclusion::call_json(d),
         "exclusion_judge" => crate::exclusion::judge_json(d),
+        "separatrix_loop" => crate::separatrix::call_json(d),
         // tube of lemma TL along a trajectory arc, judged exactly (THEORIE-PONT)
         "passage_tube" => crate::passage::call_json(d),
         // exact invariant ellipsoid around an attracting equilibrium of a quadratic field (THEORIE-PONT §8)
