@@ -24,3 +24,7 @@ def test_block_replays():
         raw = (path / (name + ".json")).read_text()
         expected = (path / "rust" / (name + ".json")).read_text()
         assert json.loads(dynacert.call("polycycle_blocks", raw)) == json.loads(expected)
+def test_one_unit_block():
+    out = dynacert.call("polycycle_blocks", {"speeds": [1, 1, 3, 5, 2, 1],
+                                             "free": ["bottom", "top", "left"]})
+    assert out["block_products"] == ["1", "3", "5"] and out["cyclicity"] == 2

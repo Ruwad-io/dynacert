@@ -224,3 +224,111 @@ fn check_metric_and_caps_including_on_replay() {
         assert!(call("transfer_graph", &bad).is_err(), "{bad}");
     }
 }
+
+fn one_cell_secant(c: &str, bias: &str, steps: usize) -> Value {
+    let map = json!([[[c, [0, 0]], [bias, []]]]);
+    let witness = json!({"active":1,"weights":[1],"map":map,"edges":[[0,0]],
+        "boxes":[{"center":[0],"radius":["1/4"],"backward":[],"error":[0]}],
+        "certificate":{"value":0,"cycle":[0],"potential":[0]}});
+    json!({"active":1,"weights":[1],"map":map,"domain":[[-1,1]],"shape":[1],
+        "witness":witness,"outer_steps":steps,"outer_metric":[[1]]})
+}
+
+#[test]
+fn midpoint_uses_two_different_radii_and_scales_the_finite_constants() {
+    let mut d = one_cell_secant("3/4", "0", 0);
+    let out = metric_replay(&mut d);
+    assert_eq!(out["outcome"], "proved");
+    assert_eq!(out["grid_ratio"], "3/2");
+    assert_eq!(out["secant"]["midpoint"], json!([["5/8"]]));
+    assert_eq!(out["outer_ratio"], "15/16");
+    assert_eq!(out["outer_finite_constants"]["boundary"], "40");
+    assert_eq!(out["outer_finite_constants"]["defect_cost"], "512");
+    d["outer_steps"] = json!(1);
+    d["outer_noise"] = json!("1/100");
+    let out = metric_replay(&mut d);
+    assert_eq!(out["secant"]["outer"], json!([["19/25"]]));
+    assert_eq!(out["secant"]["inner"], json!([["3/64"]]));
+    assert_eq!(out["secant"]["trim"], 1);
+    assert_eq!(out["outer_ratio"], "3873/6400");
+}
+
+#[test]
+fn a_grid_dual_does_not_obstruct_a_midpoint_certificate() {
+    let mut d = square("1/2");
+    let grid = metric_replay(&mut d);
+    assert!(grid["outer_metric"]["dual"].is_array());
+    d["outer_steps"] = json!(0);
+    // The former dual must be checked against the new rows, not trusted.
+    assert!(call("transfer_graph", &d).is_err());
+    d.as_object_mut().unwrap().remove("outer_metric");
+    let out = metric_replay(&mut d);
+    assert_eq!(out["outcome"], "proved");
+    assert!(q(&out["outer_ratio"]).unwrap() < 1);
+    let mut neutral = one_cell_secant("4/5", "0", 0);
+    let out = metric_replay(&mut neutral);
+    assert_eq!(out["outer_ratio"], "1");
+    assert_eq!(out["outcome"], "not_concluded");
+    assert!(out.get("outer_finite_constants").is_none());
+    neutral["outer_steps"] = json!(1);
+    assert_eq!(metric_replay(&mut neutral)["outcome"], "proved");
+}
+
+#[test]
+fn repeated_orbit_envelopes_use_the_given_noise_and_keep_the_boundary() {
+    let mut d = one_cell_secant("99/100", "0", 1);
+    d["outer_noise"] = json!("1/1000");
+    assert_eq!(metric_replay(&mut d)["outcome"], "not_concluded");
+    d["outer_steps"] = json!(2);
+    let out = metric_replay(&mut d);
+    assert_eq!(out["outcome"], "proved");
+    assert_eq!(out["secant"]["outer"], json!([["97326019/100000000"]]));
+    let mut same = Vec::new();
+    for b in ["1/20", "-1/20"] {
+        let mut d = one_cell_secant("19/20", b, 64);
+        d["outer_metric"] = json!({"dual":[1,1]});
+        let out = metric_replay(&mut d);
+        assert_eq!(out["outcome"], "not_concluded");
+        assert_eq!(out["secant"]["outer"], json!([["1"]]));
+        assert!(q(&out["secant"]["inner"][0][0]).unwrap() > q(&json!("1/19")).unwrap());
+        same.push(out["secant"].clone());
+    }
+    assert_eq!(same[0], same[1]);
+}
+
+#[test]
+fn both_directions_and_every_incoming_edge_are_used() {
+    let mut d = feedback();
+    d["map"][2] = json!([["49/50", [2, 2]], ["1/200", [0]], ["-1/200", [1]]]);
+    d["inner_caps"][2] = json!("1/5");
+    d["outer_noise"] = json!("1/1000");
+    d["outer_steps"] = json!(4);
+    let out = metric_replay(&mut d);
+    assert_eq!(out["outcome"], "proved");
+    assert_eq!(out["secant"]["trim"].as_u64().unwrap(), out["pruning_rounds"].as_u64().unwrap() + 4);
+    assert_eq!(out["witness"]["boxes"][0]["backward"], json!(["-1/8"]));
+    d["outer_steps"] = json!(1);
+    let out = metric_replay(&mut d);
+    // x backward with tau=1/8, y forward, z has its largest input
+    // offset on an incoming edge from the other memory state.
+    assert_eq!(out["secant"]["outer"][0], json!(["751/4000", "251/1000", "3979/4000"]));
+}
+
+#[test]
+fn reject_invalid_refinements_and_forged_envelopes() {
+    for (field, value) in [
+        ("outer_steps", json!(-1)),
+        ("outer_steps", json!(1.5)),
+        ("outer_steps", json!(65)),
+        ("outer_noise", json!("-1/4")),
+        ("secant", json!({"outer":[["0"]]})),
+    ] {
+        let mut d = one_cell_secant("3/4", "0", 2);
+        d[field] = value;
+        assert!(call("transfer_graph", &d).is_err());
+    }
+    let mut d = one_cell_secant("3/4", "0", 2);
+    d.as_object_mut().unwrap().remove("outer_steps");
+    d["outer_noise"] = json!(0);
+    assert!(call("transfer_graph", &d).is_err());
+}

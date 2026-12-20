@@ -8,6 +8,8 @@ use serde_json::{json, Value};
 
 #[path = "graph/metric.rs"]
 mod metric;
+#[path = "graph/secant.rs"]
+mod secant;
 
 fn grid(d: &Value, dim: usize, active: usize) -> Result<Vec<Cell>, String> {
     let domain = array(&d["domain"])?;
@@ -143,7 +145,16 @@ pub(super) fn run(d: &Value) -> Result<Value, String> {
     if d.as_object().ok_or("object expected")?.keys().any(|k| {
         !matches!(
             k.as_str(),
-            "active" | "weights" | "map" | "domain" | "shape" | "witness" | "inner_caps" | "outer_metric"
+            "active"
+                | "weights"
+                | "map"
+                | "domain"
+                | "shape"
+                | "witness"
+                | "inner_caps"
+                | "outer_metric"
+                | "outer_steps"
+                | "outer_noise"
         )
     }) {
         return Err("unsupported transfer_graph field".into());
@@ -155,9 +166,11 @@ pub(super) fn run(d: &Value) -> Result<Value, String> {
         .and_then(|v| usize::try_from(v).ok())
         .filter(|&v| v > 0 && v <= dim)
         .ok_or("invalid active dimension")?;
-    if vector(&d["weights"], dim)?.iter().any(|w| *w < 0) {
+    let weights = vector(&d["weights"], dim)?;
+    if weights.iter().any(|w| *w < 0) {
         return Err("nonnegative coordinate weights required".into());
     }
+    let refinement = secant::Options::parse(d)?;
     let polys = map.iter().map(|p| polynomial(p, dim)).collect::<Result<Vec<_>, _>>()?;
     let cells = grid(d, dim, active)?;
     // One optional vector of local caps chosen before the LP, on the same
@@ -180,8 +193,8 @@ pub(super) fn run(d: &Value) -> Result<Value, String> {
         "grid_cells":cells.len(),"retained":ids,"edges":edges,"pruning_rounds":rounds,
         "exclusion_gap":gap.map(|v| v.to_string()),"subdivisions":0});
     if ids.is_empty() {
-        if d.get("witness").is_some() || d.get("outer_metric").is_some() {
-            return Err("empty graph needs no local witness or metric".into());
+        if d.get("witness").is_some() || d.get("outer_metric").is_some() || refinement.is_some() {
+            return Err("empty graph needs no local witness, refinement or metric".into());
         }
         out["outcome"] = json!("proved");
         out["empty"] = json!(true);
@@ -243,11 +256,18 @@ pub(super) fn run(d: &Value) -> Result<Value, String> {
         });
     }
     let small = contraction(&outer, &polys, &edges);
+    let local_radii = refinement.as_ref().map(|_| outer.iter().map(|c| c.error.clone()).collect::<Vec<_>>());
     for cell in &mut outer {
         cell.error.clone_from(&cell.radius);
     }
     let large = contraction(&outer, &polys, &edges);
-    let (ratio, metric) = if let Some(input) = d.get("outer_metric") {
+    let default_metric = json!("search");
+    let mut metric_input = d.get("outer_metric");
+    if let (Some(opts), Some(local)) = (&refinement, local_radii) {
+        out["secant"] = opts.prepare(&mut outer, &polys, &edges, local, rounds);
+        metric_input.get_or_insert(&default_metric);
+    }
+    let (ratio, metric) = if let Some(input) = metric_input {
         out["witness_ratio"] = json!(small.to_string());
         out["grid_ratio"] = json!(large.to_string());
         out["witness"] = witness.clone();
@@ -274,8 +294,15 @@ pub(super) fn run(d: &Value) -> Result<Value, String> {
     out["outer_ratio"] = json!(ratio.to_string());
     out["metric"] = json!(metric);
     if ratio >= 1 {
-        out["reason"] = json!("no strict contraction on retained grid cells");
+        out["reason"] = if refinement.is_some() {
+            json!("no strict secant contraction")
+        } else {
+            json!("no strict contraction on retained grid cells")
+        };
         return Ok(out);
+    }
+    if refinement.is_some() {
+        out["outer_finite_constants"] = secant::finite_constants(&outer, &weights, &ratio);
     }
     out["outcome"] = json!("proved");
     out["empty"] = json!(false);

@@ -62,3 +62,14 @@ fn external_blocks() {
         assert_eq!(r, read(dir.join("rust").join(file)));
     }
 }
+#[test]
+fn one_unit_block_with_a_strict_one_sided_complement() {
+    let run = |speeds: Value, free: Value| call("polycycle_blocks", &json!({"speeds":speeds,"free":free})).unwrap();
+    for v in [json!([1, 1, 3, 5, 2, 1]), json!([1, "13/20", "1/10", "1/5", "13/40", "3/10"])] {
+        let r = run(v, json!(["bottom", "top", "left"]));
+        assert_eq!(r["cyclicity"], 2);
+        assert_eq!(r["method"], "single_unit_block");
+    }
+    let mixed = run(json!([1, "49/48", 1, "1/4", "49/24", "1/3"]), json!(["bottom", "top", "left"]));
+    assert_eq!(mixed["proved"], false);
+}

@@ -62,6 +62,10 @@ pub(crate) fn call(d: &Value) -> Result<Value, String> {
         } else {
             3
         }
+    } else if above == 2 && below == 0 || below == 2 && above == 0 {
+        // Only the unit block survives the logarithmic balance test.
+        out["method"] = json!("single_unit_block");
+        2
     } else {
         if above + below < n {
             out["reason"] = json!("unit block product");

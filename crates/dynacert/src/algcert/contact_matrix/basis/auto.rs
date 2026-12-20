@@ -7,6 +7,8 @@ use super::{certify, domain_and_f, independent_rows, monomials, relations, SPoly
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod dilations;
+
 type Constraints = Vec<Vec<R>>;
 const MAX_VARIABLES: usize = 7;
 const MAX_STATES: usize = 4096;
@@ -165,15 +167,23 @@ impl Families {
 
 pub(in crate::algcert::contact_matrix) fn run(d: &Value) -> Result<Value, String> {
     for k in d.as_object().ok_or("contact_auto: object expected")?.keys() {
-        if !matches!(k.as_str(), "vars" | "inequalities" | "equalities" | "f") {
+        if !matches!(k.as_str(), "vars" | "inequalities" | "equalities" | "f" | "dilations") {
             return Err(format!("contact_auto: unknown field {k}"));
         }
     }
     let (domain, f) = domain_and_f(d)?;
-    let mut info = json!({"method":"signed_monomial_families"});
+    let dilations = match d.get("dilations") {
+        None => false,
+        Some(v) => v.as_bool().ok_or("contact_auto: dilations must be a boolean")?,
+    };
+    let mut info = json!({"method":if dilations {"scaled_laurent_families"} else {"signed_monomial_families"}});
     let Some(mon) = monomials(&f, &mut info) else {
         return certify(d, &domain, &[], info);
     };
+    if dilations {
+        let h = dilations::extract(&f, &mon, &mut info)?;
+        return certify(d, &domain, &h, info);
+    }
     let mut families = Families::default();
     let result = families.collect(&f, &mon);
     info["anchors"] = json!(families.anchors);

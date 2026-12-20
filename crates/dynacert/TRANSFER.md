@@ -63,6 +63,8 @@ Supply map, active and weights as for transfer_bound, plus domain (one rational 
 
 Optional inner_caps constrain the local witness. Use outer_metric = "search" to fit independent positive weights for each retained cell and coordinate on the full grid cells. A successful strict bound still requires a valid local witness. A verified dual rules out strict diagonal contraction for the computed rows only. Replay both witness and outer_metric to bypass discovery. See g-transfert-metrique.
 
+Optional outer_steps (0 to 64) enables exact quadratic secants. Propagate separate envelopes for the given trajectory and its local lift, then use their midpoint to bound the derivative. Optional outer_noise bounds the absolute defect per coordinate and step. See g-transfert-secante for the finite segment trimming, strict exclusion gap and stationary coupling estimates. A failed metric rules out only this comparison.
+
 ## contact_basis
 
 Supply vars, f, inequalities and equalities. Optionally add parameters and polynomial charts. The command chooses candidate generators from coordinate supports or an exact kernel of substitutions, constructs a dictionary of squares and invokes contact_discover. Only a certificate accepted by contact_matrix proves the contact statement. Recheck the returned certificate directly with that command. Incomplete charts and finite degree budgets can prevent discovery. See g-contact-base.
@@ -70,6 +72,8 @@ Supply vars, f, inequalities and equalities. Optionally add parameters and polyn
 ## contact_auto
 
 Supply vars, f, inequalities and equalities with rational polynomials as for contact_basis. This command discovers candidate signed monomial families by collisions of exponents, then derives relations and seeks a certificate. Only acceptance by contact_matrix proves the sign and zero set. Replay the certificate directly through that command. See g-contact-auto.
+
+With dilations set to true, seek scaled families by rational Laurent relations from exponent progressions. The final judge and replay are unchanged. This search is incomplete even on sums of binomial squares. See g-contact-dilatations.
 
 ## cubic_frame
 
@@ -90,8 +94,22 @@ Supply a single list speeds = [A,B,D,U,V,W] of rational base values. The one-bre
 
 ## polycycle_blocks
 
-Supply speeds as for polycycle_breaks and free, a list of two or three distinct sides from bottom, right, top and left. The six speeds and one normal opening per selected side can vary. A successful result gives exact local cyclicity within that family. See h3-ruptures-blocs for the normal terms and the partly resonant cases left open.
+Supply speeds as for polycycle_breaks and free, a list of two or three distinct sides from bottom, right, top and left. The six speeds and one normal opening per selected side can vary. A successful result gives exact local cyclicity within that family. See h3-ruptures-blocs for the normal terms and the partly resonant cases left open. In addition, a single unit block and two others strictly on the same side of one give cyclicity two by h3-resonances-partielles.
 
 ## polycycle_upper
 
 Supply speeds alone. The local upper bound applies to all nearby cubic fields when proved is true. The lower bound, when lower_proved is true, comes from simple cycles with four connections broken. Only cyclicity asserts equality. The ten_parameter_upper field is restricted to the six speeds and four normal openings. No width or global count follows. Mask bit zero denotes the first corner in the indicated orientation. Reverse time by reversing the list and taking reciprocals before rotating by offset. See h3-quatre-libres for the analytic hypotheses, geometric proofs and scope of the exact rational tests.
+
+## polycycle_partial
+
+Use speeds alone as for polycycle_upper. The total ratio must differ from one. Every proper subset with unit product must have the remaining ratios strictly on the same side of one. A successful result bounds local cyclicity in all cubic coefficients by at most six. A separate lower_proved flag may hold even when the upper bound is unavailable. Masks encode the corners in the original order, starting with the low bit. See h3-resonances-partielles.
+
+## polycycle_identity
+
+Supply speeds for an identity return at total resonance with no proper resonant subset. The qualitative finiteness statement relies on the analytic argument in h3-identite-complete. The program checks its rational hypotheses. It does not compute a general numerical upper bound or the index of the analytic ideal. The field ten_parameter_upper concerns only the restricted family. The lower bound concerns unrestricted perturbations.
+
+Optionally supply direction_box, twenty rational intervals in coefficient_order (component 0 then 1, total degree 0 to 3, increasing x exponent at fixed degree). A successful cone_proved gives cone_upper only for sufficiently small scalar multiples of vectors in this box. The directional_derivative interval includes the shifts of all four saddles.
+
+## dulac_rolle
+
+Supply order n from 1 to 64, nonnegative rate_bound B, positive decay sigma, and nonnegative left and right amplitudes. Each bound has at most 256 bits per numerator and denominator. Assume a nowhere zero jet of orders 0 through n−1. Assume the product of n first-order operators D minus a real constant of magnitude at most B has residual at most the jet sup norm times left exp(−sigma t) + right exp(−sigma (L−t)) on [0,L]. Repeated rates are allowed. A positive gap bounds zeros with multiplicities for arbitrary L, conditional on these analytic assumptions. See h3-identite-complete/ROLLE.md.

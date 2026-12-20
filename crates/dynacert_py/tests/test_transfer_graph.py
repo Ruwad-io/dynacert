@@ -54,3 +54,31 @@ def test_search_and_replay_independent_metric(factor, expected):
         d["outer_metric"] = {"dual": [0, 0, 0, 0]}
         with pytest.raises(ValueError):
             dynacert.call("transfer_graph", d)
+
+
+@pytest.mark.parametrize("bias, steps, result", [
+    ("0", 0, "not_concluded"),
+    ("0", 2, "proved"),
+    ("1/20", 16, "not_concluded"),
+    ("-1/20", 16, "not_concluded"),
+])
+def test_secant_envelopes_and_replay(bias, steps, result):
+    coefficient = "99/100" if bias == "0" else "19/20"
+    d = dict(active=1, weights=[1], domain=[[-1, 1]], shape=[1], inner_caps=["1/4"],
+             map=[[[coefficient, [0, 0]], [bias, []]]], outer_steps=steps,
+             outer_noise="1/1000" if bias == "0" else 0)
+    out = dynacert.call("transfer_graph", d)
+    assert out["outcome"] == result
+    assert out["secant"]["trim"] == steps and out["subdivisions"] == 0
+    d.update(witness=out["witness"], outer_metric=out["outer_metric"])
+    assert json.loads(dynacert.call("transfer_graph", json.dumps(d))) == out
+    if result == "proved":
+        assert out["secant"]["outer"] == [["97326019/100000000"]]
+        assert "outer_finite_constants" in out
+    else:
+        assert "dual" in out["outer_metric"]
+        assert "outer_finite_constants" not in out
+    with pytest.raises(ValueError):
+        dynacert.call("transfer_graph", dict(d, secant=out["secant"]))
+    with pytest.raises(ValueError):
+        dynacert.call("transfer_graph", dict(d, outer_steps=65))
