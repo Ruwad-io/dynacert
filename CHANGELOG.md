@@ -2,6 +2,11 @@
 
 ## 0.1.0 (unreleased)
 
+- `flow`: Lohner sets (`Set::Doubleton`, C¹-Lohner with QR) and DΦ from the variational equation, through the
+  sparse jet of the extended field (u, V); 100 turns of a rotation keep the enclosure tight. `flow::section`:
+  validated first return to a hyperplane (crossing refined in time, crossing over several steps for long sets,
+  DP), and a certified count of the zeros of the displacement on a section piece, for a box of parameters (judge:
+  `witness::krawczyk_test`; parameter parts in parallel; a degenerate zero is never counted).
 - One generic Taylor jet (`flow::taylor_sparse`, `JetNum` for `Iv` and `f64`): sparse fields, each order costs
   O(k) per monomial factor (O(p²) in all, the former dense jet was O(p³)); `Iv` keeps directed rounding.
 - `walls`, `orbits` and `tubes` commands (search layer, floating point, never a proof): wall margins of a tube in

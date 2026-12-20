@@ -5,20 +5,29 @@
 //! [0, h] and stays in E); (b) u(t) ∈ Σ_{k<p} c_k(u0) t^k + c_p(E) t^p, where c_k are the Taylor coefficients
 //! computed by automatic differentiation (u_{k+1} = F(u)_k / (k + 1)) and c_p(E) bounds the order-p coefficient
 //! along any path in E (Lagrange remainder; autonomous system). Iv arithmetic (outward rounding).
-//! No wrapping control yet (Lohner, to be written: `Set::Doubleton`): small systems only.
+//! Wrapping control: Lohner sets c + B·r (`Set::Doubleton`, `lohner`), with DΦ from the variational equation
+//! (`variational`); a box input with `with_dphi` also goes through Lohner.
 //!
-//! Modules: `jet` (Taylor jets), `picard` (one validated step), `polar` (first return near a planar focus).
+//! Modules: `jet` (Taylor jets), `picard` (one validated step), `variational` (DΦ over a step), `lohner`
+//! (wrapping control), `section` (first return to a hyperplane, certified count of its fixed points), `polar`
+//! (first return near a planar focus).
 //! No setting in the API: `Rules::standard()`. An arithmetic panic (non-finite interval) becomes NotConcluded.
 //! Written on 2026-12-20; not yet reviewed.
 mod jet;
 /// Generic Taylor jets (Iv for enclosures, f64 for the search layer).
 pub use jet::{eval_serie, taylor_sparse, JetNum, Sparse, SparseField};
+mod lohner;
 mod picard;
 pub mod polar;
+pub mod section;
+#[cfg(test)]
+mod tests_lohner;
+mod variational;
 
 use crate::arith::{Iv, Num};
 use crate::poly::Poly;
 pub use polar::{Count, Displacement, Return};
+pub use section::{first_return, Hyperplane, Section};
 
 /// Fixed rules of the module (one value, one reason).
 #[derive(Clone, Debug)]
@@ -40,6 +49,17 @@ pub struct Rules {
     pub count_depth: usize,
     /// if a step fails, double the number of steps, at most this many times (stiff fields: Lorenz)
     pub doublings: usize,
+    /// count of the fixed points of a return: depth below which Krawczyk on a Newton-centred box is not tried
+    /// (large pieces: the Newton point is far from a zero)
+    pub centre_depth: usize,
+    /// count with parameters: splitting depth of the parameter box (2^8 parts at most)
+    pub parameter_depth: usize,
+    /// crossing of a section: shortenings of the crossing step (each divides the excess ρ-width × |g|)
+    pub refinements: usize,
+    /// crossing of a section: step lengths tried (max_step, max_step / 2, …) before giving up on the set
+    pub crossing_tries: usize,
+    /// crossing of a section by a set long along the flow: steps allowed between the first contact and the end
+    pub crossing_steps: usize,
 }
 impl Rules {
     pub fn standard() -> Self {
@@ -53,6 +73,11 @@ impl Rules {
             abs_max: 1e6,
             count_depth: 16,
             doublings: 8,
+            centre_depth: 2,
+            parameter_depth: 8,
+            refinements: 6,
+            crossing_tries: 2,
+            crossing_steps: 64,
         }
     }
 }
@@ -89,7 +114,7 @@ impl Field {
 #[derive(Clone, Debug)]
 pub enum Set {
     BoxDomain(Vec<Iv>),
-    /// c + B·r (Lohner): not implemented yet (NotConcluded)
+    /// c + B·r (Lohner): c a small box, B a float matrix, r a box of coordinates
     Doubleton {
         center: Vec<Iv>,
         b: Vec<Vec<f64>>,
@@ -134,27 +159,36 @@ pub(crate) fn integrate_box(c: &Field, x0: &[Iv], duration: &Iv, n_steps: usize,
     Some(Enclosure { end_: Set::BoxDomain(u), tubes, dphi: None })
 }
 
-/// Public API: enclosure of Φ_t(X0) for t ∈ duree.
+/// Public API: enclosure of Φ_t(X0) for t ∈ duration (and of DΦ_t if `with_dphi`).
 pub fn integrate_(c: &Field, x0: &Set, duration: &Iv, with_dphi: bool) -> Issue<Enclosure> {
     let r = Rules::standard();
-    if with_dphi {
-        return Issue::NotConcluded("DΦ (variational.rs) not written yet".into());
-    }
-    let x = match x0 {
-        Set::BoxDomain(x) => x,
-        Set::Doubleton { .. } => return Issue::NotConcluded("Doubleton (lohner.rs) not written yet".into()),
-    };
     if !(duration.lo > 0.0) {
         return Issue::NotConcluded("non-positive duration".into());
     }
+    let d0 = match x0 {
+        Set::BoxDomain(x) if !with_dphi => {
+            // plain boxes keep the former path (frozen verdicts of `polar` and of the replays)
+            let mut n_steps = ((duration.hi / r.max_step).ceil() as usize).max(1);
+            for _ in 0..=r.doublings {
+                if let Some(e) = without_panic(|| integrate_box(c, x, duration, n_steps, &r)) {
+                    return Issue::Proved(e);
+                }
+                n_steps *= 2;
+            }
+            return Issue::NotConcluded("Picard enclosure not found or enclosure too wide".into());
+        }
+        Set::BoxDomain(x) => lohner::Doubleton::box_(x),
+        Set::Doubleton { center, b, r } => lohner::Doubleton { c: center.clone(), b: b.clone(), r: r.clone() },
+    };
     let mut n_steps = ((duration.hi / r.max_step).ceil() as usize).max(1);
     for _ in 0..=r.doublings {
-        if let Some(e) = without_panic(|| integrate_box(c, x, duration, n_steps, &r)) {
-            return Issue::Proved(e);
+        if let Some((d, tubes, dphi)) = without_panic(|| lohner::integrate(c, &d0, duration, n_steps, with_dphi, &r)) {
+            let end_ = Set::Doubleton { center: d.c, b: d.b, r: d.r };
+            return Issue::Proved(Enclosure { end_, tubes, dphi });
         }
         n_steps *= 2;
     }
-    Issue::NotConcluded("Picard enclosure not found or enclosure too wide".into())
+    Issue::NotConcluded("Lohner step impossible (Picard enclosure, QR or inverse)".into())
 }
 
 /// Enclosure of 2π (π to within 1e−50, see degenere::rational_pi).
@@ -235,8 +269,5 @@ mod tests {
         }
     }
 
-    /// test 3: wrapping (rotation over 100 turns) — waits for lohner.rs
-    #[test]
-    #[ignore]
-    fn wrapping() {}
+    // test 3 (wrapping over 100 turns) is in tests_lohner.rs
 }
