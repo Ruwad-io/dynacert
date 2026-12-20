@@ -24,6 +24,7 @@ use std::collections::BTreeMap;
 /// List of commands, for the bindings and the error messages.
 pub const COMMANDS: &[&str] = &[
     "affine_roundtrip",
+    "word_factors",
     "allen_cahn",
     "squeeze_bound",
     "transition_bound",
@@ -107,6 +108,7 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
     let d = &crate::legacy::normalize(d);
     match name {
         "affine_roundtrip" => crate::persistence::affine_roundtrip::call_json(d),
+        "word_factors" => crate::persistence::word_factors::call_json(d),
         "allen_cahn" => crate::persistence::allen_cahn::call_json(d),
         "squeeze_bound" => crate::persistence::squeeze::call_json(d),
         "transition_bound" => crate::persistence::transition::call_json(d),

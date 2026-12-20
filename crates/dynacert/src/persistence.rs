@@ -14,6 +14,7 @@ pub mod allen_cahn;
 pub mod squeeze;
 pub(crate) mod transfer;
 pub mod transition;
+pub mod word_factors;
 
 fn mobius(mut n: u64) -> i64 {
     let mut r = 1i64;
