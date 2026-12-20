@@ -90,3 +90,22 @@ fn theorem_c_with_positive_kappa_is_refuted() {
     let d = json!({"problem": theoreme_c(), "holes": [], "kappa": "1", "V": v_theoreme_c()});
     assert_ne!(dynacert::api::call("exclusion_judge", &d).unwrap()["outcome"], "proved");
 }
+
+#[test]
+fn ray_count_sees_the_oval_of_theorem_c() {
+    // EX-2-I: the oval {V = 0} of theorem C (radius ≈ 0.35) surrounds a small hole at the focus, so every axis ray
+    // from the hole crosses it exactly once: N = 1 (a count of 0 would mean the ray counter is wrong), bound 1 + 0 + 1
+    let hole = json!([[["-1/16", "1/16"], ["-1/16", "1/16"]]]);
+    let d = json!({"problem": theoreme_c(), "holes": hole, "kappa": "-1", "V": v_theoreme_c(), "index_hole": 0});
+    let r = dynacert::api::call("exclusion_judge", &d).unwrap();
+    assert_eq!(r["outcome"], "proved");
+    assert_eq!(r["index_bound"]["n_ray"], 1);
+    assert_eq!(r["index_bound"]["bound"], 2);
+    assert_eq!(r["index_bound"]["theorem"], "EX-2-I");
+}
+
+#[test]
+fn index_hole_is_refused_outside_the_plane() {
+    let d = json!({"problem": theoreme_c(), "holes": [], "kappa": "-1", "V": v_theoreme_c(), "index_hole": 0});
+    assert!(dynacert::api::call("exclusion_judge", &d).is_err());
+}

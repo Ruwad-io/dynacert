@@ -46,6 +46,8 @@ pub struct Rules {
     pub cells_per_round: usize,
     /// share of the dual mass above which a cell is refined after a failed LP
     pub mass_threshold: f64,
+    /// equal pieces of each ray segment for the zero count of theorem EX-2-I
+    pub ray_pieces: usize,
 }
 
 impl Rules {
@@ -61,13 +63,14 @@ impl Rules {
             rounds: 6,
             cells_per_round: 64,
             mass_threshold: 1e-3,
+            ray_pieces: 16,
         }
     }
     fn json(&self) -> Value {
         json!({"plane_kappas": self.plane_kappas, "x_degrees": self.x_degrees, "q_degrees": self.q_degrees,
                "lp_halvings": self.lp_halvings, "rounding_bits": self.rounding_bits, "depth": self.depth,
                "exact_depth": self.exact_depth, "rounds": self.rounds, "cells_per_round": self.cells_per_round,
-               "mass_threshold": self.mass_threshold})
+               "mass_threshold": self.mass_threshold, "ray_pieces": self.ray_pieces})
     }
 }
 
@@ -747,23 +750,156 @@ fn oval_bound(v: &P, pb: &Problem, r: &Rules) -> (usize, &'static str) {
     ((d.saturating_sub(1)) * (d.saturating_sub(2)) / 2 + 1, "Harnack bound (d-1)(d-2)/2 + 1")
 }
 
+// ---------------------------------------------------------------- EX-2-I: count on a ray (plane, index hypothesis)
+
+/// Binomial coefficient as a rational.
+fn binom(a: usize, l: usize) -> Rational {
+    let mut r = Rational::from(1);
+    for k in 0..l {
+        r *= Rational::from(a - k);
+        r /= Rational::from(k + 1);
+    }
+    r
+}
+
+/// Restriction of V to the axis ray x = c + σ t e_i, as a polynomial in (t, q) (t first).
+/// With `tail = Some(dd)`: u^dd · V(c + (σ/u) e_i), polynomial in (u, q), for t = 1/u ≥ T.
+fn on_ray(v: &P, n: usize, m: usize, c: &[Rational], i: usize, sigma: i64, tail: Option<usize>) -> P {
+    let mut mon: Vec<(Vec<usize>, Rational)> = vec![];
+    for (e, k) in monomials(v) {
+        let mut kk = k.clone();
+        for j in 0..n {
+            if j != i {
+                kk *= power(&c[j], e[j]);
+            }
+        }
+        let a = e[i];
+        for l in 0..=a {
+            // (c_i + σ t)^a = Σ binom(a, l) c_i^(a−l) σ^l t^l
+            let mut coef = kk.clone() * binom(a, l);
+            let (ex_t, pc, ps) = match tail {
+                None => (l, a - l, l),
+                // (c_i u + σ)^a u^(dd − a) = Σ binom(a, l) c_i^l σ^(a−l) u^(l + dd − a)
+                Some(dd) => (l + dd - a, l, a - l),
+            };
+            coef *= power(&c[i], pc);
+            if sigma < 0 && ps % 2 == 1 {
+                coef = -coef;
+            }
+            if coef == 0 {
+                continue;
+            }
+            let mut ne = vec![ex_t];
+            ne.extend_from_slice(&e[n..]);
+            mon.push((ne, coef));
+        }
+    }
+    let mut deg = vec![0; 1 + m];
+    for (e, _) in &mon {
+        for (d, k) in deg.iter_mut().zip(e) {
+            *d = (*d).max(*k);
+        }
+    }
+    if mon.is_empty() {
+        return al::constant(1 + m, Rational::new());
+    }
+    al::compact(&P::from_monomials(deg, &mon))
+}
+
+/// Upper bound on the zeros of g(t; q) for t in [lo, hi], uniform in q ∈ Π: 0 if g has a proved constant sign,
+/// 1 if ∂_t g has one (Rolle), else the degree in t.
+fn zeros_upper(g: &P, lo: &Rational, hi: &Rational, pbox: &BoxDomain, r: &Rules) -> usize {
+    let bb = with_pbox(&vec![(lo.clone(), hi.clone())], pbox);
+    let fixed_sign = |h: &P| {
+        [h.clone(), al::scale(h, &Rational::from(-1))].iter().any(|x| {
+            let (ri, rx) = positive_auto(x, &bb, r.depth, r.exact_depth);
+            rx.map(|y| y.outcome).unwrap_or(ri.outcome) == Issue::Proved
+        })
+    };
+    if fixed_sign(g) {
+        return 0;
+    }
+    if fixed_sign(&al::compact(&al::derivative(g, 0))) {
+        return 1;
+    }
+    monomials(g).iter().map(|(e, _)| e[0]).max().unwrap_or(0)
+}
+
+/// Theorem EX-2-I (THEORIE-EX §4): under the index hypothesis (I) on hole `j`, at most 1 + (h − 1) + N_ℓ periodic
+/// orbits avoid the holes, N_ℓ = zeros of V on a ray from the centre of H_j, outside the open holes. The 2n axis
+/// rays are tried; the smallest bound is kept (the theorem holds for every ray).
+pub fn index_bound(v: &P, pb: &Problem, holes: &[BoxDomain], j: usize, r: &Rules) -> Value {
+    let n = pb.n;
+    let h1 = &holes[j];
+    let c: Vec<Rational> = h1.iter().map(|(a, b)| Rational::from(a + b) / 2).collect();
+    let tt = Rational::from(2) * radius_r0(holes);
+    let mut best: Option<(usize, Value)> = None;
+    for i in 0..n {
+        for sigma in [1i64, -1] {
+            let t1: Rational = Rational::from(&h1[i].1 - &h1[i].0) / 2;
+            // open t-intervals of the ray inside other holes
+            let mut cut: Vec<(Rational, Rational)> = vec![];
+            for (k, hk) in holes.iter().enumerate() {
+                if k == j || !(0..n).all(|l| l == i || (hk[l].0 < c[l] && c[l] < hk[l].1)) {
+                    continue;
+                }
+                let (a, b) = if sigma > 0 {
+                    (Rational::from(&hk[i].0 - &c[i]), Rational::from(&hk[i].1 - &c[i]))
+                } else {
+                    (Rational::from(&c[i] - &hk[i].1), Rational::from(&c[i] - &hk[i].0))
+                };
+                cut.push((a, b));
+            }
+            cut.sort_by(|x, y| x.0.cmp(&y.0));
+            let mut segs: Vec<(Rational, Rational)> = vec![];
+            let mut cur = t1.clone();
+            for (a, b) in &cut {
+                if *b <= cur {
+                    continue;
+                }
+                if *a > cur {
+                    segs.push((cur.clone(), a.clone().min(tt.clone())));
+                }
+                cur = cur.max(b.clone());
+            }
+            if cur < tt {
+                segs.push((cur, tt.clone()));
+            }
+            let g = on_ray(v, n, pb.m, &c, i, sigma, None);
+            let mut count = 0usize;
+            for (a, b) in &segs {
+                for k in 0..r.ray_pieces {
+                    let w: Rational = Rational::from(b - a) / r.ray_pieces as u32;
+                    let lo: Rational = Rational::from(a + &(w.clone() * k as u32));
+                    let hi: Rational = Rational::from(&lo + &w);
+                    count += zeros_upper(&g, &lo, &hi, &pb.pbox, r);
+                }
+            }
+            let dd = monomials(v).iter().map(|(e, _)| e[i]).max().unwrap_or(0);
+            let gt = on_ray(v, n, pb.m, &c, i, sigma, Some(dd));
+            count += zeros_upper(&gt, &Rational::new(), &(Rational::from(1) / &tt), &pb.pbox, r);
+            let info = json!({"axis": i, "sigma": sigma, "from": c.iter().map(|x| x.to_string()).collect::<Vec<_>>(),
+                              "t_exit": t1.to_string(), "T": tt.to_string(), "zeros": count});
+            if best.as_ref().is_none_or(|(b, _)| count < *b) {
+                best = Some((count, info));
+            }
+        }
+    }
+    let (nl, ray) = best.unwrap();
+    let h = holes.len();
+    json!({"theorem": "EX-2-I", "index_hole": j, "n_ray": nl, "ray": ray, "bound": 1 + (h - 1) + nl,
+           "hypothesis": format!("(I) for every q in the box: the equilibria of positive index lie in the interior of hole {j} with total index +1, all other equilibria have index -1 (not checked by this module)")})
+}
+
 /// JSON entry: {"problem": problem/1, "holes": [[[lo, hi] × n], …], "box": optional sub-box}. The keys of the
 /// shared data format FORMAT-ZONES ("probleme", "trous", "champ", "parametres", "domaine") are accepted too.
 pub fn call_json(d: &Value) -> Result<Value, String> {
-    let mut pb = read_problem(key(d, "problem", "probleme"))?;
-    if !d["box"].is_null() {
-        let sp = domain(&d["box"], pb.m)?;
-        for ((a, b), (l, h)) in sp.iter().zip(&pb.pbox) {
-            if a < l || b > h {
-                return Err("sub-box outside the box of the problem".into());
-            }
-        }
-        pb.pbox = sp;
-    }
+    let pb = read_problem_and_box(d)?;
     let holes: Vec<BoxDomain> = match key(d, "holes", "trous").as_array() {
         None => vec![],
         Some(a) => a.iter().map(|t| domain(t, pb.n)).collect::<Result<_, _>>()?,
     };
+    let index_hole = index_hole(d, &pb, &holes)?;
     let r = Rules::standard();
     let r0 = radius_r0(&holes);
     let pcs = pieces(pb.n, &holes, &r0);
@@ -820,6 +956,10 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
                     out["ovals"] = s_info;
                     out["theorem"] = json!(if kappa == 0 { "EX-1" } else { "EX-2" });
                     out["multiplicity"] = json!(false);
+                    if let (Some(j), true) = (index_hole, kappa < 0) {
+                        let vv = read_polynomial(&rep["V"], pb.n, pb.m)?;
+                        out["index_bound"] = index_bound(&vv, &pb, &holes, j, &r);
+                    }
                     return Ok(out);
                 }
             }
@@ -830,9 +970,34 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
     Ok(out)
 }
 
+/// The problem, restricted to the optional sub-box "box" of the parameters.
+fn read_problem_and_box(d: &Value) -> Result<Problem, String> {
+    let mut pb = read_problem(key(d, "problem", "probleme"))?;
+    if !d["box"].is_null() {
+        let sp = domain(&d["box"], pb.m)?;
+        for ((a, b), (l, h)) in sp.iter().zip(&pb.pbox) {
+            if a < l || b > h {
+                return Err("sub-box outside the box of the problem".into());
+            }
+        }
+        pb.pbox = sp;
+    }
+    Ok(pb)
+}
+
+/// Optional "index_hole": the hole that holds the equilibria of positive index (hypothesis (I) of EX-2-I).
+fn index_hole(d: &Value, pb: &Problem, holes: &[BoxDomain]) -> Result<Option<usize>, String> {
+    match d["index_hole"].as_u64() {
+        None if d["index_hole"].is_null() => Ok(None),
+        None => Err("index_hole: hole number expected".into()),
+        Some(j) if (j as usize) < holes.len() && pb.n == 2 => Ok(Some(j as usize)),
+        Some(_) => Err("index_hole: needs n = 2 and a hole number below the number of holes".into()),
+    }
+}
+
 /// Judge only: check a given certificate {"problem", "holes", "kappa", "V"} (no LP).
 pub fn judge_json(d: &Value) -> Result<Value, String> {
-    let pb = read_problem(key(d, "problem", "probleme"))?;
+    let pb = read_problem_and_box(d)?;
     let holes: Vec<BoxDomain> = match key(d, "holes", "trous").as_array() {
         None => vec![],
         Some(a) => a.iter().map(|t| domain(t, pb.n)).collect::<Result<_, _>>()?,
@@ -858,5 +1023,10 @@ pub fn judge_json(d: &Value) -> Result<Value, String> {
         })
         .collect();
     let ok = res.iter().all(|x| x["outcome"] == "proved");
-    Ok(json!({"outcome": if ok { "proved" } else { "not_concluded" }, "pieces": res, "D": dd, "r0": r0.to_string()}))
+    let mut out =
+        json!({"outcome": if ok { "proved" } else { "not_concluded" }, "pieces": res, "D": dd, "r0": r0.to_string()});
+    if let (Some(j), true) = (index_hole(d, &pb, &holes)?, ok && kappa.cmp0() == std::cmp::Ordering::Less) {
+        out["index_bound"] = index_bound(&v, &pb, &holes, j, &r);
+    }
+    Ok(out)
 }
