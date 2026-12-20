@@ -12,3 +12,5 @@
 - LP builder: default engine `Engine::Auto` = HiGHS, then Clarabel when HiGHS fails (status other than optimal,
   infeasible or unbounded); the report gives `engine` and `fallback`. The JSON door accepts `"engine"`: "auto",
   "highs" or "clarabel". `Engine::Defect` is the old name of `Auto`, kept for callers. Case: division V6 of H(3).
+- `focal_rank` command (`focal` module): exact rank mod p of the linear parts of the focal values of a planar
+  polynomial field (general equilibrium or affine complex family); lower bounds on small limit cycles.
