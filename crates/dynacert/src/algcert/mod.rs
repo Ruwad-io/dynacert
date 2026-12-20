@@ -32,10 +32,12 @@ pub(crate) mod chart;
 pub mod chebyshev;
 pub(crate) mod contact_matrix;
 pub mod cycle;
+pub(crate) mod dulac_chain;
 pub mod fold;
 pub(crate) mod homogeneous;
 pub mod ideal;
 pub mod logpoly;
+pub(crate) mod polycycle;
 pub(crate) mod rings;
 pub mod torus;
 

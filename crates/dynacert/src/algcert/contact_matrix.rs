@@ -6,6 +6,12 @@ use super::{names_json, poly_json, q_str, verdict_json, SPoly};
 use crate::input::q;
 use serde_json::{json, Value};
 
+mod discover;
+
+pub(crate) fn discover(d: &Value) -> Result<Value, String> {
+    discover::run(d)
+}
+
 type Matrix = Vec<Vec<SPoly>>;
 
 fn array<'a>(v: &'a Value, label: &str) -> Result<&'a [Value], String> {
@@ -121,7 +127,7 @@ impl Domain {
     }
 }
 
-pub(crate) fn call(d: &Value) -> Result<Value, String> {
+fn inputs(d: &Value) -> Result<(Domain, Vec<SPoly>, SPoly), String> {
     let vars = names_json(d, "vars")?;
     for (i, name) in vars.iter().enumerate() {
         if name.is_empty()
@@ -139,26 +145,36 @@ pub(crate) fn call(d: &Value) -> Result<Value, String> {
     if h.is_empty() {
         return Err("h: nonempty vector expected".into());
     }
-    let a = symmetric(&d["matrix"], &vars, h.len())?;
-    let sigma = poly(&d["multiplier"], &vars)?;
-    let mut residual = sigma.mul(&poly(&d["f"], &vars)?);
-    for (hi, row) in h.iter().zip(&a) {
-        let mut product = SPoly::zero(vars.len());
-        for (aij, hj) in row.iter().zip(&h) {
+    let f = poly(&d["f"], &vars)?;
+    Ok((Domain { vars, g, e }, h, f))
+}
+
+fn difference(sigma: &SPoly, f: &SPoly, h: &[SPoly], a: &Matrix) -> SPoly {
+    let mut residual = sigma.mul(f);
+    for (hi, row) in h.iter().zip(a) {
+        let mut product = SPoly::zero(f.nv);
+        for (aij, hj) in row.iter().zip(h) {
             product = product.add(&aij.mul(hj));
         }
         residual = residual.sub(&hi.mul(&product));
     }
-    let cof = list(&d["identity_cofactors"], &vars, "identity_cofactors")?;
-    if cof.len() != e.len() {
+    residual
+}
+
+pub(crate) fn call(d: &Value) -> Result<Value, String> {
+    let (domain, h, f) = inputs(d)?;
+    let a = symmetric(&d["matrix"], &domain.vars, h.len())?;
+    let sigma = poly(&d["multiplier"], &domain.vars)?;
+    let mut residual = difference(&sigma, &f, &h, &a);
+    let cof = list(&d["identity_cofactors"], &domain.vars, "identity_cofactors")?;
+    if cof.len() != domain.e.len() {
         return Err("identity_cofactors: one polynomial per equality".into());
     }
-    for (p, eq) in cof.iter().zip(&e) {
+    for (p, eq) in cof.iter().zip(&domain.e) {
         residual = residual.sub(&p.mul(eq));
     }
-    let identity = json!({"ok":residual.is_zero(),"residual":residual.to_json(&vars),
+    let identity = json!({"ok":residual.is_zero(),"residual":residual.to_json(&domain.vars),
                           "residual_terms":residual.t.len()});
-    let domain = Domain { vars, g, e };
     let (positive_sigma, multiplier) = domain.check(vec![vec![sigma]], &d["multiplier_proof"])?;
     let (positive_a, matrix) = domain.check(a, &d["matrix_proof"])?;
     let ok = residual.is_zero() && positive_sigma && positive_a;

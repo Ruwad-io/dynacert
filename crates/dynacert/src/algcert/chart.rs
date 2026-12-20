@@ -76,10 +76,22 @@ pub(crate) fn call(d: &Value) -> Result<Value, String> {
     }
     let l = rational_box(&target["box"], 1)?.remove(0);
     let tol = q(&target["coefficient_radius"])?;
-    let eps = q(&d["source_radius"])?;
+    // A scalar is shorthand for four equal radii. Apply each radius
+    // before translation and composition, in the physical monomial basis.
+    let (eps, radii) = if let Some(v) = d["source_radius"].as_array() {
+        if v.len() != 4 {
+            return Err("one source radius per degree 0..3 required".into());
+        }
+        let v = v.iter().map(q).collect::<Result<Vec<_>, _>>()?;
+        let report = json!(v.iter().map(ToString::to_string).collect::<Vec<_>>());
+        (v, report)
+    } else {
+        let v = q(&d["source_radius"])?;
+        (vec![v.clone(); 4], json!(v.to_string()))
+    };
     let r = q(&d["root_radius"])?;
     let time = q(&d["time"])?;
-    if eps < 0 || tol < 0 || r <= 0 || time <= 0 {
+    if eps.iter().any(|e| e < &0) || tol < 0 || r <= 0 || time <= 0 {
         return Err("invalid widths or time scale".into());
     }
     let shift = pair(&d["origin"])?;
@@ -113,7 +125,7 @@ pub(crate) fn call(d: &Value) -> Result<Value, String> {
         }
         for k in 0..2 {
             let row = inv[k][0].clone().abs() + inv[k][1].clone().abs();
-            noise[k] = noise[k].add(&t.scale(&(row * &eps * &time)));
+            noise[k] = noise[k].add(&t.scale(&(row * &eps[(i + j) as usize] * &time)));
         }
     }
     let mid = R::from(&l.0 + &l.1) / R::from(2);
@@ -154,7 +166,7 @@ pub(crate) fn call(d: &Value) -> Result<Value, String> {
     }
     let root = displacement < r && lipschitz < 1;
     Ok(json!({"proved":root && worst<=tol,"root":root,"mapping_bound":displacement.to_string(),
- "lipschitz":lipschitz.to_string(),"root_radius":r.to_string(),"source_radius":eps.to_string(),
+ "lipschitz":lipschitz.to_string(),"root_radius":r.to_string(),"source_radius":radii,
  "target_radius":tol.to_string(),"worst":worst.to_string(),"shift_bounds":bounds,
  "box":target["box"],"source":{"P":write(&source[0]),"Q":write(&source[1])}}))
 }

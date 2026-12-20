@@ -43,6 +43,7 @@ fn evaluate(d: &Value, full: bool) -> Result<Value, String> {
         return Err("expected 0 < delta <= 1/1000, nonnegative radius".into());
     }
     let mut cubic = R::new();
+    let mut translation = Vec::new();
     let mut a = vec![QI::zero(); 5];
     let mut b = a.clone();
     for (axis, name) in ["P", "Q"].iter().enumerate() {
@@ -56,6 +57,13 @@ fn evaluate(d: &Value, full: bool) -> Result<Value, String> {
             add(&mut b, i + axis, &if axis == 0 { -v } else { v });
         }
         cubic = cubic.max(size);
+        if full {
+            // Row sums of the symmetric matrix representing the quadratic
+            // term created by translating this cubic by a unit sup vector.
+            let v = |i: usize| q(&row[i]).map(|x| x.abs() + &eps);
+            let mixed = v(1)? + v(2)?;
+            translation.push(mixed + (v(0)? * 3u32 + v(1)?).max(v(2)? + v(3)? * 3u32));
+        }
     }
     let mut normalization = Value::Null;
     let mut lower_ok = true;
@@ -75,23 +83,31 @@ fn evaluate(d: &Value, full: bool) -> Result<Value, String> {
         // On the square of radius r the nonlinear and error terms have
         // derivative bounded by d1. Their value at zero is at most e0.
         let r = e0.clone() * 4u32;
-        let d1 = e1.clone() * 2u32 + e2.clone() * 6u32 * &r + cubic.clone() * 3u32 * r.clone().pow(2u32);
-        if d1 >= R::from((1, 5)) {
-            return Ok(json!({"proved":false,"reason":"normalization bound","derivative_error":d1.to_string()}));
+        let rough = e1.clone() * 2u32 + e2.clone() * 6u32 * &r + cubic.clone() * 3u32 * r.clone().pow(2u32);
+        if rough >= R::from((1, 5)) {
+            return Ok(json!({"proved":false,"reason":"normalization bound","derivative_error":rough.to_string()}));
         }
+        // Tighten the equilibrium enclosure, then use an entrywise bound
+        // (only u, v, w and the half trace enter the linear normalization).
+        let root = e0.clone() * 5u32 / (R::from(4) - rough * 5u32);
+        let d1 = e1.clone() + e2.clone() * 6u32 * &root + cubic.clone() * 3u32 * root.clone().pow(2u32);
         let one = R::from(1);
         let beta = one.clone() - d1.clone() * 2u32;
         let eta = d1.clone() * 3u32 / &beta;
         let gain = (beta.clone() * (one.clone() - &eta)).recip();
         // Sum of absolute coefficients in each polynomial component.
-        let quadratic = (e2 * 3u32 + cubic.clone() * 3u32 * &r) * &gain * (one.clone() + &eta).pow(2u32);
+        let quadratic = (e2.clone() * 3u32 + cubic.clone() * 3u32 * &root) * &gain * (one.clone() + &eta).pow(2u32);
+        // The balanced half-turn lemma uses only the radial and angular
+        // projections, hence it suffices to bound the squared Euclidean norm.
+        let sum: R = translation.iter().map(|t| (e2.clone() * R::from((3, 2)) + t.clone() * &root).pow(2u32)).sum();
+        let projection2 = sum * (gain.clone() * 2u32 - 1u32).pow(2u32) * (one.clone() + eta.clone() * 2u32).pow(4u32);
+        lower_ok = projection2.clone() * R::from(10).pow(12u32) <= delta.clone() * 9u32;
         normalized_eps += cubic * (gain * (one.clone() + eta).pow(3u32) - 1u32);
-        // Sufficient test from the compactified return at both endpoints.
-        lower_ok = quadratic.clone().pow(2u32) * R::from(10).pow(140u32) <= delta;
         let half = delta.clone() / 2000u32;
         lambda_ok = d1 < half && half.clone() + &d1 < delta.clone() * &beta / 1000u32;
         exact_diagram = e0 == 0 && e1 == 0;
-        normalization = json!({"root_radius":r.to_string(),"derivative_error":d1.to_string(),
+        normalization = json!({"root_radius":root.to_string(),"derivative_error":d1.to_string(),
+           "quadratic_projection_squared":projection2.to_string(),
            "frequency_lower":beta.to_string(),"quadratic_upper":quadratic.to_string(),
            "cubic_radius":normalized_eps.to_string(),"quadratic_test":lower_ok,
            "lower_radii":v,"parameter_unchanged":exact_diagram});

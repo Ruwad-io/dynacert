@@ -40,9 +40,27 @@ def test_cubic_transfer_replays():
         ("cubic_chart", ["vingt", "oblique", "debordement"]),
         ("darboux_rings", ["deux", "poids-nul"]),
         ("homogeneous_fold", ["emboites", "moments-refus"]),
-        ("cubic_two", ["six-termes", "vingt-emboites", "quadratique-refus"]),
     ]:
         for name in names:
             raw = (path / (name + ".json")).read_text()
             expected = (path / "rust" / (name + ".json")).read_text()
             assert json.loads(dynacert.call(cmd, raw)) == json.loads(expected)
+    # Archived reports use the previous, weaker sufficient condition.
+    for name in ["six-termes", "vingt-emboites", "quadratique-refus"]:
+        old = json.loads((path / "rust" / (name + ".json")).read_text())
+        result = json.loads(dynacert.call("cubic_two", (path / (name + ".json")).read_text()))
+        assert old["proved"] == (name != "quadratique-refus")
+        assert result["proved"] and result["global_maximum"] == 2
+        if old["proved"]:
+            assert result["two_simple_at"] == old["two_simple_at"]
+    path = path.parent / "h3-rayons-g"
+    for name in ["uniforme", "anisotrope", "quadratique", "hors-rayon"]:
+        raw = (path / (name + ".json")).read_text()
+        result = json.loads(dynacert.call("cubic_two", raw))
+        assert result["proved"] == (name != "hors-rayon")
+        assert result == json.loads((path / "rust" / (name + ".json")).read_text())
+    for name in ["q03-vingt", "q03-oblique", "q03-limite"]:
+        raw = (path / (name + ".json")).read_text()
+        result = json.loads(dynacert.call("cubic_chart", raw))
+        assert result["proved"] == (name != "q03-limite")
+        assert result == json.loads((path / "rust" / (name + ".json")).read_text())

@@ -120,9 +120,54 @@ fn moving_center_and_linear_normalization_do_not_preserve_a_fixed_fold_curve() {
     let r = call("cubic_two", &d).unwrap();
     assert_eq!(r["unique_fold_open"], json!(["-1/500", "-1/1000000"]));
     d["lower_radii"] = json!([0, 0, tiny(70)]);
+    assert_eq!(call("cubic_two", &d).unwrap()["proved"], true);
+    d["lower_radii"] = json!([0, 0, "44/1000000000"]);
+    assert_eq!(call("cubic_two", &d).unwrap()["proved"], true);
+    d["lower_radii"] = json!([0, 0, "45/1000000000"]);
     assert_eq!(call("cubic_two", &d).unwrap()["proved"], false);
+    d["lower_radii"] = json!([tiny(8), tiny(8), tiny(8)]);
+    d["coefficient_radius"] = json!(tiny(8));
+    let r = call("cubic_two", &d).unwrap();
+    assert_eq!(r["global_maximum"], 2);
+    assert_eq!(r["two_simple_at"], "-1/2000000");
+    assert!(r.get("unique_fold_open").is_none());
     d["lower_radii"] = json!([0, "1/10", 0]);
     assert_eq!(call("cubic_two", &d).unwrap()["proved"], false);
     d["lower_radii"] = json!([0, -1, 0]);
     assert!(call("cubic_two", &d).is_err());
+}
+#[test]
+fn separate_degree_budgets_are_applied_before_translation() {
+    let mut d = json!({"target":{"m":1,"P":[[[0,1],[-1,0]]],"Q":[[[1,0],[1,0]]],
+        "box":[[-1,1]],"coefficient_radius":"1/10"},
+        "matrix":[[1,0],[0,1]],"origin":[1,0],"time":1,"source":"pushforward",
+        "source_radius":[0,0,0,"1/100"],"root_radius":"1/50"});
+    let r = call("cubic_chart", &d).unwrap();
+    assert_eq!(r["root"], true);
+    assert!(q(&r["mapping_bound"]).unwrap() >= q(&json!("1/100")).unwrap());
+    assert_eq!(r["source_radius"], json!(["0", "0", "0", "1/100"]));
+    for v in [json!([0, 0, 0]), json!([0, -1, 0, 0])] {
+        d["source_radius"] = v;
+        assert!(call("cubic_chart", &d).is_err());
+    }
+}
+
+#[test]
+fn enlarged_physical_boxes_use_the_original_q03_target() {
+    let Some(path) = common::data_root("q03-central/compte.json") else { return };
+    let base: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    for (name, ok) in [("q03-vingt", true), ("q03-oblique", true), ("q03-limite", false)] {
+        let read = |prefix: &str| -> Value {
+            let path = common::data_root(&format!("h3-rayons-g/{prefix}{name}.json")).unwrap();
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+        };
+        let d = read("");
+        for key in ["P", "Q", "coefficient_radius", "m"] {
+            assert_eq!(d["target"][key], base[key]);
+        }
+        assert_eq!(d["target"]["box"], json!([["-1/1000000", "1/1000000"]]));
+        let r = call("cubic_chart", &d).unwrap();
+        assert_eq!(r, read("rust/"));
+        assert_eq!(r["proved"], ok);
+    }
 }

@@ -8,6 +8,12 @@ use rug::Rational as Q;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+mod discover;
+
+pub(crate) fn discover(d: &Value) -> Result<Value, String> {
+    discover::run(d)
+}
+
 const SCOPE: &str = "two_sided_orbits_in_boxes";
 type Term = (Q, Vec<usize>);
 
@@ -77,7 +83,7 @@ struct Row {
 
 // Derivatives are affine. Keep the signed midpoint until after subtracting the
 // preconditioned Jacobian from the identity. Repeated indices contribute twice.
-fn enclose(terms: &[Term], cell: &Cell, a: usize) -> Row {
+fn linearize(terms: &[Term], cell: &Cell) -> (Q, BTreeMap<usize, (Q, Q)>) {
     let mut value = Q::new();
     let mut derivative = BTreeMap::<usize, (Q, Q)>::new();
     for (c, vars) in terms {
@@ -97,6 +103,11 @@ fn enclose(terms: &[Term], cell: &Cell, a: usize) -> Row {
             }
         }
     }
+    (value, derivative)
+}
+
+fn enclose(terms: &[Term], cell: &Cell, a: usize) -> Row {
+    let (value, mut derivative) = linearize(terms, cell);
     let factor = cell.backward.get(a);
     if factor.is_some() {
         derivative.entry(a).or_default();
