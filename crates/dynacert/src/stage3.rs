@@ -1,12 +1,12 @@
 //! Stage 3 of the completeness theory (pistes/completude-g/THEORIE-COMPLETUDE.md §12): recreate a margin where
 //! there is none, for any equation. Generic tools only; no equation name appears here (examples are tests in
 //! `tests/stage3.rs`).
-//! - `monomes`: exact tensor polynomial -> sparse monomials (input format of the witness judges of `witness`);
-//! - `eclater` (gesture 1): family blow-up v_i = c_i + k_i s^{w_i} y_i, then exact division of each equation by
+//! - `monomials`: exact tensor polynomial -> sparse monomials (input format of the witness judges of `witness`);
+//! - `blow_up` (gesture 1): family blow-up v_i = c_i + k_i s^{w_i} y_i, then exact division of each equation by
 //!   the largest power of s that divides it (the margin reappears at the leading order in s);
-//! - `pli` (gestures 2 + 3): certified fold (double zero) of a scalar F(x, λ): Krawczyk on (F, ∂_x F) in (x, λ),
+//! - `fold` (gestures 2 + 3): certified fold (double zero) of a scalar F(x, λ): Krawczyk on (F, ∂_x F) in (x, λ),
 //!   plus interval signs of ∂_x² F and ∂_λ F on the box (non-degeneracy and transversality, E3-3 (a));
-//! - `branche` (gesture 3 with an interval parameter): parametric Krawczyk; if K(B, P) ⊂ int B, then for **every**
+//! - `branch` (gesture 3 with an interval parameter): parametric Krawczyk; if K(B, P) ⊂ int B, then for **every**
 //!   parameter value in P the system has exactly one zero in B.
 //! Trust boundary: the preconditioner, the centre m and the radius are proposer data; the judges only do +, −, × in
 //! outward-rounded intervals (`Iv`) on exact rational inputs. Written 20 Dec. 2026 (completeness thread);
@@ -70,7 +70,7 @@ pub struct Substitution {
     pub keep: bool,
 }
 
-/// Result of `eclater`: equations in the new variables (kept y's in order, then s last) and the power of s removed
+/// Result of `blow_up`: equations in the new variables (kept y's in order, then s last) and the power of s removed
 /// from each equation.
 #[derive(Clone, Debug)]
 pub struct BlowUp {
@@ -126,7 +126,7 @@ pub fn blow_up(eqs: &[P], subs: &[Substitution]) -> BlowUp {
 /// signs of ∂_x² F (non-degenerate double zero) and ∂_λ F (transversal unfolding) on that box.
 pub fn fold(f: &P, ix: usize, il: usize, m: &[Rational]) -> Result<KrawczykReport, String> {
     if f.deg.len() != 2 || ix == il || ix > 1 || il > 1 {
-        return Err("pli : F(x, λ) à deux variables attendu (fixer les autres paramètres avec algebra::fixe)".into());
+        return Err("fold: F(x, λ) with two variables expected (fix the other parameters with algebra::fixed)".into());
     }
     let fx = algebra::derivative(f, ix);
     let sys = SparseSystem(vec![sparse(f), sparse(&fx)]);
@@ -205,7 +205,7 @@ pub fn branch_test(
 
 /// Gesture 3 with an interval parameter: `eqs` has n unknowns followed by the parameters; `m` is the proposer's
 /// centre (n values). The preconditioner is the float inverse of J_x at (m, mid P); the radius follows the fixed
-/// ladder of `Rules`. Proposer data are untrusted; the judge is `branche_test`.
+/// ladder of `Rules`. Proposer data are untrusted; the judge is `branch_test`.
 pub fn branch(
     eqs: &[P],
     m: &[Rational],

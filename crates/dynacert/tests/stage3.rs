@@ -1,7 +1,7 @@
 //! Stage-3 gestures (THEORIE-COMPLETUDE §12) on equations that are not Hilbert's problem:
-//! 1. a map: the period-3 saddle-node of the logistic family (gestures 2 + 3, `stage3::pli`);
+//! 1. a map: the period-3 saddle-node of the logistic family (gestures 2 + 3, `stage3::fold`);
 //! 2. a PDE: the pitchfork of u_t = u_xx + λu − u³ on (0, π), Dirichlet, Galerkin on sin x, sin 3x, sin 5x
-//!    (gestures 1 + 3, `stage3::eclater` then `stage3::branche`), uniformly down to the bifurcation λ = 1.
+//!    (gestures 1 + 3, `stage3::blow_up` then `stage3::branch`), uniformly down to the bifurcation λ = 1.
 use dynacert::algebra::{self, P};
 use dynacert::arith::Iv;
 use dynacert::stage3::{self, Substitution};
