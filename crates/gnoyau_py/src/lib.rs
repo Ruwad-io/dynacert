@@ -1,5 +1,5 @@
-//! Module Python `gnoyau_py`. Chaque fonction prend et rend du JSON (même format que les binaires gverif, gtranche,
-//! ggraphe) et relâche le GIL pendant le calcul. Une entrée refusée lève ValueError (jamais une acceptation).
+//! Python module `gnoyau_py`. Each function takes and returns JSON (same format as the binaries gverif, gtranche,
+//! ggraphe) and releases the GIL during the computation. A refused input raises ValueError (never an acceptance).
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use serde_json::Value;
@@ -8,7 +8,7 @@ fn lire(s: &str) -> PyResult<Value> {
     serde_json::from_str(s).map_err(|e| PyValueError::new_err(format!("JSON illisible : {e}")))
 }
 
-/// Vérification sur simplexes (format de perf/verif_rs). mode : "exact" ou "intervalle".
+/// Verification on simplices (verif_rs format). mode: "exact" or "intervalle".
 #[pyfunction]
 fn verifier_simplexes(py: Python<'_>, entree: &str, mode: &str) -> PyResult<String> {
     let d = lire(entree)?;
@@ -18,7 +18,7 @@ fn verifier_simplexes(py: Python<'_>, entree: &str, mode: &str) -> PyResult<Stri
         .map_err(|e| PyValueError::new_err(format!("ENTREE REFUSEE : {e}")))
 }
 
-/// Graphe de tubes (format de ggraphe). Rend le rapport JSON.
+/// Tube graph (ggraphe format). Returns the JSON report.
 #[pyfunction]
 #[pyo3(signature = (entree, prof=10, prof_exact=4))]
 fn verifier_graphe(py: Python<'_>, entree: &str, prof: usize, prof_exact: usize) -> PyResult<String> {
@@ -28,8 +28,8 @@ fn verifier_graphe(py: Python<'_>, entree: &str, prof: usize, prof_exact: usize)
     Ok(gnoyau::graphe::rapport_json(&r).to_string())
 }
 
-/// Point d'entrée unique : `appeler(nom, entree_json)` pour toute commande de `gnoyau::api` (verif, tranche, graphe,
-/// plage, dulac, escalier, degenere). Même entrée et même sortie que le binaire g<nom>.
+/// Single entry point: `appeler(name, input_json)` for every command of `gnoyau::api` (see `commandes()`).
+/// Same input and same output as the binary g<name>.
 #[pyfunction]
 fn appeler(py: Python<'_>, nom: &str, entree: &str) -> PyResult<String> {
     let d = lire(entree)?;
@@ -39,7 +39,7 @@ fn appeler(py: Python<'_>, nom: &str, entree: &str) -> PyResult<String> {
         .map_err(|e| PyValueError::new_err(format!("ENTREE REFUSEE : {e}")))
 }
 
-/// Liste des commandes de `appeler`.
+/// List of the commands accepted by `appeler`.
 #[pyfunction]
 fn commandes() -> Vec<&'static str> {
     gnoyau::api::COMMANDES.to_vec()

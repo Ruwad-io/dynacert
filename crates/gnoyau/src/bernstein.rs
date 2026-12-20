@@ -1,13 +1,13 @@
-//! Coefficients de Bernstein tensoriels d'un polynôme sur une boîte.
+//! Tensor Bernstein coefficients of a polynomial on a box.
 //!
-//! Propriété utilisée (enveloppe convexe) : sur la boîte, min p ≥ min des coefficients de Bernstein ; les coefficients
-//! des sommets (k_i ∈ {0, d_i}) sont exactement les valeurs de p aux sommets.
+//! Property used (convex hull): on the box, min p ≥ min of the Bernstein coefficients; the vertex coefficients
+//! (k_i ∈ {0, d_i}) are exactly the values of p at the vertices.
 use crate::arith::Num;
 use crate::poly::{matrice_bernstein, substitue_affine, Boite, Poly};
 use rug::Rational;
 use std::collections::BTreeMap;
 
-/// Polynôme prêt à être testé sur des boîtes : coefficients et matrices de Bernstein convertis une fois dans `N`.
+/// Polynomial ready to be tested on boxes: coefficients and Bernstein matrices converted once into `N`.
 pub struct Prepare<N> {
     pub p: Poly<N>,
     mats: BTreeMap<usize, Vec<Vec<N>>>,
@@ -24,7 +24,7 @@ impl<N: Num> Prepare<N> {
         Prepare { p: pn, mats }
     }
 
-    /// Coefficients de Bernstein de p sur la boîte b (même rangement que `Poly`).
+    /// Bernstein coefficients of p on box b (same storage as `Poly`).
     pub fn coefficients(&self, b: &Boite) -> Poly<N> {
         assert_eq!(b.len(), self.p.nvars(), "dimension de la boîte");
         let mut q = self.p.clone();
@@ -49,7 +49,7 @@ impl<N: Num> Prepare<N> {
     }
 }
 
-/// Indices (dans `Poly::c`) des coefficients de sommet, avec le sommet correspondant (0 = lo, 1 = hi par axe).
+/// Indices (in `Poly::c`) of the vertex coefficients, with the matching vertex (0 = lo, 1 = hi per axis).
 pub fn sommets(deg: &[usize]) -> Vec<(usize, Vec<bool>)> {
     let m = deg.len();
     (0..(1usize << m))
@@ -64,9 +64,9 @@ pub fn sommets(deg: &[usize]) -> Vec<(usize, Vec<bool>)> {
         .collect()
 }
 
-/// Minimum exact de la borne de Bernstein subdivisée de p sur la boîte 2D b (boîte à théorèmes, étage 0).
-/// Règle : on coupe en 4 tant que prof > 0 et que le min des coefficients est sous le min des coins
-/// (sinon la borne est déjà atteinte en un coin). Valeur rendue ≤ min p sur b.
+/// Exact minimum of the subdivided Bernstein bound of p on the 2D box b (theorem box, stage 0).
+/// Rule: split into 4 while prof > 0 and the min of the coefficients is below the min of the corners
+/// (otherwise the bound is already attained at a corner). The returned value is ≤ min p on b.
 pub fn min_subdivise(p: &Prepare<Rational>, b: &Boite, prof: u32, coins: &[usize]) -> Rational {
     let c = p.coefficients(b);
     let mn = c.c.iter().min().unwrap().clone();
@@ -87,9 +87,9 @@ pub fn min_subdivise(p: &Prepare<Rational>, b: &Boite, prof: u32, coins: &[usize
     enfants.iter().map(|e| min_subdivise(p, e, prof - 1, coins)).min().unwrap()
 }
 
-/// Entrée JSON : {"polys": [{"deg": [D, D], "monomes": [[[i, j], "p/q"], …]}, …],
-/// "cellules": [[["a", "b"], ["c", "d"]], …], "prof": 3, "paires": [[i_poly, i_cellule], …] (facultatif)}.
-/// Sans "paires" : tous les couples. Sortie : {"min": "p/q"} ou {"min": null} s'il n'y a aucun couple.
+/// JSON input: {"polys": [{"deg": [D, D], "monomes": [[[i, j], "p/q"], …]}, …],
+/// "cellules": [[["a", "b"], ["c", "d"]], …], "prof": 3, "paires": [[i_poly, i_cellule], …] (optional)}.
+/// Without "paires": all pairs. Output: {"min": "p/q"} or {"min": null} if there is no pair.
 pub fn min_json(v: &serde_json::Value) -> Result<serde_json::Value, String> {
     use rayon::prelude::*;
     let q = |s: &serde_json::Value| -> Result<Rational, String> {
@@ -141,9 +141,9 @@ pub fn min_json(v: &serde_json::Value) -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({ "min": m.map(|r| r.to_string()) }))
 }
 
-/// Minorant exact de p sur une boîte de dimension quelconque : min des coefficients de Bernstein, la boîte étant
-/// coupée (règle `verdict::coupe`) tant que `prof` > 0 et que ce min est sous le min des sommets (sinon il est
-/// atteint). Généralise `min_subdivise` (2D) ; ajouté le 20 déc. 2026 pour gnoyau::echelle (certificats relatifs).
+/// Exact lower bound of p on a box of any dimension: min of the Bernstein coefficients, the box being
+/// split (rule `verdict::coupe`) while `prof` > 0 and this min is below the min of the vertices (otherwise it is
+/// attained). Generalises `min_subdivise` (2D); added on 2026-12-20 for gnoyau::echelle (relative certificates).
 pub fn borne_inf(p: &Prepare<Rational>, b: &Boite, prof: usize) -> Rational {
     let c = p.coefficients(b);
     let mn = c.c.iter().min().unwrap().clone();

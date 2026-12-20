@@ -1,6 +1,6 @@
-//! Algèbre exacte des polynômes tensoriels (rationnels GMP) : somme, produit, dérivée, spécialisation d'une variable,
-//! composition V∘Φ et déterminant d'une matrice de polynômes. Sert à assembler une fois, en exact, les polynômes des
-//! tests de tranche (det DΦ, Δ_0, …, Δ_m) ; leur signe est ensuite testé par Bernstein (`verdict`).
+//! Exact algebra of tensor polynomials (GMP rationals): sum, product, derivative, specialisation of a variable,
+//! composition V∘Φ and determinant of a polynomial matrix. Used to build, once and exactly, the polynomials of the
+//! slice tests (det DΦ, Δ_0, …, Δ_m); their sign is then tested with Bernstein (`verdict`).
 use crate::poly::Poly;
 use rug::Rational;
 use std::collections::HashMap;
@@ -25,7 +25,7 @@ pub fn constante(nv: usize, q: Rational) -> P {
     Poly { deg: vec![0; nv], c: vec![q] }
 }
 
-/// x_i (variable i parmi nv)
+/// x_i (variable i among nv)
 pub fn variable(nv: usize, i: usize) -> P {
     let mut deg = vec![0; nv];
     deg[i] = 1;
@@ -34,7 +34,7 @@ pub fn variable(nv: usize, i: usize) -> P {
     p
 }
 
-/// Plonge p dans un rangement de degrés plus grands.
+/// Embed p into a storage with larger degrees.
 pub fn plonge(p: &P, deg: &[usize]) -> P {
     let mut r = P::zeros(deg.to_vec());
     for (i, c) in p.c.iter().enumerate() {
@@ -45,7 +45,7 @@ pub fn plonge(p: &P, deg: &[usize]) -> P {
     r
 }
 
-/// Réduit les degrés déclarés au degré réel (coefficients de tête nuls retirés).
+/// Reduce declared degrees to actual degrees (zero leading coefficients removed).
 pub fn compacte(p: &P) -> P {
     let mut deg = vec![0; p.deg.len()];
     for (i, c) in p.c.iter().enumerate() {
@@ -130,7 +130,7 @@ pub fn derivee(p: &P, i: usize) -> P {
     r
 }
 
-/// Fixe x_i = q : polynôme en les nv − 1 autres variables (ordre conservé).
+/// Set x_i = q: polynomial in the nv − 1 other variables (order kept).
 pub fn fixe(p: &P, i: usize, q: &Rational) -> P {
     let mut deg = p.deg.clone();
     deg.remove(i);
@@ -150,7 +150,7 @@ pub fn fixe(p: &P, i: usize, q: &Rational) -> P {
     r
 }
 
-/// Composition V_comp∘Φ pour une composante de champ donnée par ses monômes (exposants sur x_1..x_n, coefficient).
+/// Composition V_comp∘Φ for a field component given by its monomials (exponents on x_1..x_n, coefficient).
 pub fn compose(monomes: &[(Vec<usize>, Rational)], phi: &[P], puissances: &mut HashMap<(usize, usize), P>) -> P {
     let nv = phi[0].deg.len();
     let mut r = constante(nv, Rational::new());
@@ -176,13 +176,13 @@ pub fn compose(monomes: &[(Vec<usize>, Rational)], phi: &[P], puissances: &mut H
     compacte(&r)
 }
 
-/// Déterminant d'une matrice carrée de polynômes, par développement selon les lignes avec mémoire des mineurs
-/// (sous-ensembles de colonnes) : O(2^n · n) produits, exact, sans division.
+/// Determinant of a square polynomial matrix, by row expansion with memoised minors
+/// (column subsets): O(2^n · n) products, exact, division-free.
 pub fn determinant(m: &[Vec<P>]) -> P {
     let n = m.len();
     assert!((1..=20).contains(&n) && m.iter().all(|r| r.len() == n));
     let nv = m[0][0].deg.len();
-    // mineur(ligne de départ r, colonnes libres = masque) ; la ligne r est déterminée par le nombre de colonnes prises
+    // minor(start row r, free columns = mask); row r is determined by the number of columns already taken
     let mut memo: HashMap<u32, P> = HashMap::new();
     fn rec(m: &[Vec<P>], masque: u32, n: usize, nv: usize, memo: &mut HashMap<u32, P>) -> P {
         let pris = masque.count_ones() as usize;
@@ -197,7 +197,7 @@ pub fn determinant(m: &[Vec<P>]) -> P {
         let mut signe = 1i32;
         for c in 0..n {
             if masque >> c & 1 == 1 {
-                continue; // colonne prise : ne change pas le signe (rang parmi les colonnes libres)
+                continue; // column taken: the sign does not change (rank among the free columns)
             }
             if m[r][c].c.iter().any(|x| x.cmp0() != std::cmp::Ordering::Equal) {
                 let t = produit(&m[r][c], &rec(m, masque | 1 << c, n, nv, memo));

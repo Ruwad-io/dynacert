@@ -1,18 +1,18 @@
-//! Arithmétiques du noyau. Repris de `blocs-automatiques/perf/verif_rs/src/main.rs` (19 déc. 2026), copié et non
-//! déplacé : le fil auto/ v1.1 contrôle le hachage de perf/.
+//! Kernel arithmetics. Adapted from an earlier verifier (`verif_rs`, 2026-12-19); copied rather than moved,
+//! because the original is frozen and hash-checked.
 //!
-//! Deux arithmétiques, le même code générique :
-//! - `Rational` (GMP, crate rug) : exact, aucun flottant ;
-//! - `Iv` : intervalle de doubles à arrondi dirigé (chaque borne élargie d'un ulp, `next_down` / `next_up`).
-//!   Un débordement (inf, NaN) arrête le calcul au lieu d'être avalé.
+//! Two arithmetics, one generic code:
+//! - `Rational` (GMP, rug crate): exact, no floating point;
+//! - `Iv`: interval of doubles with directed rounding (each bound widened by one ulp, `next_down` / `next_up`).
+//!   An overflow (inf, NaN) stops the computation instead of being swallowed.
 //!
-//! Règle des trois issues : `Iv` peut seulement prouver (`pos`) ; il ne déclare jamais « faux ». Seul l'exact conclut
-//! « faux » (voir `verdict.rs`).
+//! Three-outcome rule: `Iv` can only prove (`pos`); it never declares "false". Only exact arithmetic concludes
+//! "false" (see `verdict.rs`).
 use rug::Rational;
 use std::cmp::Ordering;
 
 pub trait Num: Clone + Send + Sync + std::fmt::Debug {
-    /// vrai pour l'arithmétique exacte (seule autorisée à conclure « faux »)
+    /// true for exact arithmetic (the only one allowed to conclude "false")
     const EXACT: bool;
     fn from_q(q: &Rational) -> Self;
     fn from_i64(i: i64) -> Self {
@@ -23,11 +23,11 @@ pub trait Num: Clone + Send + Sync + std::fmt::Debug {
     fn mul(&self, o: &Self) -> Self;
     fn neg(&self) -> Self;
     fn zero() -> Self;
-    /// vrai seulement si la valeur est certainement > 0
+    /// true only if the value is certainly > 0
     fn pos(&self) -> bool;
-    /// vrai seulement si la valeur est certainement ≤ 0
+    /// true only if the value is certainly ≤ 0
     fn nonpos(&self) -> bool;
-    /// borne inférieure (en f64, arrondie vers le bas) : pour le journal et les marges, jamais pour la preuve
+    /// lower bound (f64, rounded down): for logs and margins, never for a proof
     fn lo_f64(&self) -> f64;
 }
 
@@ -67,7 +67,7 @@ impl Num for Rational {
     }
 }
 
-/// Intervalle [lo, hi] de doubles, arrondi vers l'extérieur.
+/// Interval [lo, hi] of doubles, rounded outward.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Iv {
     pub lo: f64,
@@ -92,7 +92,7 @@ impl Num for Iv {
         if q.cmp0() == Ordering::Equal {
             return Iv { lo: 0.0, hi: 0.0 };
         }
-        // to_f64 : erreur < 1 ulp ; on élargit d'un ulp de chaque côté, puis contrôle exact de l'encadrement
+        // to_f64: error < 1 ulp; widen by one ulp on each side, then check the enclosure exactly
         let f = q.to_f64();
         let v = fini(Iv { lo: f.next_down(), hi: f.next_up() });
         assert!(Rational::from_f64(v.lo).unwrap() < *q && *q < Rational::from_f64(v.hi).unwrap(), "encadrement");
@@ -140,7 +140,7 @@ impl Num for Iv {
     }
 }
 
-/// Coefficient binomial exact.
+/// Exact binomial coefficient.
 pub fn binom(n: usize, k: usize) -> rug::Integer {
     rug::Integer::from(rug::Integer::binomial_u(n as u32, k as u32))
 }

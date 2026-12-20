@@ -1,9 +1,9 @@
-//! Verdict à trois issues sur une boîte : « prouvé » (p > 0 partout), « non conclu », « faux » (témoin exact p ≤ 0).
+//! Three-outcome verdict on a box: "proved" (p > 0 everywhere), "not concluded", "false" (exact witness p ≤ 0).
 //!
-//! Invariants (repris de perf/ARCHITECTURE.md §1) :
-//! - les intervalles ne valident jamais à tort et ne concluent jamais « faux » ;
-//! - « faux » exige l'arithmétique exacte et un témoin (sommet d'une cellule où p ≤ 0) ;
-//! - le mode `auto` ne repasse en exact que les cellules non conclues (secours par cellule, perf/ARCHITECTURE §4.1).
+//! Invariants:
+//! - intervals never validate wrongly and never conclude "false";
+//! - "false" requires exact arithmetic and a witness (vertex of a cell where p ≤ 0);
+//! - `auto` mode re-runs in exact arithmetic only the cells left open (fallback per cell).
 use crate::arith::Num;
 use crate::bernstein::{sommets, Prepare};
 use crate::poly::{Boite, Poly};
@@ -17,7 +17,7 @@ pub enum Issue {
     Faux { temoin: Vec<Rational> },
 }
 
-/// Test d'une seule cellule, sans subdivision.
+/// Test of a single cell, without subdivision.
 pub fn cellule<N: Num>(pr: &Prepare<N>, b: &Boite) -> Issue {
     let q = pr.coefficients(b);
     if q.c.iter().all(|x| x.pos()) {
@@ -35,7 +35,7 @@ pub fn cellule<N: Num>(pr: &Prepare<N>, b: &Boite) -> Issue {
     Issue::NonConclu
 }
 
-/// Coupe la boîte en deux le long de l'axe qui maximise largeur × degré.
+/// Split the box in two along the axis that maximises width × degree.
 pub fn coupe(b: &Boite, deg: &[usize]) -> (Boite, Boite) {
     let axe = (0..b.len())
         .max_by(|&i, &j| {
@@ -54,13 +54,13 @@ pub fn coupe(b: &Boite, deg: &[usize]) -> (Boite, Boite) {
 
 #[derive(Debug)]
 pub struct Rapport {
-    /// Prouve, Faux (premier témoin trouvé), ou NonConclu (cellules restantes dans `restes`)
+    /// Proved, False (first witness found), or NotConcluded (remaining cells in `restes`)
     pub issue: Issue,
     pub cellules_testees: usize,
     pub restes: Vec<Boite>,
 }
 
-/// Subdivision récursive en parallèle (rayon) jusqu'à la profondeur `prof`.
+/// Recursive parallel subdivision (rayon) down to depth `prof`.
 pub fn positif<N: Num>(pr: &Prepare<N>, b: &Boite, prof: usize) -> Rapport {
     let compteur = AtomicUsize::new(0);
     let (faux, restes) = rec(pr, b.clone(), prof, &compteur);
@@ -87,8 +87,8 @@ fn rec<N: Num>(pr: &Prepare<N>, b: Boite, prof: usize, n: &AtomicUsize) -> (Opti
     }
 }
 
-/// Mode auto : intervalles d'abord ; seules les cellules non conclues repassent en exact (avec `prof_exact` niveaux
-/// de subdivision supplémentaires).
+/// Auto mode: intervals first; only the cells left open are re-run in exact arithmetic (with `prof_exact`
+/// extra subdivision levels).
 pub fn positif_auto(p: &Poly<Rational>, b: &Boite, prof: usize, prof_exact: usize) -> (Rapport, Option<Rapport>) {
     let pi: Prepare<crate::arith::Iv> = Prepare::new(p);
     let ri = positif(&pi, b, prof);

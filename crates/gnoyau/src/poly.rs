@@ -1,9 +1,9 @@
-//! Polynômes tensoriels à m variables (degré propre à chaque variable), coefficients dans une arithmétique `Num`.
-//! Rangement : multi-indice (k_0, …, k_{m-1}), la dernière variable varie le plus vite.
+//! Tensor polynomials in m variables (own degree per variable), coefficients in a `Num` arithmetic.
+//! Storage: multi-index (k_0, …, k_{m-1}), the last variable varies fastest.
 use crate::arith::{binom, Num};
 use rug::Rational;
 
-/// Boîte fermée ∏ [lo_i, hi_i], bornes rationnelles exactes.
+/// Closed box ∏ [lo_i, hi_i], exact rational bounds.
 pub type Boite = Vec<(Rational, Rational)>;
 
 #[derive(Clone, Debug)]
@@ -23,11 +23,11 @@ impl<N: Num> Poly<N> {
         let n = Self::taille(&deg);
         Poly { deg, c: vec![N::zero(); n] }
     }
-    /// pas (stride) de la variable `axe`
+    /// stride of variable `axe`
     pub fn pas(&self, axe: usize) -> usize {
         self.deg[axe + 1..].iter().map(|d| d + 1).product()
     }
-    /// Construit à partir de monômes (exposants, coefficient rationnel).
+    /// Build from monomials (exponents, rational coefficient).
     pub fn depuis_monomes(deg: Vec<usize>, mon: &[(Vec<usize>, Rational)]) -> Self {
         let mut p = Self::zeros(deg);
         for (e, q) in mon {
@@ -41,7 +41,7 @@ impl<N: Num> Poly<N> {
         }
         p
     }
-    /// Applique `f` à chaque fibre 1D le long de l'axe `axe` (coefficients a_0..a_d de cette variable).
+    /// Apply `f` to each 1D fibre along axis `axe` (coefficients a_0..a_d of that variable).
     pub fn par_axe(&mut self, axe: usize, f: &dyn Fn(&[N]) -> Vec<N>) {
         let d = self.deg[axe];
         let s = self.pas(axe);
@@ -60,11 +60,11 @@ impl<N: Num> Poly<N> {
             }
         }
     }
-    /// Évaluation (Horner variable par variable) en un point de coordonnées `x`.
+    /// Evaluation (Horner, variable by variable) at the point `x`.
     pub fn eval(&self, x: &[N]) -> N {
         let mut p = self.clone();
         let mut deg = p.deg.clone();
-        // réduit la dernière variable, puis la précédente, etc.
+        // reduce the last variable, then the previous one, etc.
         for axe in (0..deg.len()).rev() {
             let d = deg[axe];
             let n_ext = p.c.len() / (d + 1);
@@ -83,10 +83,10 @@ impl<N: Num> Poly<N> {
     }
 }
 
-/// Fibre a(x) ↦ coefficients de a(lo + w t) en t (décalage de Taylor puis mise à l'échelle).
+/// Fibre a(x) ↦ coefficients of a(lo + w t) in t (Taylor shift, then scaling).
 pub fn substitue_affine<N: Num>(a: &[N], lo: &N, w: &N) -> Vec<N> {
     let d = a.len() - 1;
-    // Horner décalé : b = a(lo + s), coefficients en s
+    // shifted Horner: b = a(lo + s), coefficients in s
     let mut b = a.to_vec();
     for i in 0..d {
         for j in (i..d).rev() {
@@ -102,7 +102,7 @@ pub fn substitue_affine<N: Num>(a: &[N], lo: &N, w: &N) -> Vec<N> {
     b
 }
 
-/// Matrice exacte de passage monômes → Bernstein sur [0, 1], degré d : B[k][j] = C(k, j) / C(d, j) pour j ≤ k.
+/// Exact monomial → Bernstein change-of-basis matrix on [0, 1], degree d: B[k][j] = C(k, j) / C(d, j) for j ≤ k.
 pub fn matrice_bernstein(d: usize) -> Vec<Vec<Rational>> {
     (0..=d)
         .map(|k| {

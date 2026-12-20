@@ -1,15 +1,15 @@
-//! API unique de gnoyau : JSON en entrée, JSON en sortie (pistes/harmonisation-g/REGLES-CODE.md §3).
+//! Single gnoyau API: JSON in, JSON out.
 //!
-//! Une seule porte pour les binaires (g*) et pour la façade Python (`gnoyau_py.appeler`). Chaque binaire n'est plus
-//! qu'une lecture de fichier suivie de `appeler(nom, entrée)`. La lecture des rationnels et des polynômes vit ici une
-//! seule fois (avant : recopiée dans quatre binaires). Une entrée illisible rend `Err` (refus), jamais une acceptation.
+//! One door for the binaries (g*) and for the Python bindings (`gnoyau_py.appeler`). Each binary only reads a file
+//! and calls `appeler(name, input)`. Rationals and polynomials are parsed here, once (they used to be copied into
+//! four binaries). An unreadable input returns `Err` (refusal), never an acceptance.
 //!
-//! Commandes (le nom du binaire sans le « g ») : verif (simplexes, champ « mode » : exact | intervalle), tranche,
-//! graphe, plage, dulac, escalier, degenere, lp (constructeur de LP unique, src/lp/). Les profondeurs `prof`, `prof_exact` se lisent dans l'entrée avec les
-//! mêmes valeurs par défaut que les anciens binaires (réglages à remplacer par des règles fixes : HARMONISATION §4).
+//! Commands (binary name without the "g"): verif (simplices, field "mode": exact | intervalle), tranche, graphe,
+//! plage, dulac, escalier, degenere, lp (single LP builder, src/lp/), and the others listed in `COMMANDES`. Depths `prof`, `prof_exact` are read from the input with the
+//! same defaults as the former binaries (settings to be replaced by fixed rules).
 //!
-//! Créé le 20 déc. 2026 par le fil « Harmoniser la théorie G » : déplacement du code des binaires, sans changement de
-//! calcul (sorties comparées avant et après, voir tests/api.rs).
+//! Created on 2026-12-20 by moving the binaries' code, with no change to any computation (outputs compared before
+//! and after, see tests/api.rs).
 use crate::degenere::{self, Champ as ChampDeg, Mur, PolQ};
 use crate::dulac::{cartes_plan, cherkas, descartes_uniforme, verifier_m, PolyXQ};
 use crate::plage::{self, Tache, Verdict};
@@ -19,7 +19,7 @@ use rug::Rational;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-/// Liste des commandes, pour la façade et les messages d'erreur.
+/// List of commands, for the bindings and the error messages.
 pub const COMMANDES: &[&str] = &[
     "min",
     "verif",
@@ -38,7 +38,7 @@ pub const COMMANDES: &[&str] = &[
     "cones_torsion",
 ];
 
-/// Point d'entrée unique.
+/// Single entry point.
 pub fn appeler(nom: &str, d: &Value) -> Result<Value, String> {
     match nom {
         "verif" => {
@@ -52,24 +52,24 @@ pub fn appeler(nom: &str, d: &Value) -> Result<Value, String> {
         "escalier" => escalier(d),
         "degenere" => degenere(d),
         "lp" => crate::lp::appeler_json(d),
-        // minimum exact des bornes de Bernstein subdivisées (boîte à théorèmes, juge de l'étage 0)
+        // exact minimum of subdivided Bernstein bounds (theorem box, stage-0 judge)
         "min" => crate::bernstein::min_json(d),
-        // certificats relatifs, graphe de Morse hétérogène, témoin → juge (pistes/certificats-relatifs-g/THEORIE-RZ.md)
+        // relative certificates, heterogeneous Morse graph, witness → judge (THEORIE-RZ)
         "echelle" => echelle(d),
         "recollement" => crate::recollement::appeler_json(d, u(d, "prof", 30), u(d, "prof_exact", 6)),
         "temoin" => crate::temoin::appeler_json(d, &crate::temoin::Regles::defaut()),
-        // premier retour certifié autour d'un foyer (gnoyau::flot::polaire)
+        // certified first-return map around a focus (gnoyau::flot::polaire)
         "retour" => retour(d),
         "lean_emul" => crate::lean_emul::appeler_json(d, &crate::lean_emul::Regles::defaut()),
-        // cônes certifiés d'une application de torsion (g-conservatif, critère C-K)
+        // certified cones of a twist map (conservative case, criterion C-K)
         "cones_torsion" => crate::cones_torsion::appeler_json(d),
         _ => Err(format!("commande inconnue « {nom} » ; commandes : {}", COMMANDES.join(", "))),
     }
 }
 
-// ---------- lecture commune ----------
+// ---------- shared parsing ----------
 
-/// Rationnel : chaîne "p/q" (ou décimale acceptée par rug) ou entier JSON.
+/// Rational: string "p/q" (or a decimal accepted by rug) or a JSON integer.
 pub fn q(v: &Value) -> Result<Rational, String> {
     match v {
         Value::String(s) => s.parse::<Rational>().map_err(|_| format!("rationnel illisible : {s}")),
@@ -90,7 +90,7 @@ fn issue_json(i: &Issue) -> Value {
         Issue::Faux { temoin } => json!({"faux": temoin.iter().map(|x| x.to_string()).collect::<Vec<_>>()}),
     }
 }
-/// Polynôme en (x, y) à coefficients affines en m paramètres : [[[i, j], [c0, c1, …, cm]], …].
+/// Polynomial in (x, y) with coefficients affine in m parameters: [[[i, j], [c0, c1, …, cm]], …].
 fn poly_affine(m: usize, v: &Value) -> Result<PolyXQ, String> {
     let mut mon = vec![];
     for t in v.as_array().ok_or("polynôme : liste attendue")? {
@@ -104,7 +104,7 @@ fn pave(d: &Value) -> Result<Vec<(Rational, Rational)>, String> {
     d["pave"].as_array().ok_or("pavé absent")?.iter().map(|b| Ok((q(&b[0])?, q(&b[1])?))).collect()
 }
 
-// ---------- tranches et graphe de tubes (THEORIE-G §1, §5–6, contrat §8) ----------
+// ---------- tube slices and tube graph (THEORIE-G §1, §5–6, contract §8) ----------
 
 pub fn tranche(d: &Value) -> Result<Value, String> {
     let (prof, prof_exact) = (u(d, "prof", 10), u(d, "prof_exact", 4));
@@ -150,7 +150,7 @@ pub fn graphe(d: &Value) -> Result<Value, String> {
     Ok(out)
 }
 
-// ---------- plage de paramètres ----------
+// ---------- parameter range ----------
 
 pub fn plage(d: &Value) -> Result<Value, String> {
     let prof = u(d, "prof", 40);
@@ -191,7 +191,7 @@ pub fn dulac(d: &Value) -> Result<Value, String> {
     let r0 = q(&d["R0"])?;
     let trou = if d["trou"].is_null() { None } else { Some(q(&d["trou"])?) };
     let (prof, prof_exact) = (u(d, "prof", 30), u(d, "prof_exact", 6));
-    // mode « F » : prouver directement F(x, y; q) > 0 sur les cartes (équilibres, jacobien, …)
+    // mode "F": prove F(x, y; q) > 0 directly on the charts (equilibria, Jacobian, …)
     let mp =
         if d.get("F").is_some_and(|f| !f.is_null()) { poly_affine(m, &d["F"])? } else { cherkas(&p, &qq, &v, &kappa) };
     let cartes = cartes_plan(&r0, trou.as_ref());
@@ -212,7 +212,7 @@ pub fn dulac(d: &Value) -> Result<Value, String> {
             zeros.push(json!(z));
         }
     }
-    // correction C3 : pas de borne publiée si M > 0 n'est pas prouvé ; la borne suppose un champ QUADRATIQUE (théorème P)
+    // correction C3: no bound is published unless M > 0 is proved; the bound assumes a QUADRATIC field (theorem P)
     let borne = if ok { best.map(|b| if trou.is_some() { b + 4 } else { b }) } else { None };
     Ok(json!({"ok": ok, "D": dd, "cartes": cartes_j, "zeros": zeros, "borne_nid": borne}))
 }
@@ -241,7 +241,7 @@ pub fn escalier(d: &Value) -> Result<Value, String> {
     let zero = Rational::new();
     let mut zeros = vec![];
     let mut best: Option<usize> = None;
-    // départs : 0, puis points du bord du trou (le théorème vaut pour tout départ dans le trou fermé)
+    // starting points: 0, then points on the boundary of the hole (the theorem holds for any start in the closed hole)
     let kk = coins.len() - 1;
     let mi = kk / 2;
     let (am, bm) = (coins[mi].0.clone(), coins[mi].1.clone());
@@ -280,9 +280,9 @@ pub fn escalier(d: &Value) -> Result<Value, String> {
               "coins": coins.iter().map(|(a, b)| json!([a.to_string(), b.to_string()])).collect::<Vec<_>>(), "rects": rects}))
 }
 
-// ---------- mur de Rolle près d'un foyer faible (degenerescences-g/THEORIE-ROLLE) ----------
+// ---------- Rolle wall near a weak focus (THEORIE-ROLLE) ----------
 
-/// Coefficients P, Q du champ : [[i, j, [[exposants_q, coef], …]], …].
+/// Field coefficients P, Q: [[i, j, [[q_exponents, coef], …]], …].
 fn pol_degenere(m: usize, v: &Value) -> Result<BTreeMap<(usize, usize), PolQ>, String> {
     let mut z = BTreeMap::new();
     for t in v.as_array().ok_or("P ou Q : liste attendue")? {
@@ -326,8 +326,8 @@ pub fn degenere(d: &Value) -> Result<Value, String> {
     };
     let t0 = std::time::Instant::now();
     if d["serie"].as_bool().unwrap_or(false) {
-        // Mode « série » : d_N(r0; ℓ, ε) = Σ_j Σ (2π)^a ℓ^n ε^α c r0^j, coefficients-intervalles c = [lo, hi] (f64, arrondi
-        // dirigé), et ε_err ≥ sup |d − d_N| sur |r0| ≤ R' (complexe), ℓ ∈ [λlo, λhi], |ε_i| ≤ h_i.
+        // "series" mode: d_N(r0; ℓ, ε) = Σ_j Σ (2π)^a ℓ^n ε^α c r0^j, interval coefficients c = [lo, hi] (f64, directed
+        // rounding), and ε_err ≥ sup |d − d_N| on |r0| ≤ R' (complex), ℓ ∈ [λlo, λhi], |ε_i| ≤ h_i.
         let lmax = std::cmp::max(lam.0.clone().abs(), lam.1.clone().abs());
         let dev = degenere::developper_fn(&ch, &qc, mur.n, mur.nl, mur.nq, mur.fn2);
         let err = degenere::borne_erreur(&dev, &h, &lmax, &mur.rc);
@@ -360,10 +360,10 @@ pub fn degenere(d: &Value) -> Result<Value, String> {
     }))
 }
 
-// ---------- certificat relatif par éclatement (THEORIE-RZ, REL-2) ----------
+// ---------- relative certificate by blow-up (THEORIE-RZ, REL-2) ----------
 
-/// Défauts : poids tous égaux à 1 (éclatement homogène) ; prof = 12, prof_exact = 4 (comme les juges 2D–3D ci-dessus,
-/// à remplacer par l'échelle fixe de HARMONISATION §5.4) ; s0 est une donnée de la question (taille de la zone).
+/// Defaults: all weights equal to 1 (homogeneous blow-up); prof = 12, prof_exact = 4 (as for the 2D–3D judges above,
+/// to be replaced by the fixed scale of HARMONISATION §5.4); s0 is part of the question (size of the zone).
 pub fn echelle(d: &Value) -> Result<Value, String> {
     let (prof, prof_exact) = (u(d, "prof", 12), u(d, "prof_exact", 4));
     let phi = crate::echelle::poly_json(&d["poly"])?;
@@ -381,11 +381,11 @@ pub fn echelle(d: &Value) -> Result<Value, String> {
     Ok(out)
 }
 
-// ---------- premier retour certifié (gnoyau::flot, INTERFACE-INTEGRATEUR.md) ----------
+// ---------- certified first return (gnoyau::flot) ----------
 
-/// Entrée : {"m", "pave" (si m > 0), "P", "Q" (forme de `dulac`, coefficients affines en m paramètres),
-/// "segments": [["a", "b"], …]} (0 < a < b sur le rayon θ = 0). Sortie : par segment, nombre exact de zéros du
-/// déplacement (cycles qui coupent le segment, tous simples), uniformément sur le pavé, ou les morceaux non résolus.
+/// Input: {"m", "pave" (if m > 0), "P", "Q" (same form as `dulac`, coefficients affine in m parameters),
+/// "segments": [["a", "b"], …]} (0 < a < b on the ray θ = 0). Output: per segment, exact number of zeros of the
+/// displacement (cycles crossing the segment, all simple), uniformly on the box, or the unresolved pieces.
 pub fn retour(d: &Value) -> Result<Value, String> {
     use crate::arith::{Iv, Num};
     let m = u(d, "m", 0);
@@ -402,7 +402,7 @@ pub fn retour(d: &Value) -> Result<Value, String> {
             if c.len() != m + 1 {
                 return Err("retour : coefficient affine de longueur m + 1 attendu".into());
             }
-            // encadrement exact de c0 + Σ c_k q_k sur le pavé, puis arrondi vers l'extérieur
+            // exact enclosure of c0 + Σ c_k q_k on the box, then outward rounding
             let (mut lo, mut hi) = (c[0].clone(), c[0].clone());
             for k in 0..m {
                 let (a, b) = (Rational::from(&c[k + 1] * &pv[k].0), Rational::from(&c[k + 1] * &pv[k].1));

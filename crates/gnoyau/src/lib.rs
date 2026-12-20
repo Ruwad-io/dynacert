@@ -1,13 +1,13 @@
-//! gnoyau : noyau de vérification de la théorie G (pistes/bibliotheque-g, voir ../ARCHITECTURE.md).
+//! gnoyau: verification kernel of the G theory (see ARCHITECTURE.md at the repository root).
 //!
-//! Fait (v0.1, 19 déc. 2026) :
-//! - `arith`     : intervalles f64 à arrondi dirigé et rationnels GMP, repris de perf/verif_rs ;
-//! - `poly`      : polynômes tensoriels à m variables, substitution affine ;
-//! - `bernstein` : coefficients de Bernstein sur une boîte (tranches de tubes en coordonnées (t, y), THEORIE-G §2.1) ;
-//! - `verdict`   : trois issues, subdivision parallèle, secours exact cellule par cellule.
+//! Contents:
+//! - `arith`     : outward-rounded f64 intervals and exact GMP rationals;
+//! - `poly`      : tensor polynomials in m variables, affine substitution;
+//! - `bernstein` : Bernstein coefficients on a box (tube slices in (t, y) coordinates, THEORIE-G §2.1);
+//! - `verdict`   : three outcomes, parallel subdivision, exact fallback cell by cell.
 //!
-//! À venir (voir ARCHITECTURE.md §4) : simplexes (portage de verif_rs), recherche LP (HiGHS), tubes et jonctions,
-//! graphe de tubes, Koopman (fil K), Morse discrète (fil M), Galerkin + queue, Newton–Kantorovich.
+//! See ARCHITECTURE.md for the layers (judges, search, certificates, interface) and the module list.
+//! The JSON entry point for every command is `api::appeler`.
 pub mod algebre;
 pub mod analyse;
 pub mod api;
@@ -24,6 +24,7 @@ pub mod fourier;
 pub mod graphe;
 pub mod lean_emul;
 pub mod lp;
+pub mod mh_cellules;
 pub mod mh_flot;
 pub mod nonexistence;
 pub mod persistance;
