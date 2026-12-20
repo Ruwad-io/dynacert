@@ -1,8 +1,9 @@
-# Contribuer
+# Contributing
 
-- `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` et `cargo test --workspace` doivent
-  passer avant tout commit. La CI les vérifie.
-- Une commande nouvelle suit ARCHITECTURE.md §3.
-- Aucune donnée de recherche, aucun chemin personnel, aucun secret dans le dépôt. Les tests sur données externes
-  passent par `GNOYAU_PISTES`.
-- Messages de commit : en français, une ligne qui dit l'effet, puis le détail si besoin.
+- `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` must pass
+  before every commit. CI checks them.
+- A new command follows ARCHITECTURE.md §3.
+- No research data, no personal paths and no secrets in the repository. Tests on external data go through
+  `GNOYAU_PISTES`.
+- Comments, documentation and commit messages are written in English. A commit message is one line that states the
+  effect, then details if needed.

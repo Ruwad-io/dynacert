@@ -69,7 +69,8 @@ repository.
 gnoyau vérifie par ordinateur des énoncés sur des équations différentielles. Exemple : « ce système n'a aucun
 cycle limite dans ce disque, pour tous les paramètres de ce pavé ». Un « oui » de gnoyau est une preuve : il repose
 sur une arithmétique exacte ou à arrondi dirigé, jamais sur un calcul flottant seul. Les solveurs (LP, intégrateur)
-proposent des candidats ; un juge exact les vérifie. Le code et ses commentaires sont en français.
+proposent des candidats ; un juge exact les vérifie. Les commentaires et la documentation sont en anglais ; les
+noms du code sont encore en français.
 
 ## License
 
