@@ -479,11 +479,14 @@ fn return_folds(d: &Value) -> Result<Value, String> {
         return Err("return_folds: m = 1 expected".into());
     }
     let pv = box_param(d)?;
+    if pv.len() != 1 || d["box"][0].as_array().map(Vec::len) != Some(2) || pv[0].0 > pv[0].1 {
+        return Err("return_folds: one ordered parameter interval expected".into());
+    }
     let lam0 = crate::api::q(&d["lambda0"])?;
     // α > 0: lower bound of ∂_λF on the segments × Q (hypothesis, certified by `section` task "monotone" with
     // "margin" α)
-    let alpha = Iv::from_q(&crate::api::q(&d["alpha"])?).lo;
-    if !(alpha > 0.0) {
+    let alpha = q(&d["alpha"])?;
+    if alpha <= 0 {
         return Err("return_folds: alpha > 0 expected".into());
     }
     if lam0 < pv[0].0 || lam0 > pv[0].1 {
@@ -493,7 +496,14 @@ fn return_folds(d: &Value) -> Result<Value, String> {
         let mut out = vec![];
         for t in v.as_array().ok_or("polynomial: list expected")? {
             let e = t[0].as_array().ok_or("polynomial: exponents expected")?;
+            if e.len() != 2 {
+                return Err("return_folds: two exponents expected".into());
+            }
             let (i, j) = (e[0].as_u64().ok_or("exponent")? as usize, e[1].as_u64().ok_or("exponent")? as usize);
+            // The second variational equation forms products of three polar monomials.
+            if i.checked_add(j).and_then(|d| d.checked_add(1)).and_then(|d| d.checked_mul(3)).is_none() {
+                return Err("return_folds: degree overflow".into());
+            }
             let c = qs(&t[1])?;
             if c.len() != 2 {
                 return Err("return_folds: affine coefficient of length 2 expected".into());
@@ -519,61 +529,55 @@ fn return_folds(d: &Value) -> Result<Value, String> {
     };
     let r0 = ret(&lam0, &lam0)?;
     let rules = crate::flow::Rules::standard();
+    // Use the same implication for a whole segment and for every fallback piece.
+    // The exact quotient of the binary upper bound M by the input margin also
+    // covers the case where a floating-point division would round down to zero.
+    let certify = |lo: f64, hi: f64| -> Option<(Iv, Rational, Rational, Iv)> {
+        let (f, _) = r0.taylor2(lo, hi)?;
+        if !(f.lo.is_finite() && f.hi.is_finite() && f.lo <= f.hi && (f.lo > 0.0 || f.hi < 0.0)) {
+            return None;
+        }
+        let beta = Rational::from_f64(f.lo.abs().max(f.hi.abs()))? / &alpha;
+        let (l1, l2) = if f.lo > 0.0 {
+            ((&lam0 - beta).max(pv[0].0.clone()), lam0.clone())
+        } else {
+            (lam0.clone(), (&lam0 + beta).min(pv[0].1.clone()))
+        };
+        let (_, fs) = ret(&l1, &l2).ok()?.taylor2(lo, hi)?;
+        (fs.lo.is_finite() && fs.hi.is_finite() && fs.lo <= fs.hi && (fs.lo > 0.0 || fs.hi < 0.0))
+            .then_some((f, l1, l2, fs))
+    };
     let mut segments = vec![];
     for sg in d["segments"].as_array().ok_or("return_folds: segments missing")? {
-        let (a, b) = (Iv::from_q(&crate::api::q(&sg[0])?).lo, Iv::from_q(&crate::api::q(&sg[1])?).hi);
-        if !(0.0 < a && a < b) {
+        let (left, right) = (q(&sg[0])?, q(&sg[1])?);
+        let (a, b) = (Iv::from_q(&left).lo, Iv::from_q(&right).hi);
+        if sg.as_array().map(Vec::len) != Some(2) || left >= right || !(0.0 < a && (b + b).is_finite()) {
             return Err("return_folds: segment 0 < a < b expected".into());
+        }
+        if let Some((f, l1, l2, fs)) = certify(a, b) {
+            segments.push(json!({"a": sg[0], "b": sg[1], "pieces": 1, "unresolved": [], "no_fold": true,
+                "whole_segment": {"displacement": [f.lo, f.hi], "band": [l1.to_string(), l2.to_string()],
+                                  "spatial_derivative": [fs.lo, fs.hi]}}));
+            continue;
         }
         // pieces of the first level in parallel, then a depth-first split of each
         let n0 = 64usize;
-        let firsts: Vec<(f64, f64)> = (0..n0)
-            .map(|i| {
-                (
-                    a + (b - a) * i as f64 / n0 as f64,
-                    if i + 1 == n0 { b } else { a + (b - a) * (i + 1) as f64 / n0 as f64 },
-                )
-            })
-            .collect();
-        let res: Vec<(usize, Vec<(f64, f64)>)> = firsts
-            .par_iter()
-            .map(|&(lo0, hi0)| {
+        let mut nodes: Vec<f64> = (0..n0).map(|i| a + (b - a) * (i as f64 / n0 as f64)).collect();
+        nodes.retain(|&x| x < b);
+        nodes.dedup();
+        nodes.push(b);
+        let res: Vec<(usize, Vec<(f64, f64)>)> = nodes
+            .par_windows(2)
+            .map(|pair| {
                 let (mut cleared, mut left) = (0usize, vec![]);
-                let mut stack = vec![(lo0, hi0, 0usize)];
+                let mut stack = vec![(pair[0], pair[1], 0usize)];
                 while let Some((lo, hi, k)) = stack.pop() {
-                    let ok = (|| -> Option<bool> {
-                        // σ = sign of F(J, λ0), M = max |F(J, λ0)| (order-2 Taylor form)
-                        let (f0, _) = r0.taylor2(lo, hi)?;
-                        let sigma = if f0.lo > 0.0 {
-                            1.0
-                        } else if f0.hi < 0.0 {
-                            -1.0
-                        } else {
-                            return Some(false);
-                        };
-                        let mag = f0.lo.abs().max(f0.hi.abs());
-                        // σ F(s, λ) ≥ σ F(s, λ0) on the side +σ of λ0, and σ F(s, λ) ≤ M − α |λ − λ0| on the side −σ:
-                        // every zero over J has |λ − λ0| ≤ M/α, on the side −σ: band B = [λ0 − σβ, λ0] ∩ Q, β ≥ M/α rounded up
-                        let beta = Rational::from_f64(mag / alpha * (1.0 + 4.0 * f64::EPSILON))?; // two roundings ≤ ½ ulp each
-                        let lb = Rational::from(&lam0 - &Rational::from(&beta * sigma as i32));
-                        let lb = if lb < pv[0].0 {
-                            pv[0].0.clone()
-                        } else if lb > pv[0].1 {
-                            pv[0].1.clone()
-                        } else {
-                            lb
-                        };
-                        let (l1, l2) = if lb < lam0 { (lb, lam0.clone()) } else { (lam0.clone(), lb) };
-                        let (_, fs) = ret(&l1, &l2).ok()?.taylor2(lo, hi)?;
-                        Some(fs.lo > 0.0 || fs.hi < 0.0)
-                    })()
-                    .unwrap_or(false);
-                    if ok {
+                    let m = 0.5 * (lo + hi);
+                    if certify(lo, hi).is_some() {
                         cleared += 1;
-                    } else if k >= rules.count_depth {
+                    } else if k >= rules.count_depth || !(lo < m && m < hi) {
                         left.push((lo, hi));
                     } else {
-                        let m = 0.5 * (lo + hi);
                         stack.push((m, hi, k + 1));
                         stack.push((lo, m, k + 1));
                     }
