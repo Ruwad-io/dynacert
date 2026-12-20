@@ -199,3 +199,125 @@ fn bautin_closed_kukles() {
     d["cover"]["cofactors"]["0,0"] = json!(["-3", "0", "0"]);
     assert!(!proved(&call("bautin_closed", &d)));
 }
+
+// ---------- CA-GB, CA-RAD: radical Bautin ideal ----------
+
+#[test]
+fn groebner_check_basis_and_normal_forms() {
+    // reduced grevlex basis of (x² − y, xy − 2), as msolve returns it
+    let d = json!({"vars": ["x", "y"], "basis": ["y^2 - 2*x", "x*y - 2", "x^2 - y"], "order": "grevlex",
+                   "reduce": ["x^3 - 2", "x"]});
+    let r = call("groebner_check", &d);
+    assert!(proved(&r), "{r}");
+    assert_eq!(r["reduce"][0]["in_ideal"], true); // x³ − 2 = x(x² − y) + (xy − 2)
+    assert_eq!(r["reduce"][1]["in_ideal"], false);
+    // dropping an element breaks Buchberger's criterion
+    let r = call("groebner_check", &json!({"vars": ["x", "y"], "basis": ["x*y - 2", "x^2 - y"]}));
+    assert!(!proved(&r));
+}
+
+fn kukles_two_lines() -> Value {
+    json!([{"kind": "graph", "pivots": ["b"], "generators": ["b"]},
+           {"kind": "graph", "pivots": ["a"], "generators": ["a+c"]}])
+}
+
+#[test]
+fn radical_kukles_and_a_non_radical_ideal() {
+    let elim = json!({"basis": ["t0 + t1 - 1", "a*t1 + c*t1", "b*t1 - b", "a*b + b*c"], "cofactors": {"3": ["-4"]}});
+    let d = json!({"vars": ["a", "b", "c"], "generators": ["-1/4*a*b - 1/4*b*c"], "components": kukles_two_lines(),
+                   "elimination": elim});
+    let r = call("ideal_radical", &d);
+    assert!(proved(&r), "{r}");
+    // (b²(a + c)) has the same variety but is not radical: ab + bc is not in it, no cofactors exist
+    let mut d2 = d.clone();
+    d2["generators"] = json!(["a*b^2 + b^2*c"]);
+    d2["elimination"]["cofactors"] = json!({});
+    let r = call("ideal_radical", &d2);
+    assert!(!proved(&r));
+    // a corrupted basis (an S-pair does not reduce) is caught
+    let mut d3 = d.clone();
+    d3["elimination"]["basis"] = json!(["t0 + t1 - 1", "a*t1 + c*t1", "a*b + b*c"]);
+    let r = call("ideal_radical", &d3);
+    assert!(!proved(&r));
+    // b² is not a graph generator
+    let mut d4 = d.clone();
+    d4["components"][0]["generators"] = json!(["b^2"]);
+    let r = call("ideal_radical", &d4);
+    assert!(!proved(&r));
+}
+
+#[test]
+fn radical_smooth_component() {
+    // the circle x² + y² − 1: 1 = −g + (x/2)(2x) + (y/2)(2y)
+    let d = json!({"vars": ["x", "y"], "generators": ["2*x^2 + 2*y^2 - 2"],
+                   "components": [{"kind": "smooth", "generators": ["x^2 + y^2 - 1"], "membership": [["2"]],
+                                   "unit": {"generators": ["-1"], "minors": {"0": "x/2", "1": "y/2"}}}],
+                   "contained": [["1/2"]]});
+    let r = call("ideal_radical", &d);
+    assert!(proved(&r), "{r}");
+    // (x² + y²)² − … : the double circle is not certified (the unit identity fails for (x² + y² − 1)²)
+    let mut d2 = d.clone();
+    d2["components"][0]["generators"] = json!(["(x^2 + y^2 - 1)^2"]);
+    let r = call("ideal_radical", &d2);
+    assert!(!proved(&r));
+}
+
+#[test]
+fn bautin_kukles_strong() {
+    // CA-BN + CA-RAD: V_k ∈ (V_1, V_2, V_3) for every k (data from the proposer radical.py: sympy + msolve)
+    let mut d = file("algcert_kukles.json");
+    d["radical"] = file("algcert_kukles_radical.json");
+    let r = call("bautin_closed", &d);
+    assert!(proved(&r), "{r}");
+    assert!(r["statement"].as_str().unwrap().contains("Bautin ideal"));
+    // a wrong cofactor of the eliminated generator breaks the radical part
+    d["radical"]["elimination"]["cofactors"]["3"] = json!(["-2", "0", "0"]);
+    assert!(!proved(&call("bautin_closed", &d)));
+}
+
+// ---------- CA-LT/R: Dulac remainders ----------
+
+#[test]
+fn chebyshev_log_with_remainders() {
+    // g_0 = 1, g_1 = x log x + ρ, |θ^j ρ| ≤ x²: W_θ = x(L + 1 + t x) < 0 on ]0, 1/10]
+    let d = json!({"vars": ["x", "L"], "functions": ["1", "x*L"], "delta": "1/10",
+                   "remainders": [null, {"eta": 1, "b": 2, "c": 0}]});
+    let r = call("chebyshev_log", &d);
+    assert!(proved(&r), "{r}");
+    assert_eq!(r["remainder_variables"].as_array().unwrap().len(), 2);
+    // (1, L, x) with a remainder O(x²(1 − L)) on x
+    let d = json!({"vars": ["x", "L"], "functions": ["1", "L", "x"], "delta": "1/10",
+                   "remainders": [null, null, {"eta": "1/2", "b": 2, "c": 1}]});
+    assert!(proved(&call("chebyshev_log", &d)));
+    // a remainder as large as the function itself: not concluded
+    let d = json!({"vars": ["x", "L"], "functions": ["1", "x*L"], "delta": "1/10",
+                   "remainders": [null, {"eta": 1, "b": 0, "c": 0}]});
+    assert!(!proved(&call("chebyshev_log", &d)));
+}
+
+// ---------- CG-COMP/J ----------
+
+#[test]
+fn composition_modulo_an_ideal() {
+    // G = w²/2 (involution v = −w, K = v + w), F = a w + c w²: F is even iff a = 0
+    let d = json!({"vars": ["w", "a", "c"], "x": "w", "G": "w^2/2", "F": "a*w + c*w^2", "base": 0, "K": "v + w",
+                   "quotients": {"G": "(w - v)/2", "F": "c*(w - v)"},
+                   "ideal": {"generators": ["a"], "cofactors": {"K | num(F(w) − F(v))": ["w - v"]}}});
+    let r = call("centre_composition", &d);
+    assert!(proved(&r), "{r}");
+    // modulo (c) the same cofactor does not close the identity
+    let mut d2 = d.clone();
+    d2["ideal"]["generators"] = json!(["c"]);
+    assert!(!proved(&call("centre_composition", &d2)));
+}
+
+#[test]
+fn huge_exponents_are_refused_not_truncated() {
+    // rapporteur v0.4, P1: 2³² + 1 used to be read as 1
+    let d = json!({"vars": ["x"], "generators": [[[[4294967297u64], 1]]],
+                   "components": [{"kind": "graph", "generators": ["x"], "pivots": ["x"]}], "contained": [["1"]]});
+    assert!(dynacert::api::call("ideal_radical", &d).is_err());
+    let d = json!({"vars": ["x", "L"], "functions": ["1", "x*L"], "delta": "1/10",
+                   "remainders": [null, {"eta": 1, "b": 2, "c": 4294967296u64}]});
+    assert!(dynacert::api::call("chebyshev_log", &d).is_err());
+}

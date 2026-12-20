@@ -351,55 +351,82 @@ pub fn composition_json(d: &Value) -> Result<Value, String> {
     let (fn_, fd_) = rational_fn(&d["F"], &names0)?;
     let (gn, gd) = rational_fn(&d["G"], &names0)?;
     let o = crate::input::q(&d["base"])?;
-    let pbox = rational_box(&d["box"], names0.len() - 1)?;
+    // modulo an ideal J ⊂ Q[λ] (CG-COMP/J): identities hold modulo J (cofactors in Q[v, w, λ], keyed by the check
+    // name), inequalities hold on the box, or, without a box, as "≡ c mod J" with a constant c ≠ 0 (c > 0 for G″)
+    let jw = IdealWitness::from_json(&d["ideal"], &names)?;
+    if let Some(w) = &jw {
+        if w.gens.iter().any(|g| g.degree_in(0) > 0 || g.degree_in(1) > 0) {
+            return Err("ideal: generators depend on the parameters only".into());
+        }
+    }
+    let pbox = if d["box"].is_null() && jw.is_some() { vec![] } else { rational_box(&d["box"], names0.len() - 1)? };
     let k = poly_json(&d["K"], &names)?;
     let mut parts = vec![];
     let mut ok = true;
     let keep_l: Vec<usize> = (1..names0.len()).collect();
     let at_o = |p: &SPoly| p.subst(0, &o);
+    let up = |p: &SPoly| lift(p);
+    let ident = |nm: &str, e: &SPoly, parts: &mut Vec<Value>| -> bool {
+        let (b, j) = identity(nm, e, jw.as_ref(), &names);
+        parts.push(j);
+        b
+    };
+    // inequality p ≠ 0 (or > 0): sign on the box, or p ≡ c mod J
+    let nonzero = |nm: &str, p: &SPoly, positive: bool, parts: &mut Vec<Value>| -> Result<bool, String> {
+        if pbox.is_empty() && jw.is_some() {
+            let c = match d["constants"].get(nm) {
+                Some(c) => crate::input::q(c)?,
+                None => Rational::from(1),
+            };
+            let good_c = if positive { c.cmp0() == std::cmp::Ordering::Greater } else { c != 0 };
+            let (b, j) = identity(nm, &up(p).sub(&SPoly::constant(nv, c.clone())), jw.as_ref(), &names);
+            parts.push(json!({"check": nm, "constant": c.to_string(), "constant_ok": good_c, "identity": j}));
+            return Ok(b && good_c);
+        }
+        let s = strict_sign(p, &keep_l, &pbox, &r);
+        let good = s.proved() && (!positive || s.sign > 0);
+        parts.push(json!({"check": nm, "sign": s.json()}));
+        Ok(good)
+    };
     // base point
     for (nm, p) in [("x(o) = 0", &xn), ("F(o) = 0", &fn_), ("G(o) = 0", &gn)] {
-        let z = at_o(p).is_zero();
-        ok &= z;
-        parts.push(json!({"check": nm, "ok": z}));
+        ok &= ident(nm, &up(&at_o(p)), &mut parts);
     }
     for (nm, p) in [("x den(o) ≠ 0", &xd), ("F den(o) ≠ 0", &fd_), ("G den(o) ≠ 0", &gd)] {
-        let s = strict_sign(&at_o(p), &keep_l, &pbox, &r);
-        ok &= s.proved();
-        parts.push(json!({"check": nm, "sign": s.json()}));
+        ok &= nonzero(nm, &at_o(p), false, &mut parts)?;
     }
     // x'(o) ≠ 0 (x(o) = 0 so x' = xn'/xd at o)
-    let s = strict_sign(&at_o(&xn.deriv(0)), &keep_l, &pbox, &r);
-    ok &= s.proved();
-    parts.push(json!({"check": "x′(o) ≠ 0", "sign": s.json()}));
+    ok &= nonzero("x′(o) ≠ 0", &at_o(&xn.deriv(0)), false, &mut parts)?;
     // G'(o) = 0 and G''(o) > 0 relative to x (linear type): with G(o) = 0, G'(o) = gn'(o)/gd(o), G''(o) = gn''(o)/gd(o)
-    let g1 = at_o(&gn.deriv(0)).is_zero();
-    ok &= g1;
-    parts.push(json!({"check": "G′(o) = 0", "ok": g1}));
-    let s = strict_sign(&at_o(&gn.deriv(0).deriv(0)).mul(&at_o(&gd)), &keep_l, &pbox, &r);
-    let lin = s.proved() && s.sign > 0;
-    ok &= lin;
-    parts.push(json!({"check": "G″(o) > 0 (linear type, monodromic)", "sign": s.json()}));
+    ok &= ident("G′(o) = 0", &up(&at_o(&gn.deriv(0))), &mut parts);
+    ok &=
+        nonzero("G″(o) > 0 (linear type, monodromic)", &at_o(&gn.deriv(0).deriv(0)).mul(&at_o(&gd)), true, &mut parts)?;
     // K through (o, o) with slope −1, smooth
     let ko = k.subst(0, &o).subst(1, &o);
     let kv = k.deriv(0).subst(0, &o).subst(1, &o);
     let kw = k.deriv(1).subst(0, &o).subst(1, &o);
-    let through = ko.is_zero() && kv.sub(&kw).is_zero();
-    ok &= through;
-    parts.push(json!({"check": "K(o, o) = 0 and K_v(o, o) = K_w(o, o)", "ok": through}));
-    let s = strict_sign(&kv, &(2..nv).collect::<Vec<_>>(), &pbox, &r);
-    ok &= s.proved();
-    parts.push(json!({"check": "K_v(o, o) ≠ 0 (smooth, slope −1)", "sign": s.json()}));
-    // divisibility
+    ok &= ident("K(o, o) = 0", &ko, &mut parts);
+    ok &= ident("K_v(o, o) = K_w(o, o)", &kv.sub(&kw), &mut parts);
+    // K_v(o, o) is a polynomial in λ written in the ring (v, w, λ): bring it back to (w, λ) for the box sign
+    let kv0 = kv.remap(names0.len(), &std::iter::once(0).chain(0..names0.len()).collect::<Vec<_>>());
+    ok &= nonzero("K_v(o, o) ≠ 0 (smooth, slope −1)", &kv0, false, &mut parts)?;
+    // divisibility: exact, or num − K·q ≡ 0 (mod J) with the given quotient q
     let v_of = |p: &SPoly| p.remap(nv, &std::iter::once(0).chain(2..nv).collect::<Vec<_>>());
     let num = |n: &SPoly, dd: &SPoly| lift(n).mul(&v_of(dd)).sub(&v_of(n).mul(&lift(dd)));
-    let qg = if d["quotients"]["G"].is_null() { None } else { Some(poly_json(&d["quotients"]["G"], &names)?) };
-    let qf = if d["quotients"]["F"].is_null() { None } else { Some(poly_json(&d["quotients"]["F"], &names)?) };
-    let dg = divides(&k, &num(&gn, &gd), qg.as_ref())?;
-    let dfv = divides(&k, &num(&fn_, &fd_), qf.as_ref())?;
-    ok &= dg && dfv;
-    parts.push(json!({"check": "K | num(G(w) − G(v))", "ok": dg}));
-    parts.push(json!({"check": "K | num(F(w) − F(v))", "ok": dfv}));
+    for (key, (n, dd)) in [("G", (&gn, &gd)), ("F", (&fn_, &fd_))] {
+        let nm = format!("K | num({key}(w) − {key}(v))");
+        let q = if d["quotients"][key].is_null() { None } else { Some(poly_json(&d["quotients"][key], &names)?) };
+        let p = num(n, dd);
+        let good = match (&q, &jw) {
+            (Some(q), Some(_)) => ident(&nm, &p.sub(&k.mul(q)), &mut parts),
+            _ => {
+                let g = divides(&k, &p, q.as_ref())?;
+                parts.push(json!({"check": nm, "ok": g}));
+                g
+            }
+        };
+        ok &= good;
+    }
     // optional: G' = g x', F' = f x' on the curve (g, f rational in w)
     for (key, (n, dd)) in [("g", (&gn, &gd)), ("f", (&fn_, &fd_))] {
         if d[key].is_null() {
@@ -409,13 +436,16 @@ pub fn composition_json(d: &Value) -> Result<Value, String> {
         // (n/dd)' = (n' dd − n dd')/dd² ; x' = (xn' xd − xn xd')/xd²
         let lhs = n.deriv(0).mul(dd).sub(&n.mul(&dd.deriv(0))).mul(&kd).mul(&xd.mul(&xd));
         let rhs = kn.mul(&xn.deriv(0).mul(&xd).sub(&xn.mul(&xd.deriv(0)))).mul(&dd.mul(dd));
-        let e = lhs.sub(&rhs).is_zero();
-        ok &= e;
-        parts.push(json!({"check": format!("{}′ = {key}·x′ on the curve", key.to_uppercase()), "ok": e}));
+        ok &= ident(&format!("{}′ = {key}·x′ on the curve", key.to_uppercase()), &up(&lhs.sub(&rhs)), &mut parts);
     }
-    Ok(json!({"outcome": if ok { "proved" } else { "not_concluded" },
-              "statement": "the Liénard system x′ = y − F(x), y′ = −g(x), g = dG/dx, given on the curve x = x(w), has a \
-                 centre at x = 0 for every parameter in the box: F is invariant under the involution of G, whose \
-                 graph is the branch of K through (o, o) (CG-COMP, CG-COMP-N (⇐), THEORIE-COMPLETUDE §16.4–16.6)",
-              "parts": parts}))
+    let statement = if jw.is_some() {
+        "for every real parameter of V(J) (in the box when one is given), the Liénard system x′ = y − F(x), \
+         y′ = −g(x), g = dG/dx, given on the curve x = x(w), has a centre at x = 0: F is invariant under the \
+         involution of G (CG-COMP/J: the identities hold modulo J, so at every point of V(J))"
+    } else {
+        "the Liénard system x′ = y − F(x), y′ = −g(x), g = dG/dx, given on the curve x = x(w), has a \
+         centre at x = 0 for every parameter in the box: F is invariant under the involution of G, whose \
+         graph is the branch of K through (o, o) (CG-COMP, CG-COMP-N (⇐), THEORIE-COMPLETUDE §16.4–16.6)"
+    };
+    Ok(json!({"outcome": if ok { "proved" } else { "not_concluded" }, "statement": statement, "parts": parts}))
 }

@@ -182,7 +182,7 @@ pub fn focal_json(d: &Value) -> Result<Value, String> {
 pub fn cofactors_json(d: &Value) -> Result<Value, String> {
     let names = names_json(d, "vars")?;
     let f = poly_json(&d["target"], &names)?;
-    let e = d["power"].as_u64().unwrap_or(1) as u32;
+    let e = if d["power"].is_null() { 1 } else { super::small_u32(&d["power"]).ok_or("power: integer")? };
     let g: Vec<SPoly> = d["generators"]
         .as_array()
         .ok_or("generators")?
@@ -246,7 +246,11 @@ pub fn closed_json(d: &Value) -> Result<Value, String> {
         gens.push(g);
     }
     // cover: for every choice of one generator per component, (Π q_j)^e = Σ c_l V_l
-    let e = d["cover"]["exponent"].as_u64().unwrap_or(1) as u32;
+    let e = if d["cover"]["exponent"].is_null() {
+        1
+    } else {
+        super::small_u32(&d["cover"]["exponent"]).ok_or("cover exponent: integer")?
+    };
     let cof = d["cover"]["cofactors"].as_object().ok_or("bautin_closed: \"cover\": {exponent, cofactors}")?;
     let mut idx = vec![0usize; gens.len()];
     let mut cover_ok = true;
@@ -291,10 +295,25 @@ pub fn closed_json(d: &Value) -> Result<Value, String> {
     }
     ok &= cover_ok;
     parts.push(json!({"cover": {"ok": cover_ok, "tuples": tuples, "exponent": e, "failed": missing}}));
+    // optional: the Bautin ideal is radical (CA-RAD), so V_k ∈ (V_1..V_N) itself
+    let mut radical = None;
+    if !d["radical"].is_null() {
+        let (o, rp) = super::ideal::radical_check(&names, &v, &d["radical"])?;
+        parts.push(json!({"radical": {"ok": o, "parts": rp}}));
+        radical = Some(o);
+        ok &= o;
+    }
+    let tail = if radical == Some(true) {
+        format!(
+            "; moreover (V_1..V_{n}) is radical (CA-RAD), so every V_k lies in the Bautin ideal (V_1..V_{n}) itself"
+        )
+    } else {
+        String::new()
+    };
     Ok(json!({"outcome": if ok { "proved" } else { "not_concluded" },
               "statement": format!("V(V_1..V_{n}) is the union of the component varieties, each made of (formal) \
                  centres; hence it is exactly the centre variety of the family, and every focal value V_k (k ≥ 1) \
-                 lies in rad(V_1..V_{n}) (CA-BN)"),
+                 lies in rad(V_1..V_{n}) (CA-BN){tail}"),
               "focal_values": v.iter().map(|x| display(x, &names)).collect::<Vec<_>>(),
               "parts": parts}))
 }

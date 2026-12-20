@@ -209,20 +209,68 @@ pub fn chebyshev_json(d: &Value) -> Result<Value, String> {
     if delta.cmp0() != Ordering::Greater {
         return Err("chebyshev_log: delta > 0".into());
     }
-    let pbox = rational_box(&d["box"], nv - 2)?;
+    let mut pbox = rational_box(&d["box"], nv - 2)?;
+    // CA-LT/R: optional remainders g_i = f_i + ρ_i, |θ^j ρ_i| ≤ η_i x^{b_i} (1 − L)^{c_i} on ]0, δ] (j < n):
+    // θ^j ρ_i = t_ij η_i x^{b_i} (1 − L)^{c_i} with t_ij ∈ [−1, 1], new box variables
+    let rem: Vec<Option<(Rational, u32, u32)>> = match d["remainders"].as_array() {
+        None => vec![None; n],
+        Some(a) => {
+            if a.len() != n {
+                return Err("chebyshev_log: one remainder (or null) per function".into());
+            }
+            a.iter()
+                .map(|v| {
+                    if v.is_null() {
+                        return Ok(None);
+                    }
+                    let eta = crate::input::q(&v["eta"])?;
+                    if eta.cmp0() == Ordering::Less {
+                        return Err("remainder: eta ≥ 0".to_string());
+                    }
+                    let b = super::small_u32(&v["b"]).ok_or("remainder: \"b\" (integer power of x)")?;
+                    let c =
+                        super::small_u32(&v["c"]).ok_or("remainder: \"c\" (integer power of 1 − log x; 0 allowed)")?;
+                    Ok(Some((eta, b, c)))
+                })
+                .collect::<Result<_, String>>()?
+        }
+    };
+    let n_rem = rem.iter().filter(|r| r.is_some()).count();
+    if n_rem > 0 && delta >= 1 {
+        return Err("chebyshev_log: with remainders, delta < 1 (then 1 − log x > 0)".into());
+    }
+    let nv0 = nv;
+    let nv = nv0 + n_rem * n;
+    let mut tnames = vec![];
+    for (i, r) in rem.iter().enumerate() {
+        if r.is_some() {
+            for j in 0..n {
+                tnames.push(format!("t_{i}_{j}"));
+                pbox.push((Rational::from(-1), Rational::from(1)));
+            }
+        }
+    }
+    let fs: Vec<SPoly> = fs.iter().map(|f| f.remap(nv, &(0..nv0).collect::<Vec<_>>())).collect();
     let x = SPoly::var(nv, 0);
     let theta = |p: &SPoly| x.mul(&p.deriv(0)).add(&p.deriv(1));
-    let table: Vec<Vec<SPoly>> = fs
-        .iter()
-        .map(|f| {
-            let mut row = vec![f.clone()];
-            for _ in 1..n {
-                let t = theta(row.last().unwrap());
-                row.push(t);
+    let one_minus_l = SPoly::one(nv).sub(&SPoly::var(nv, 1));
+    let mut tv = nv0;
+    let mut table: Vec<Vec<SPoly>> = vec![];
+    for (f, r) in fs.iter().zip(&rem) {
+        let mut row = vec![f.clone()];
+        for _ in 1..n {
+            let t = theta(row.last().unwrap());
+            row.push(t);
+        }
+        if let Some((eta, b, c)) = r {
+            let w = SPoly::constant(nv, eta.clone()).mul(&x.pow(*b)).mul(&one_minus_l.pow(*c));
+            for (j, e) in row.iter_mut().enumerate() {
+                *e = e.add(&SPoly::var(nv, tv + j).mul(&w));
             }
-            row
-        })
-        .collect();
+            tv += n;
+        }
+        table.push(row);
+    }
     let mut ok = true;
     let mut parts = vec![];
     for k in 0..n {
@@ -237,8 +285,18 @@ pub fn chebyshev_json(d: &Value) -> Result<Value, String> {
         ok &= s.ok;
         parts.push(json!({"k": k, "terms": w.t.len(), "sign_of_W_k": s.sign, "report": s.report}));
     }
+    let (what, tag, note) = if n_rem > 0 {
+        (
+            "g_i = f_i + ρ_i, for every remainder ρ_i of class C^{n−1} obeying the bounds",
+            "CA-LT/R",
+            "with remainders a nested \"false\" only means that the bound is too coarse, never that g changes sign",
+        )
+    } else {
+        ("f_0..f_k (functions of x and log x)", "CA-LT", "")
+    };
     Ok(json!({"outcome": if ok { "proved" } else { "not_concluded" },
               "statement": format!("ECT system on ]0, {delta}] for every parameter in the box: every non-zero \
-                 combination of f_0..f_k (functions of x and log x) has at most k zeros there, with multiplicity (CA-LT)"),
+                 combination of the first k + 1 functions {what} has at most k zeros there, with multiplicity ({tag})"),
+              "remainder_variables": tnames, "note": note,
               "rules": {"depth": r.depth, "exact_depth": r.exact_depth, "log_bits": r.log_bits}, "parts": parts}))
 }

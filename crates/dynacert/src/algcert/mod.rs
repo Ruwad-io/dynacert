@@ -29,6 +29,7 @@ use std::collections::BTreeMap;
 pub mod bautin;
 pub mod centre;
 pub mod chebyshev;
+pub mod ideal;
 pub mod logpoly;
 
 /// Internal settings (zero-settings rule).
@@ -515,7 +516,7 @@ pub fn poly_json(v: &Value, names: &[String]) -> Result<SPoly, String> {
                     .and_then(|x| x.as_array())
                     .ok_or("monomial exponents")?
                     .iter()
-                    .map(|k| k.as_u64().map(|k| k as u32).ok_or("exponent"))
+                    .map(|k| small_u32(k).ok_or("exponent: integer in 0..=100000"))
                     .collect::<Result<_, _>>()?;
                 if e.len() != names.len() {
                     return Err("monomial: wrong number of exponents".into());
@@ -526,6 +527,11 @@ pub fn poly_json(v: &Value, names: &[String]) -> Result<SPoly, String> {
         }
         _ => Err("polynomial: string or list of monomials".into()),
     }
+}
+
+/// A non-negative integer read from the input (exponents, orders), refused above 100000 instead of truncated.
+pub fn small_u32(v: &Value) -> Option<u32> {
+    v.as_u64().filter(|&k| k <= 100_000).map(|k| k as u32)
 }
 
 pub fn names_json(d: &Value, key: &str) -> Result<Vec<String>, String> {

@@ -74,7 +74,7 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
         if e.is_null() {
             continue;
         }
-        let b = e["order"].as_u64().ok_or("remainder: \"order\" (exponent b of x in the bound)")? as u32;
+        let b = super::small_u32(&e["order"]).ok_or("remainder: \"order\" (exponent b of x in the bound)")?;
         let eta = e["bounds"].as_array().ok_or("remainder: \"bounds\" η_0..η_{n−1}")?;
         if eta.len() != n {
             return Err("remainder: one bound per derivative order 0..n−1".into());

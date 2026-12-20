@@ -59,6 +59,8 @@ pub const COMMANDS: &[&str] = &[
     "focal_values",
     "ideal_cofactors",
     "bautin_closed",
+    "ideal_radical",
+    "groebner_check",
 ];
 
 /// Single entry point. Old French command names, keys and values are accepted (see `legacy`).
@@ -110,6 +112,8 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         "focal_values" => crate::algcert::bautin::focal_json(d),
         "ideal_cofactors" => crate::algcert::bautin::cofactors_json(d),
         "bautin_closed" => crate::algcert::bautin::closed_json(d),
+        "ideal_radical" => crate::algcert::ideal::radical_json(d),
+        "groebner_check" => crate::algcert::ideal::groebner_json(d),
         // MH-F area-rate certificate of a polynomial flow on cells (THEORIE-MH §I.4 bis, THEORIE-SH (C2))
         "mh_cells" => crate::mh_cells::call_json(d),
         // exact rank mod p of the linear parts of focal values: lower bounds on small cycles (THEORIE-MINORATION)

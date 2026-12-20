@@ -1,0 +1,37 @@
+{
+ "components": [
+  {
+   "kind": "graph",
+   "pivots": [
+    "b"
+   ],
+   "generators": [
+    "b"
+   ]
+  },
+  {
+   "kind": "graph",
+   "pivots": [
+    "a"
+   ],
+   "generators": [
+    "a+c"
+   ]
+  }
+ ],
+ "elimination": {
+  "basis": [
+   "t0 + t1 - 1",
+   "a*t1 + c*t1",
+   "b*t1 - b",
+   "a*b + b*c"
+  ],
+  "cofactors": {
+   "3": [
+    "-4",
+    "0",
+    "0"
+   ]
+  }
+ }
+}
