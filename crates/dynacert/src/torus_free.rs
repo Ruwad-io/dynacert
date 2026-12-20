@@ -36,8 +36,11 @@ pub struct Rules {
     pub sample: f64,
     /// longest time the proposer explores in each direction
     pub t_max: f64,
-    /// angular margin required by the proposer beyond π (an integrable torus gives a span → π from below)
+    /// the proposer asks every circular gap between the three angles to be < π − margin, so that the
+    /// interval triangle test has room (an integrable torus gives a largest gap → π from above)
     pub margin: f64,
+    /// once the samples surround 0 at time T, sampling goes on until extend·T to find a sturdier triangle
+    pub extend: f64,
     /// maximum splitting depth of a box
     pub depth: usize,
     /// bisection depth of the U test on one step tube
@@ -45,13 +48,10 @@ pub struct Rules {
     /// the proposer stops a direction of time where s_U < u_floor (s_U ≈ 0.02 at the centre of a 0.02-wide step
     /// tube was not provable: keep a margin of the order of the tube width times |∇s_U|)
     pub u_floor: f64,
-    /// U is checked on the tubes of a chain of integrations of this length (one step each, so the tube width
-    /// is ≈ speed × u_chunk ≈ 4·10⁻³ instead of ≈ 2·10⁻² for the 1/40 steps of `flow`)
-    pub u_chunk: f64,
 }
 impl Rules {
     pub fn standard() -> Self {
-        Rules { sample: 0.05, t_max: 60.0, margin: 0.05, depth: 14, u_depth: 8, u_floor: 0.002, u_chunk: 1.0 / 160.0 }
+        Rules { sample: 0.05, t_max: 50.0, margin: 0.1, extend: 1.2, depth: 14, u_depth: 8, u_floor: 2e-4 }
     }
 }
 
@@ -64,6 +64,36 @@ fn deriv(m: &Mono, i: usize) -> Mono {
             (f, Rational::from(c * e[i] as u32))
         })
         .collect()
+}
+fn mono_mul(a: &Mono, b: &Mono) -> Mono {
+    let mut out: Mono = vec![];
+    for (ea, ca) in a {
+        for (eb, cb) in b {
+            let e: Vec<usize> = ea.iter().zip(eb).map(|(x, y)| x + y).collect();
+            let c = Rational::from(ca * cb);
+            match out.iter_mut().find(|(f, _)| *f == e) {
+                Some((_, d)) => *d += c,
+                None => out.push((e, c)),
+            }
+        }
+    }
+    out.retain(|(_, c)| *c != 0);
+    out
+}
+fn mono_add(a: &Mono, b: &Mono, sb: i32) -> Mono {
+    let mut out = a.clone();
+    for (e, c) in b {
+        let c = Rational::from(c * sb);
+        match out.iter_mut().find(|(f, _)| f == e) {
+            Some((_, d)) => *d += c,
+            None => out.push((e.clone(), c)),
+        }
+    }
+    out.retain(|(_, c)| *c != 0);
+    out
+}
+fn mono_dot(a: &[Mono], b: &[Mono]) -> Mono {
+    a.iter().zip(b).fold(vec![], |s, (x, y)| mono_add(&s, &mono_mul(x, y), 1))
 }
 fn ev(m: &Mono, u: &[Iv]) -> Iv {
     let mut s = Iv::zero();
@@ -96,6 +126,9 @@ fn pt(a: f64) -> Iv {
 pub struct Problem {
     dh: Vec<Mono>,
     dk: Vec<Mono>,
+    /// s_U as a polynomial, and its gradient (for the centred form on wide tubes)
+    su: Mono,
+    dsu: Vec<Mono>,
     fwd: Field,
     bwd: Field,
     fwd_f: Flow,
@@ -126,7 +159,15 @@ impl Problem {
         };
         let (fwd, fwd_f) = make(1);
         let (bwd, bwd_f) = make(-1);
-        Problem { dh, dk, fwd, bwd, fwd_f, bwd_f }
+        let vv = vec![dh[2].clone(), dh[3].clone(), neg(&dh[0]), neg(&dh[1])];
+        let (a, b) = (mono_dot(&dk, &dh), mono_dot(&dk, &vv));
+        let su = mono_add(
+            &mono_add(&mono_mul(&mono_dot(&dh, &dh), &mono_dot(&dk, &dk)), &mono_mul(&a, &a), -1),
+            &mono_mul(&b, &b),
+            -1,
+        );
+        let dsu = (0..4).map(|i| deriv(&su, i)).collect();
+        Problem { dh, dk, su, dsu, fwd, bwd, fwd_f, bwd_f }
     }
     fn grads(&self, u: &[Iv]) -> ([Iv; 4], [Iv; 4], [Iv; 4]) {
         let gh: [Iv; 4] = std::array::from_fn(|i| ev(&self.dh[i], u));
@@ -155,10 +196,16 @@ impl Problem {
         dot(&gh, &gh).mul(&dot(&gk, &gk)).sub(&a.mul(&a)).sub(&b.mul(&b))
     }
 
+    /// Centred (mean-value) form of s_U on a box: s_U(c) + Σ ∂_i s_U(box) (box_i − c_i).
+    pub fn s_u_centred(&self, b: &[Iv]) -> Iv {
+        let c: Vec<Iv> = b.iter().map(|x| pt(0.5 * (x.lo + x.hi))).collect();
+        (0..4).fold(ev(&self.su, &c), |s, i| s.add(&ev(&self.dsu[i], b).mul(&b[i].sub(&c[i]))))
+    }
+
     /// s_U > 0 on the whole box, by bisection of the widest side (the step tubes are ≈ 2·10⁻² wide and the
     /// plain interval value of s_U over them straddles 0 even when s_U ≈ 0.02 at the centre).
     pub fn u_on(&self, b: &[Iv], depth: usize) -> bool {
-        if self.s_u(b).pos() {
+        if self.s_u(b).pos() || self.s_u_centred(b).pos() {
             return true;
         }
         if depth == 0 {
@@ -173,13 +220,14 @@ impl Problem {
     }
 
     /// Floating-point proposer (not part of the proof): three signed times whose points P surround 0.
-    pub fn propose(&self, u0: &[f64; 4], r: &Rules) -> Option<[f64; 3]> {
+    /// Candidates, tried in order: the earliest triple, then the one with the most angular room.
+    pub fn propose(&self, u0: &[f64; 4], r: &Rules) -> Option<Vec<[f64; 3]>> {
         let p = |u: &[f64]| -> Vec<Iv> { u.iter().map(|&a| pt(a)).collect() };
         let x0 = self.xi(&p(u0));
         let n0 = self.nu(&p(u0), &x0);
         let mid = |v: &[Iv; 4]| -> [f64; 4] { std::array::from_fn(|i| 0.5 * (v[i].lo + v[i].hi)) };
         let (x0f, n0f) = (mid(&x0), mid(&n0));
-        let angle_at = |u: &[f64]| -> Option<f64> {
+        let angle_at = |u: &[f64]| -> Option<(f64, f64)> {
             let d: Vec<Vec<f64>> = (0..4).map(|a| (0..4).map(|b| u[4 + 4 * a + b]).collect()).collect();
             let ap = |w: &[f64; 4]| -> [Iv; 4] { std::array::from_fn(|i| pt((0..4).map(|j| d[i][j] * w[j]).sum())) };
             let z = self.xi(&p(&u[..4]));
@@ -188,64 +236,85 @@ impl Problem {
             if !(a.is_finite() && b.is_finite()) || u[..4].iter().any(|c| c.abs() > 10.0) {
                 return None;
             }
-            Some(b.atan2(a))
+            Some((a, b))
         };
-        let mut samples: Vec<(f64, f64)> = vec![]; // (signed time, lifted angle)
-                                                   // both directions of time advance in lockstep, so the first success has the smallest max |t|
-        let mut st: Vec<(Vec<f64>, f64, bool)> = vec![];
-        for _ in 0..2 {
-            let mut u: Vec<f64> = u0.to_vec();
-            for a in 0..4 {
-                for b in 0..4 {
-                    u.push(if a == b { 1.0 } else { 0.0 });
-                }
-            }
-            let a0 = angle_at(&u)?;
-            st.push((u, a0, true));
-        }
-        samples.push((0.0, st[0].1));
+        // Samples (signed time, angle of P_t). No lifting: P can pass close to 0, where the angle jumps by
+        // nearly π between two samples and a lifted angle is ambiguous. 0 is inside the hull of the samples
+        // when the largest circular gap between their angles is < π; three samples then suffice.
+        let mut samples: Vec<(f64, (f64, f64))> = vec![(0.0, angle_at(&self.unit(u0))?)];
+        let mut st: Vec<(Vec<f64>, bool)> = vec![(self.unit(u0), true), (self.unit(u0), true)];
         let mut t = 0.0;
-        while t < r.t_max && (st[0].2 || st[1].2) {
+        let mut k = 0usize;
+        let mut t_found: Option<f64> = None;
+        while t < r.t_max && (st[0].1 || st[1].1) {
             t += r.sample;
-            for (k, fl) in [&self.fwd_f, &self.bwd_f].into_iter().enumerate() {
-                if !st[k].2 {
+            k += 1;
+            for (d, fl) in [&self.fwd_f, &self.bwd_f].into_iter().enumerate() {
+                if !st[d].1 {
                     continue;
                 }
-                let u = fl.advance(&st[k].0, r.sample, true);
-                let Some(a) = angle_at(&u) else {
-                    st[k].2 = false;
-                    continue;
-                };
+                let u = fl.advance(&st[d].0, r.sample, true);
                 let su = self.s_u(&p(&u[..4]));
-                if 0.5 * (su.lo + su.hi) < r.u_floor {
-                    st[k].2 = false; // too close to the excluded set for the interval check: this direction stops
-                    continue;
+                match angle_at(&u) {
+                    Some(a) if 0.5 * (su.lo + su.hi) >= r.u_floor => {
+                        samples.push((if d == 0 { t } else { -t }, a));
+                        st[d].0 = u;
+                    }
+                    // escape, overflow, or too close to the excluded set for the interval check
+                    _ => st[d].1 = false,
                 }
-                let tau = std::f64::consts::TAU;
-                let mut d = (a - st[k].1.rem_euclid(tau) + std::f64::consts::PI).rem_euclid(tau) - std::f64::consts::PI;
-                if !d.is_finite() {
-                    st[k].2 = false;
-                    continue;
-                }
-                d = d.clamp(-1.0, 1.0); // a larger jump means coarse sampling: stay conservative
-                st[k].1 += d;
-                st[k].0 = u;
-                samples.push((if k == 0 { t } else { -t }, st[k].1));
             }
-            let (lo, hi) = samples.iter().fold((f64::MAX, f64::MIN), |(l, h), x| (l.min(x.1), h.max(x.1)));
-            if hi - lo >= std::f64::consts::PI + r.margin {
-                let tl = samples.iter().find(|x| x.1 == lo).unwrap().0;
-                let th = samples.iter().find(|x| x.1 == hi).unwrap().0;
-                let target = 0.5 * (lo + hi);
-                let tm = samples
-                    .iter()
-                    .min_by(|p, q| (p.1 - target).abs().partial_cmp(&(q.1 - target).abs()).unwrap())
-                    .unwrap()
-                    .0;
-                return Some([tl, tm, th]);
+            if k % 10 == 0 && t_found.is_none() && surround(&samples, std::f64::consts::PI - r.margin).is_some() {
+                t_found = Some(t);
+            }
+            if t_found.is_some_and(|tf| t >= r.extend * tf) {
+                break;
             }
         }
-        None
+        t_found?;
+        let mut c = vec![];
+        c.extend(surround(&samples, std::f64::consts::PI - r.margin));
+        c.extend(best_triangle(&samples));
+        Some(c)
+    }
+    /// Floating-point P_t at one point (the proposer's quantity; used by the containment test).
+    pub fn p_float(&self, u0: &[f64; 4], t: f64) -> (f64, f64) {
+        let p = |u: &[f64]| -> Vec<Iv> { u.iter().map(|&a| pt(a)).collect() };
+        let x0 = self.xi(&p(u0));
+        let n0 = self.nu(&p(u0), &x0);
+        let fl = if t >= 0.0 { &self.fwd_f } else { &self.bwd_f };
+        let u = fl.advance(&self.unit(u0), t.abs(), true);
+        let d: Vec<Vec<Iv>> = (0..4).map(|a| (0..4).map(|b| pt(u[4 + 4 * a + b])).collect()).collect();
+        let z = self.xi(&p(&u[..4]));
+        let (a, b) = (omega(&mat_vec(&d, &x0), &z), omega(&mat_vec(&d, &n0), &z));
+        (0.5 * (a.lo + a.hi), 0.5 * (b.lo + b.hi))
+    }
+    /// Interval P_t over a box, with the width of the end hull and of DΦ (diagnostics).
+    pub fn p_interval(&self, b: &[Iv], t: f64) -> Result<([Iv; 2], f64, f64), String> {
+        let x0 = self.xi(b);
+        let n0 = self.nu(b, &x0);
+        let field = if t > 0.0 { &self.fwd } else { &self.bwd };
+        let e = match flow::integrate_(field, &Set::BoxDomain(b.to_vec()), &pt(t.abs()), true) {
+            Issue::Proved(e) => e,
+            Issue::NotConcluded(m) => return Err(m),
+        };
+        let wd = e.dphi.as_ref().map_or(f64::NAN, |d| d.iter().flatten().map(|x| x.hi - x.lo).fold(0.0, f64::max));
+        let we = match &e.end_ {
+            Set::BoxDomain(x) => x.iter().map(|x| x.hi - x.lo).fold(0.0, f64::max),
+            _ => f64::NAN,
+        };
+        let (p, _) = self.point(b, &x0, &n0, t)?;
+        Ok((p, we, wd))
+    }
+    /// u0 followed by the identity matrix (state of the variational system)
+    fn unit(&self, u0: &[f64; 4]) -> Vec<f64> {
+        let mut u: Vec<f64> = u0.to_vec();
+        for a in 0..4 {
+            for b in 0..4 {
+                u.push(if a == b { 1.0 } else { 0.0 });
+            }
+        }
+        u
     }
 
     /// Point P_t over the box, and the step tubes of the window [0, t] (or [t, 0]).
@@ -271,30 +340,6 @@ impl Problem {
         Ok(([omega(&eta, &z), omega(&mu, &z)], e.tubes.into_iter().map(|(tube, _)| tube).collect()))
     }
 
-    /// The orbit of the box stays in U over [0, t] (or [t, 0]): chain of short integrations, U on every tube.
-    fn u_window(&self, b: &[Iv], t: f64, r: &Rules) -> Result<(), String> {
-        if t == 0.0 {
-            return if self.u_on(b, r.u_depth) { Ok(()) } else { Err("box not in U".into()) };
-        }
-        let field = if t > 0.0 { &self.fwd } else { &self.bwd };
-        let n = (t.abs() / r.u_chunk).ceil() as usize;
-        let dt = t.abs() / n as f64;
-        let mut set = Set::BoxDomain(b.to_vec());
-        for k in 0..n {
-            let e = match flow::integrate_(field, &set, &pt(dt), k == 0) {
-                Issue::Proved(e) => e,
-                Issue::NotConcluded(m) => return Err(format!("U window: {m}")),
-            };
-            for (tube, _) in &e.tubes {
-                if !self.u_on(tube, r.u_depth) {
-                    return Err(format!("orbit may leave U near t = {:.3}", (k as f64) * dt * t.signum()));
-                }
-            }
-            set = e.end_;
-        }
-        Ok(())
-    }
-
     /// Interval check of criterion C-KF′ on the box `b` with the times `ts`.
     pub fn check(&self, b: &[Iv], ts: &[f64; 3]) -> Result<(), String> {
         let x0 = self.xi(b);
@@ -302,16 +347,24 @@ impl Problem {
         if !omega(&x0, &n0).pos() && !omega(&x0, &n0).neg().pos() {
             return Err("ω(ξ, ν) not of one sign".into());
         }
+        let r = Rules::standard();
+        if !self.u_on(b, r.u_depth) {
+            return Err("box not in U".into());
+        }
+        // U over the whole window: the step tubes of the longest forward and backward times cover it
+        let (tmin, tmax) = ts.iter().fold((0.0f64, 0.0f64), |(l, h), &t| (l.min(t), h.max(t)));
         let mut ps = vec![];
         for &t in ts {
-            let (p, _) = self.point(b, &x0, &n0, t)?;
+            let (p, tubes) = self.point(b, &x0, &n0, t)?;
+            if t == tmax || t == tmin {
+                for tube in &tubes {
+                    if !self.u_on(tube, r.u_depth) {
+                        return Err(format!("orbit may leave U before t = {t:.2}"));
+                    }
+                }
+            }
             ps.push(p);
         }
-        // U over the whole window, in each direction of time (the longest time covers the shorter ones)
-        let r = Rules::standard();
-        let (tmin, tmax) = ts.iter().fold((0.0f64, 0.0f64), |(l, h), &t| (l.min(t), h.max(t)));
-        self.u_window(b, tmax, &r)?;
-        self.u_window(b, tmin, &r)?;
         let det = |p: &[Iv; 2], q: &[Iv; 2]| p[0].mul(&q[1]).sub(&p[1].mul(&q[0]));
         let d = [det(&ps[0], &ps[1]), det(&ps[1], &ps[2]), det(&ps[2], &ps[0])];
         if d.iter().all(|x| x.pos()) || d.iter().all(|x| x.neg().pos()) {
@@ -324,6 +377,72 @@ impl Problem {
             ))
         }
     }
+}
+
+/// Three samples whose angles leave circular gaps all < `gap` (so 0 is inside their triangle), preferring
+/// small times: candidates are scanned by increasing |t|.
+fn surround(samples: &[(f64, (f64, f64))], gap: f64) -> Option<[f64; 3]> {
+    let tau = std::f64::consts::TAU;
+    let mut v: Vec<(f64, f64)> = samples.iter().map(|&(t, (a, b))| (b.atan2(a).rem_euclid(tau), t)).collect();
+    v.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap());
+    let n = v.len();
+    if n < 3 {
+        return None;
+    }
+    let ccw = |i: usize, j: usize| (v[j].0 - v[i].0).rem_euclid(tau);
+    // farthest sample counterclockwise from i within the gap
+    let far = |i: usize| -> usize {
+        let mut j = i;
+        for s in 1..n {
+            let c = (i + s) % n;
+            if ccw(i, c) < gap {
+                j = c;
+            } else {
+                break;
+            }
+        }
+        j
+    };
+    let mut best: Option<([f64; 3], f64)> = None;
+    for i in 0..n {
+        let j = far(i);
+        if j == i {
+            continue;
+        }
+        let k = far(j);
+        if k == j || k == i || ccw(k, i) >= gap || ccw(i, j) + ccw(j, k) + ccw(k, i) > tau + 1e-9 {
+            continue;
+        }
+        let ts = [v[i].1, v[j].1, v[k].1];
+        let cost = ts.iter().fold(0.0f64, |m, t| m.max(t.abs()));
+        if best.as_ref().is_none_or(|b| cost < b.1) {
+            best = Some((ts, cost));
+        }
+    }
+    best.map(|b| b.0)
+}
+
+/// Among (at most 150 evenly kept) samples, the triple maximising the smallest of the three sines
+/// det(P, Q)/(|P||Q|) over its sides: the angular room left to the interval test (absolute determinants
+/// would favour long times, where |DΦ| and the enclosures grow together).
+fn best_triangle(samples: &[(f64, (f64, f64))]) -> Option<[f64; 3]> {
+    let m = samples.len().div_ceil(150).max(1);
+    let v: Vec<&(f64, (f64, f64))> = samples.iter().step_by(m).collect();
+    let det = |p: (f64, f64), q: (f64, f64)| (p.0 * q.1 - p.1 * q.0) / (p.0.hypot(p.1) * q.0.hypot(q.1));
+    let mut best: Option<([f64; 3], f64)> = None;
+    for i in 0..v.len() {
+        for j in i + 1..v.len() {
+            let dij = det(v[i].1, v[j].1);
+            for k in j + 1..v.len() {
+                let (djk, dki) = (det(v[j].1, v[k].1), det(v[k].1, v[i].1));
+                let s = if dij > 0.0 { dij.min(djk).min(dki) } else { (-dij).min(-djk).min(-dki) };
+                if s > 0.0 && best.as_ref().is_none_or(|b| s > b.1) {
+                    best = Some(([v[i].0, v[j].0, v[k].0], s));
+                }
+            }
+        }
+    }
+    best.map(|b| b.0)
 }
 
 fn box_mid(b: &[Iv]) -> [f64; 4] {
@@ -370,14 +489,25 @@ pub fn cover(
                 }
                 let why = match p.propose(&box_mid(&b), r) {
                     None => "proposer: no time found".to_string(),
-                    Some(ts) => {
-                        match flow::without_panic(|| Some(p.check(&b, &ts))).unwrap_or(Err("arithmetic panic".into())) {
-                            Ok(()) => {
-                                ok.push((b, ts));
-                                continue;
+                    Some(cands) => {
+                        let mut why = String::new();
+                        let mut done = None;
+                        for ts in cands {
+                            match flow::without_panic(|| Some(p.check(&b, &ts)))
+                                .unwrap_or(Err("arithmetic panic".into()))
+                            {
+                                Ok(()) => {
+                                    done = Some(ts);
+                                    break;
+                                }
+                                Err(m) => why = m,
                             }
-                            Err(m) => m,
                         }
+                        if let Some(ts) = done {
+                            ok.push((b, ts));
+                            continue;
+                        }
+                        why
                     }
                 };
                 if dep >= r.depth {
@@ -445,6 +575,6 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
         "certified_boxes": ok.len(),
         "failed_boxes": ko.len(),
         "failures": ko.iter().take(50).map(|(b, m)| json!({"box": b.iter().map(|x| [x.lo, x.hi]).collect::<Vec<_>>(), "why": m})).collect::<Vec<_>>(),
-        "rules": {"sample": r.sample, "t_max": r.t_max, "margin": r.margin, "depth": r.depth, "u_depth": r.u_depth, "u_floor": r.u_floor, "u_chunk": r.u_chunk},
+        "rules": {"sample": r.sample, "t_max": r.t_max, "margin": r.margin, "extend": r.extend, "depth": r.depth, "u_depth": r.u_depth, "u_floor": r.u_floor},
     }))
 }
