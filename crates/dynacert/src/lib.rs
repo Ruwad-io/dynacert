@@ -8,6 +8,7 @@
 //!
 //! See ARCHITECTURE.md for the layers (judges, search, certificates, interface) and the module list.
 //! The JSON entry point for every command is `api::call`.
+pub mod algcert;
 pub mod algebra;
 pub mod analysis;
 pub mod api;
@@ -46,8 +47,8 @@ pub mod simplex;
 pub mod slice;
 pub mod slice_u;
 pub mod stage3;
-pub mod tubes;
 pub mod torus_free;
+pub mod tubes;
 pub mod twist_cones;
 pub mod verdict;
 pub mod walls;

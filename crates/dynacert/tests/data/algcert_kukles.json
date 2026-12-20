@@ -1,0 +1,70 @@
+{
+ "vars": [
+  "x",
+  "y",
+  "a",
+  "b",
+  "c"
+ ],
+ "P": "-y",
+ "Q": "a*x^2 + b*x*y + c*y^2 + x",
+ "N": 3,
+ "components": [
+  {
+   "mechanism": "reversible",
+   "R": [
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     -1
+    ]
+   ],
+   "ideal": {
+    "generators": [
+     "b"
+    ],
+    "cofactors": {
+     "reversibility_y": [
+      "-2*x*y"
+     ]
+    }
+   }
+  },
+  {
+   "mechanism": "darboux",
+   "curves": [
+    {
+     "f": "a^2*x^2 - a^2*y^2 + a*b*x*y + 2*a*x + b*y + 1",
+     "K": "-2*a*y + b*x",
+     "a": 1
+    }
+   ],
+   "ideal": {
+    "generators": [
+     "a+c"
+    ],
+    "cofactors": {
+     "curve0": [
+      "-2*a^2*y^3 + a*b*x*y^2 + b*y^2"
+     ],
+     "factor": [
+      "2*y"
+     ]
+    }
+   }
+  }
+ ],
+ "cover": {
+  "exponent": 1,
+  "cofactors": {
+   "0,0": [
+    "-4",
+    "0",
+    "0"
+   ]
+  }
+ }
+}

@@ -49,6 +49,16 @@ pub const COMMANDS: &[&str] = &[
     "tubes",
     "passage_tube",
     "ellipsoid_trap",
+    "chebyshev",
+    "chebyshev_abelian",
+    "chebyshev_log",
+    "logpoly_sign",
+    "centre_darboux",
+    "centre_reversible",
+    "centre_composition",
+    "focal_values",
+    "ideal_cofactors",
+    "bautin_closed",
 ];
 
 /// Single entry point. Old French command names, keys and values are accepted (see `legacy`).
@@ -88,6 +98,18 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         "passage_tube" => crate::passage::call_json(d),
         // exact invariant ellipsoid around an attracting equilibrium of a quadratic field (THEORIE-PONT §8)
         "ellipsoid_trap" => crate::ellipsoid::call_json(d),
+        // algebraic certificates (THEORIE-CERTIFICATS-ALGEBRIQUES): Chebyshev systems by exact Wronskians, centres
+        // (Darboux, reversibility, composition), exact focal values, ideal cofactors, closed Bautin ideal (CA-*)
+        "chebyshev" => crate::algcert::chebyshev::call_json(d),
+        "chebyshev_abelian" => crate::algcert::chebyshev::abelian_json(d),
+        "chebyshev_log" => crate::algcert::logpoly::chebyshev_json(d),
+        "logpoly_sign" => crate::algcert::logpoly::sign_json(d),
+        "centre_darboux" => crate::algcert::centre::call_json(d, "darboux"),
+        "centre_reversible" => crate::algcert::centre::call_json(d, "reversible"),
+        "centre_composition" => crate::algcert::centre::composition_json(d),
+        "focal_values" => crate::algcert::bautin::focal_json(d),
+        "ideal_cofactors" => crate::algcert::bautin::cofactors_json(d),
+        "bautin_closed" => crate::algcert::bautin::closed_json(d),
         // MH-F area-rate certificate of a polynomial flow on cells (THEORIE-MH §I.4 bis, THEORIE-SH (C2))
         "mh_cells" => crate::mh_cells::call_json(d),
         // exact rank mod p of the linear parts of focal values: lower bounds on small cycles (THEORIE-MINORATION)
