@@ -144,6 +144,29 @@ masses are stationary probabilities. The monotonicity flag concerns the
 one-step transition rows. Any reduction from a larger state space requires
 a separate justification.
 
+## Ordered offers on a line
+
+`ordered_passage` bounds the probability of reaching a level for a fixed signal
+sequence. Use the level stopped at the target for a first visit. The caller
+must verify the transition assumptions for every history at the two ends of
+each edge. A transition can use only a currently signalled edge. Edges with
+the same signal must be disjoint. A signal absent from the edge list is idle.
+The transition probabilities in the two directions have respective lower
+and upper bounds whose sum must be at most one. The state may move by at
+most one level in a step.
+
+```python
+import dynacert
+case = {"edges": [{"signal": 1, "rise_min": "1/4", "fall_max": "1/2"},
+                  {"signal": 0, "rise_min": "1/2", "fall_max": 0}],
+        "signals": [1, 0, 1]}
+assert dynacert.call("ordered_passage", case)["tail_lower_bounds"] == ["5/16", "1/8"]
+```
+
+The list starts at level 1. Its fractions are exact lower bounds, potentially
+loose even on a Markov chain. The conditional bounds generally fail if the
+signal word is selected after observing the process.
+
 ## Build requirements
 
 - Rust ≥ 1.86 (stable), a C/C++ compiler, `cmake` (HiGHS) and `m4` (GMP, built from source by `gmp-mpfr-sys`).

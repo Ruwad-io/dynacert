@@ -39,3 +39,36 @@ fn reject_invalid_or_disconnected_rows() {
         assert!(api::call("birth_death", &d).is_err(), "{d}");
     }
 }
+
+#[test]
+fn ordered_witness_and_reversal() {
+    let mut d = json!({"edges":[
+        {"signal":1,"rise_min":"1/4","fall_max":"1/2"},
+        {"signal":0,"rise_min":"1/2","fall_max":0},
+        {"signal":1,"rise_min":"1/2","fall_max":0}
+    ],"signals":[1,0,1]});
+    let call = |d: &serde_json::Value| api::call("ordered_passage", d).unwrap()["tail_lower_bounds"].clone();
+    assert_eq!(call(&d), json!(["5/16", "1/8", "1/16"]));
+    d["signals"] = json!([0, 1, 1]);
+    assert_eq!(call(&d), json!(["5/16", "0", "0"]));
+    d["signals"] = json!([1, 1, 9, 0, 1]);
+    assert_eq!(call(&d), json!(["21/64", "5/32", "5/64"]));
+    d["signals"] = json!([]);
+    assert_eq!(call(&d), json!(["0", "0", "0"]));
+}
+
+#[test]
+fn invalid_offer_words_are_rejected() {
+    let edge = json!({"signal":1,"rise_min":"1/4","fall_max":"1/2"});
+    for d in [
+        json!({"edges":[edge,edge],"signals":[1]}),
+        json!({"edges":[edge],"signals":[-1]}),
+        json!({"edges":[],"signals":[]}),
+        json!({"edges":[{"signal":1,"rise_min":"3/4","fall_max":"1/2"}],"signals":[]}),
+        json!({"edges":[{"signal":1,"rise_min":1,"fall_max":-1}],"signals":[]}),
+        json!({"edges":[{"signal":1,"rise_min":"1/0","fall_max":0}],"signals":[]}),
+        json!({"edges":[edge]}),
+    ] {
+        assert!(api::call("ordered_passage", &d).is_err(), "{d}");
+    }
+}

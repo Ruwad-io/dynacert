@@ -68,3 +68,68 @@ pub(crate) fn call_json(d: &Value) -> Result<Value, String> {
         "monotone":a.monotone,
     }))
 }
+
+/// A one-dimensional threshold crossed in either direction only on the indicated signal.
+/// The caller proves the conditional bounds given every past at the respective end of the edge.
+#[derive(Clone, Debug)]
+pub struct Offer {
+    pub signal: u64,
+    pub rise_min: Rational,
+    pub fall_max: Rational,
+}
+
+/// Lower bounds on P(level >= i), i=1..=number of edges, after a FIXED sequence of signals.
+/// A step changes the level by at most one. Edges with the same signal must be disjoint.
+/// No independence is assumed between the level changes. This is not a bound for a word
+/// chosen in response to the process. Use a stopped process for a first passage interpretation.
+pub fn ordered_passage(edges: &[Offer], signals: &[u64]) -> Result<Vec<Rational>, String> {
+    use std::collections::BTreeMap;
+    if edges.is_empty() {
+        return Err("at least one edge required".into());
+    }
+    let mut groups = BTreeMap::<u64, Vec<usize>>::new();
+    for (i, edge) in edges.iter().enumerate() {
+        if edge.rise_min < 0 || edge.fall_max < 0 || Rational::from(&edge.rise_min + &edge.fall_max) > 1 {
+            return Err(format!("edge {i}: expected nonnegative bounds with sum at most one"));
+        }
+        if i > 0 && edges[i - 1].signal == edge.signal {
+            return Err(format!("edge {i}: adjacent edges must have different signals"));
+        }
+        groups.entry(edge.signal).or_default().push(i);
+    }
+    // A lower bound starting at zero is valid for any initial distribution.
+    let mut tails = vec![Rational::from(0); edges.len() + 1];
+    tails[0] = Rational::from(1);
+    for signal in signals {
+        if let Some(indices) = groups.get(signal) {
+            for &i in indices {
+                let edge = &edges[i];
+                // P(level=i) is the difference of two actual tails, not two lower bounds.
+                // Expand first to keep both coefficients nonnegative.
+                let mut next = Rational::from(1);
+                next -= &edge.rise_min;
+                next -= &edge.fall_max;
+                next *= &tails[i + 1];
+                next += Rational::from(&edge.rise_min * &tails[i]);
+                tails[i + 1] = next;
+            }
+        }
+    }
+    Ok(tails.into_iter().skip(1).collect())
+}
+
+pub(crate) fn ordered_json(d: &Value) -> Result<Value, String> {
+    let code = |v: &Value| v.as_u64().ok_or("unsigned signal required");
+    let mut edges = Vec::new();
+    for e in d["edges"].as_array().ok_or("edges: array required")? {
+        edges.push(Offer {
+            signal: code(&e["signal"])?,
+            rise_min: crate::api::q(&e["rise_min"])?,
+            fall_max: crate::api::q(&e["fall_max"])?,
+        });
+    }
+    let signals =
+        d["signals"].as_array().ok_or("signals: array required")?.iter().map(code).collect::<Result<Vec<_>, _>>()?;
+    let tails = ordered_passage(&edges, &signals)?;
+    Ok(json!({"tail_lower_bounds":tails.iter().map(|x|x.to_string()).collect::<Vec<_>>()}))
+}
