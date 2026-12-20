@@ -9,6 +9,7 @@
 //! Status: statements of PLUS-LOIN (AI-written proofs, AI review in progress, no human review); this module computes.
 use rug::{Integer, Rational};
 
+pub mod allen_cahn;
 pub mod squeeze;
 pub(crate) mod transfer;
 pub mod transition;
