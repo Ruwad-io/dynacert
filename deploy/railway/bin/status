@@ -1,0 +1,6 @@
+#!/bin/sh
+# State of every job: running or finished, last lines of its log.
+for d in /data/jobs/*/; do n=$(basename "$d")
+  if [ -e "$d/fini" ]; then s="finished $(cat $d/fini)"; else s="running"; fi
+  echo "== $n: $s; $(cat $d/commande)"; tail -c 300 "$d/journal.log" | tail -2; echo; done
+uptime
