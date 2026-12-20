@@ -590,7 +590,7 @@ pub fn homoclinics(
                     })
                     .collect();
                 let mut order: Vec<(usize, usize)> = bad.iter().copied().enumerate().collect();
-                order.sort_by(|a, b| b.1.cmp(&a.1));
+                order.sort_by_key(|x| std::cmp::Reverse(x.1));
                 for (t, k) in order {
                     uu.insert(k + 1, um[t]);
                     qq.insert(k + 1, ims[t].clone());
