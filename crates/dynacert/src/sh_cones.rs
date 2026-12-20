@@ -381,6 +381,172 @@ fn pieces(b: &Bx, k: usize) -> Vec<Bx> {
     out
 }
 
+/// Minimum cycle mean of node weights w on a graph (successors `succ`, self loops `has_loop`), by Howard's policy
+/// iteration. Returns the minimum mean over all cycles (a search value; the certificate is `potentials`).
+pub fn min_cycle_mean(succ: &[Vec<usize>], has_loop: &[bool], w: &[f64]) -> (f64, Vec<usize>) {
+    let n = w.len();
+    let out = |i: usize| -> Vec<usize> {
+        let mut v: Vec<usize> = succ[i].iter().copied().filter(|&j| j < n).collect();
+        if has_loop[i] {
+            v.push(i);
+        }
+        v
+    };
+    let mut pi: Vec<usize> =
+        (0..n).map(|i| *out(i).iter().min_by(|&&a, &&b| w[a].total_cmp(&w[b])).unwrap_or(&i)).collect();
+    let mut eta = vec![0.0; n];
+    let mut val = vec![0.0; n];
+    for _ in 0..10_000 {
+        // evaluate the policy: cycles of the functional graph i ↦ π(i)
+        let mut state = vec![0u8; n]; // 0 new, 1 on stack, 2 done
+        for s0 in 0..n {
+            if state[s0] != 0 {
+                continue;
+            }
+            let mut path = vec![];
+            let mut i = s0;
+            while state[i] == 0 {
+                state[i] = 1;
+                path.push(i);
+                i = pi[i];
+            }
+            if state[i] == 1 {
+                // new cycle starting at i
+                let k = path.iter().position(|&x| x == i).unwrap();
+                let cyc = &path[k..];
+                let mean = cyc.iter().map(|&x| w[x]).sum::<f64>() / cyc.len() as f64;
+                eta[i] = mean;
+                val[i] = 0.0;
+                state[i] = 2;
+                for &x in cyc.iter().rev() {
+                    if x != i {
+                        eta[x] = mean;
+                        val[x] = w[x] - mean + val[pi[x]];
+                        state[x] = 2;
+                    }
+                }
+                path.truncate(k);
+            }
+            for &x in path.iter().rev() {
+                eta[x] = eta[pi[x]];
+                val[x] = w[x] - eta[x] + val[pi[x]];
+                state[x] = 2;
+            }
+        }
+        // improve
+        let mut changed = false;
+        for i in 0..n {
+            let mut best = pi[i];
+            for j in out(i) {
+                let (eb, ej) = (eta[best], eta[j]);
+                if ej < eb - 1e-12 || (ej <= eb + 1e-12 && w[i] - ej + val[j] < w[i] - eb + val[best] - 1e-9) {
+                    best = j;
+                }
+            }
+            if best != pi[i] {
+                pi[i] = best;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let Some(k) = (0..n).min_by(|&a, &b| eta[a].total_cmp(&eta[b])) else { return (f64::INFINITY, vec![]) };
+    // walk the policy from k to its cycle
+    let mut seen = vec![false; n];
+    let mut i = k;
+    while !seen[i] {
+        seen[i] = true;
+        i = pi[i];
+    }
+    let mut cyc = vec![i];
+    let mut j = pi[i];
+    while j != i {
+        cyc.push(j);
+        j = pi[j];
+    }
+    (eta[k], cyc)
+}
+
+/// Potentials h with w_i + h_j − h_i ≥ c on every edge i → j (and loop), by a label-correcting shortest path
+/// (h_i = min(0, min_j (w_i − c + h_j))). None if it does not settle within `max_updates` (e.g. a cycle of mean < c).
+pub fn potentials(succ: &[Vec<usize>], has_loop: &[bool], w: &[f64], c: f64, max_updates: usize) -> Option<Vec<f64>> {
+    let n = w.len();
+    if (0..n).any(|i| has_loop[i] && w[i] < c) {
+        return None;
+    }
+    let mut pred: Vec<Vec<usize>> = vec![vec![]; n];
+    for (i, s) in succ.iter().enumerate().take(n) {
+        for &j in s {
+            if j < n {
+                pred[j].push(i);
+            }
+        }
+    }
+    let mut h = vec![0.0f64; n];
+    let mut queue: std::collections::VecDeque<usize> = (0..n).collect();
+    let mut inq = vec![true; n];
+    let mut updates = 0usize;
+    while let Some(j) = queue.pop_front() {
+        inq[j] = false;
+        for &i in &pred[j] {
+            let cand = w[i] - c + h[j];
+            if cand < h[i] - 1e-12 {
+                h[i] = cand;
+                updates += 1;
+                if updates > max_updates {
+                    return None;
+                }
+                if !inq[i] {
+                    inq[i] = true;
+                    queue.push_back(i);
+                }
+            }
+        }
+    }
+    Some(h)
+}
+
+/// Lower bound of log J over the box, J = area factor of Dφ_τ on the plane of normal n = M(1, s, t):
+/// J = |Ψn| / (|n| · |det Ψ|) with Ψ = Dφ_τ^{−T} (Liouville: det Dφ_τ = 1 / det Ψ). Ψ_c = M⁻¹ΨM is the enclosure in the
+/// chart, so Ψn = M Ψ_c (1, s, t). Logarithms of f64 bounds are widened by 1e-12 (relative) for rounding.
+pub fn log_area_lower(psi: &[Iv; 9], m: &[Iv; 9], b: &Bx, split: usize) -> Option<f64> {
+    let det = {
+        let e = |i: usize, j: usize| psi[3 * i + j];
+        let c = |i: usize, j: usize| {
+            let (i1, i2, j1, j2) = ((i + 1) % 3, (i + 2) % 3, (j + 1) % 3, (j + 2) % 3);
+            e(i1, j1).mul(&e(i2, j2)).sub(&e(i1, j2).mul(&e(i2, j1)))
+        };
+        (0..3).fold(Z, |acc, j| acc.add(&e(0, j).mul(&c(0, j))))
+    };
+    let det_abs_hi = det.lo.abs().max(det.hi.abs());
+    if det.lo <= 0.0 && det.hi >= 0.0 {
+        return None;
+    }
+    let ln_lo = |x: f64| x.ln() - 1e-12 * (1.0 + x.ln().abs());
+    let ln_hi = |x: f64| x.ln() + 1e-12 * (1.0 + x.ln().abs());
+    let mut best = f64::INFINITY;
+    let w = (b[0].hi - b[0].lo).max(b[1].hi - b[1].lo);
+    let split = split.max(((w / 0.04).ceil() as usize).min(24));
+    for p in pieces(b, split) {
+        let v = [Iv { lo: 1.0, hi: 1.0 }, p[0], p[1]];
+        let u: Vec<Iv> = (0..3).map(|k| (0..3).fold(Z, |acc, l| acc.add(&psi[3 * k + l].mul(&v[l])))).collect();
+        let mv = |x: &[Iv]| -> Vec<Iv> {
+            (0..3).map(|k| (0..3).fold(Z, |acc, l| acc.add(&m[3 * k + l].mul(&x[l])))).collect()
+        };
+        let sq = |x: &[Iv]| x.iter().fold(Z, |acc, c| acc.add(&c.mul(c)));
+        let num = sq(&mv(&u));
+        let den = sq(&mv(&v));
+        let num_lo = num.lo.max(0.0);
+        if num_lo <= 0.0 {
+            return None;
+        }
+        best = best.min(0.5 * ln_lo(num_lo) - 0.5 * ln_hi(den.hi) - ln_hi(det_abs_hi));
+    }
+    Some(best)
+}
+
 /// Projective image in the chart, from the affine Lohner form when present (centred quotients: s' = s₀ + (n₁ − s₀n₀)/n₀,
 /// the numerator kept affine in r so that its cancellations survive); otherwise from the interval matrix.
 pub fn image_cell(cp: &CellPsi, chart: &Chart, b: &Bx, split: usize) -> Option<Bx> {
@@ -722,6 +888,46 @@ pub fn cones(
         let Some(q) = image_cell(&psi[i], chart, &b[i], r.split) else { return false };
         g.succ[i].iter().all(|&j| inside_strict(&q, &b[j])) && (!g.has_loop[i] || inside_strict(&q, &b[i]))
     });
+    // area weights (C2 at time τ): lower bound of log J per cell, read with the real chart matrix M
+    let m_iv: [Iv; 9] = {
+        let mm = inverse3(minv).unwrap();
+        std::array::from_fn(|k| Iv::from_q(&mm[k / 3][k % 3]))
+    };
+    let area_w: Vec<Option<f64>> =
+        (0..n).into_par_iter().map(|i| log_area_lower(&psi[i].end, &m_iv, &b[i], r.split)).collect();
+    let area_none = area_w.iter().filter(|w| w.is_none()).count();
+    let mut aw: Vec<f64> = area_w.iter().flatten().copied().collect();
+    aw.sort_by(|a, c| a.partial_cmp(c).unwrap());
+    let q = |f: f64| if aw.is_empty() { f64::NAN } else { aw[((aw.len() - 1) as f64 * f) as usize] };
+    let area_neg = aw.iter().filter(|&&w| w <= 0.0).count();
+    let loop_neg = (0..n).filter(|&i| g.has_loop[i] && area_w[i].is_none_or(|w| w <= 0.0)).count();
+    let loop_min = (0..n).filter(|&i| g.has_loop[i]).filter_map(|i| area_w[i]).fold(f64::INFINITY, f64::min);
+    let area_stats = json!({"loops": g.has_loop.iter().filter(|&&l| l).count(), "loops_nonpositive": loop_neg, "loop_min": loop_min, "failed": area_none, "nonpositive": area_neg, "min": q(0.0), "q01": q(0.01), "q10": q(0.1), "median": q(0.5), "max": q(1.0)});
+    // (C2) at time τ: a cycle-mean bound and explicit potentials, checked edge by edge
+    let area_cert = if area_none == 0 {
+        let w: Vec<f64> = area_w.iter().map(|x| x.unwrap()).collect();
+        let (cstar, cyc) = min_cycle_mean(&g.succ, &g.has_loop, &w);
+        let cyc_info: Vec<Value> = cyc.iter().take(500).map(|&i| json!([g.cells[i], w[i]])).collect();
+        let c = if cstar > 0.0 { 0.5 * cstar } else { cstar - 1e-3 };
+        match potentials(&g.succ, &g.has_loop, &w, c, 2_000_000_000) {
+            Some(h) => {
+                let ok = (0..n).all(|i| {
+                    g.succ[i].iter().filter(|&&j| j < n).all(|&j| w[i] + h[j] - h[i] >= c - 1e-9)
+                        && (!g.has_loop[i] || w[i] >= c)
+                });
+                let (hmin, hmax) = h.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |m, &x| (m.0.min(x), m.1.max(x)));
+                json!({"min_cycle_mean": cstar, "worst_cycle": cyc_info, "c": c, "potentials_checked": ok, "h_min": hmin, "h_max": hmax, "proved": ok && c > 0.0})
+            }
+            None => json!({"min_cycle_mean": cstar, "worst_cycle": cyc_info, "c": c, "potentials": "not found"}),
+        }
+    } else {
+        json!({"verdict": "area enclosure failed"})
+    };
+    let neg_cells: Vec<Value> = (0..n)
+        .filter(|&i| area_w[i].is_none_or(|w| w <= 0.0))
+        .take(3000)
+        .map(|i| json!([g.cells[i], area_w[i]]))
+        .collect();
     let min_width = b.iter().map(|x| (x[0].hi - x[0].lo).min(x[1].hi - x[1].lo)).fold(f64::INFINITY, f64::min);
     // a certificate recomputes Ψ: enclosures read from the search cache are not trusted
     let proved = verdict == "fixed point" && ok1 && min_width > 0.0 && !from_cache;
@@ -734,7 +940,7 @@ pub fn cones(
         [m[0].min(x[0].lo), m[1].max(x[0].hi), m[2].min(x[1].lo), m[3].max(x[1].hi)]
     });
     let rep = json!({
-        "verdict": if proved { "proved" } else { verdict }, "search": verdict, "check_edges": ok1, "min_box_side": min_width,
+        "verdict": if proved { "proved" } else { verdict }, "search": verdict, "check_edges": ok1, "min_box_side": min_width, "area_log_tau": area_stats, "area_certificate": area_cert, "area_nonpositive_cells": neg_cells,
         "cells": n, "passes": passes, "round_failures": round_fail, "out_of_chart": out_of_chart, "out_of_chart_cells": bad_cells, "out_of_chart_info": bad_info,
         "psi_width_median": psi_w[n / 2], "psi_width_max": psi_w[n - 1], "width_max": wmax, "width_median": ws[n / 2],
         "s_range": [range[0], range[1]], "t_range": [range[2], range[3]],
