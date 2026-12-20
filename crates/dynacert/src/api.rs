@@ -43,6 +43,7 @@ pub const COMMANDS: &[&str] = &[
     "mh_cells",
     "focal_rank",
     "walls",
+    "orbits",
 ];
 
 /// Single entry point. Old French command names, keys and values are accepted (see `legacy`).
@@ -81,6 +82,8 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         "focal_rank" => crate::focal::call_json(d, &crate::focal::Rules::standard()),
         // floating-point wall margins of a tube in dimension n (search layer, not a proof)
         "walls" => crate::walls::call_json(d),
+        // floating-point orbit search: Poincaré returns, saddle periodic orbits, homoclinic points (not a proof)
+        "orbits" => crate::orbits::call_json(d),
         _ => Err(format!("unknown command \"{name}\"; commands: {}", COMMANDS.join(", "))),
     }
 }

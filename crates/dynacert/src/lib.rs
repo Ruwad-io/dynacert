@@ -29,6 +29,7 @@ pub mod lp;
 pub mod mh_cells;
 pub mod mh_flow;
 pub mod nonexistence;
+pub mod orbits;
 pub mod param_range;
 pub mod pde_thresholds;
 pub mod persistence;
