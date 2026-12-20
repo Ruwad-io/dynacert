@@ -50,6 +50,8 @@ pub struct Rules {
     pub best_seeds: usize,
     /// maximal bisection depth of the parameter box (payoffs and steps)
     pub param_depth: usize,
+    /// half-widths of the trap boxes around the pure profiles, tried in this order (mixed coordinates)
+    pub trap_deltas: Vec<f64>,
 }
 
 impl Rules {
@@ -69,13 +71,15 @@ impl Rules {
             // enough landings near a preimage in dimension 4 (a ball sampled at ~10^5 points)
             samples: 100_000,
             best_seeds: 32,
+            // 2^18 sub-boxes at most per box of games; deeper splits did not pay off on the prototypes
             param_depth: 18,
+            trap_deltas: vec![0.25, 0.125, 0.0625, 0.03125, 0.015625],
         }
     }
     fn to_json(&self) -> Value {
         json!({"depth": self.depth, "radii": self.radii, "thetas": self.thetas, "seed_box": self.seed_box,
                "seed_grid": self.seed_grid, "chain_max": self.chain_max, "start_radii": self.start_radii,
-               "directions": self.directions, "candidates": self.candidates, "samples": self.samples, "best_seeds": self.best_seeds, "param_depth": self.param_depth})
+               "directions": self.directions, "candidates": self.candidates, "samples": self.samples, "best_seeds": self.best_seeds, "param_depth": self.param_depth, "trap_deltas": self.trap_deltas})
     }
 }
 
@@ -1137,6 +1141,176 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
             }
             Ok(out)
         }
-        o => Err(format!("learning_cover: task \"{o}\" (search | verify)")),
+        "escape_measure" => {
+            let levels = d["levels"].as_u64().ok_or("learning_cover: levels missing (escape_measure)")? as usize;
+            escape_measure(&game, levels, &rules)
+        }
+        o => Err(format!("learning_cover: task \"{o}\" (search | verify | escape_measure)")),
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Measure side (THEORIE-CHAOS-JEUX §9): certified upper bound on the Lebesgue measure of the starts that never enter
+// the traps of the strict pure equilibria. Mixed-strategy coordinates x ∈ [0, 1]^N, every player with two strategies.
+
+/// Enclosure of the MWU map in mixed coordinates on a box of [0, 1]^N: x'_i = x_i e^{t_i} / (x_i e^{t_i} + 1 − x_i),
+/// t_i = increment of player i; increasing in x_i and in t_i, so the two corners give the exact range (rounded out).
+fn mixed_image(map: &Map, x: &[Iv]) -> Vec<Iv> {
+    let mut p = vec![Iv::zero(); map.np];
+    for (i, xi) in x.iter().enumerate() {
+        p[map.poff[i]] = Iv::point(1.0).sub(xi);
+        p[map.poff[i] + 1] = *xi;
+    }
+    let t = map.inc_iv(&p);
+    let g = |xv: f64, tv: f64| -> Iv {
+        let e = Iv::point(tv).exp();
+        let num = Iv::point(xv).mul(&e);
+        let den = num.add(&Iv::point(1.0 - xv));
+        num.div_pos(&den)
+    };
+    x.iter()
+        .enumerate()
+        .map(|(i, xi)| {
+            // 1 − x is exact for x a dyadic grid point (grid widths 2^-L)
+            let lo = g(xi.lo, t[i].lo).lo.max(0.0);
+            let hi = g(xi.hi, t[i].hi).hi.min(1.0);
+            Iv { lo, hi }
+        })
+        .collect()
+}
+
+/// Trap of a pure profile s ∈ {0, 1}^N: the box where every x_i is within δ of s_i. Proved when each increment t_i has
+/// the sign that pushes x_i toward s_i on the whole box (strict pure equilibrium, quantitatively). Then the box is
+/// forward invariant and the cumulative payoffs move monotonically by at least the margin: the orbit converges to s.
+fn trap(map: &Map, s: &[usize], delta: f64) -> Option<(Vec<Iv>, f64)> {
+    let bx: Vec<Iv> =
+        s.iter().map(|&si| if si == 1 { Iv { lo: 1.0 - delta, hi: 1.0 } } else { Iv { lo: 0.0, hi: delta } }).collect();
+    let mut p = vec![Iv::zero(); map.np];
+    for (i, xi) in bx.iter().enumerate() {
+        p[map.poff[i]] = Iv::point(1.0).sub(xi);
+        p[map.poff[i] + 1] = *xi;
+    }
+    let t = map.inc_iv(&p);
+    let mut margin = f64::INFINITY;
+    for (i, &si) in s.iter().enumerate() {
+        let m = if si == 1 { t[i].lo } else { -t[i].hi };
+        if m <= 0.0 {
+            return None;
+        }
+        margin = margin.min(m);
+    }
+    Some((bx, margin))
+}
+
+/// Measure bound: cells of the uniform grid of [0, 1]^N, minus the cells inside a trap; edge i → j when the enclosure
+/// of the image of cell i meets cell j; cells without an infinite forward path are removed (iterated). Every start
+/// that never enters a trap lies in a surviving cell (its orbit is an infinite path), so its measure is at most
+/// (number of survivors) · h^N. Each level subdivides the survivors of the previous one.
+pub fn escape_measure(game: &Game, levels: usize, rules: &Rules) -> Result<Value, String> {
+    if game.k.iter().any(|&k| k != 2) {
+        return Err("learning_cover: escape_measure needs two strategies per player".into());
+    }
+    let map = game.map();
+    let n = map.n;
+    // traps: every pure profile, δ from a fixed ladder
+    let mut traps: Vec<(Vec<usize>, Vec<Iv>, f64, f64)> = vec![];
+    for code in 0..(1usize << n) {
+        let s: Vec<usize> = (0..n).map(|i| (code >> i) & 1).collect();
+        for &delta in &rules.trap_deltas {
+            if let Some((bx, m)) = trap(&map, &s, delta) {
+                traps.push((s.clone(), bx, delta, m));
+                break;
+            }
+        }
+    }
+    if traps.is_empty() {
+        return Err("learning_cover: no strict pure equilibrium (no trap)".into());
+    }
+    let in_trap =
+        |lo: &[f64], hi: &[f64]| traps.iter().any(|(_, b, _, _)| (0..n).all(|i| b[i].lo <= lo[i] && hi[i] <= b[i].hi));
+    let mut cells: Vec<Vec<i64>> = vec![vec![0; n]];
+    let mut level_h = 1.0f64;
+    let mut out = vec![];
+    for level in 0..=levels {
+        if level > 0 {
+            cells = cells
+                .iter()
+                .flat_map(|c| {
+                    (0..(1usize << n))
+                        .map(move |o| (0..n).map(|i| 2 * c[i] + ((o >> i) & 1) as i64).collect::<Vec<i64>>())
+                })
+                .collect();
+            level_h /= 2.0;
+        }
+        let h = level_h;
+        cells.retain(|c| {
+            let lo: Vec<f64> = c.iter().map(|&k| k as f64 * h).collect();
+            let hi: Vec<f64> = c.iter().map(|&k| (k + 1) as f64 * h).collect();
+            !in_trap(&lo, &hi)
+        });
+        let index: std::collections::HashMap<Vec<i64>, usize> =
+            cells.iter().cloned().enumerate().map(|(i, c)| (c, i)).collect();
+        let succ: Vec<Vec<usize>> = cells
+            .par_iter()
+            .map(|c| {
+                let bx: Vec<Iv> = c.iter().map(|&k| Iv { lo: k as f64 * h, hi: (k + 1) as f64 * h }).collect();
+                let im = mixed_image(&map, &bx);
+                // grid range met by the enclosure (closed cells: a boundary contact counts)
+                let rng: Vec<(i64, i64)> = im
+                    .iter()
+                    .map(|v| {
+                        let a = ((v.lo / h).floor() as i64 - 1).max(0);
+                        let b = ((v.hi / h).floor() as i64 + 1).min((1.0 / h) as i64 - 1);
+                        (a, b)
+                    })
+                    .collect();
+                let mut out = vec![];
+                let mut cur: Vec<i64> = rng.iter().map(|r| r.0).collect();
+                loop {
+                    let meets = (0..n).all(|i| {
+                        let (clo, chi) = (cur[i] as f64 * h, (cur[i] + 1) as f64 * h);
+                        im[i].lo <= chi && clo <= im[i].hi
+                    });
+                    if meets {
+                        if let Some(&j) = index.get(&cur) {
+                            out.push(j);
+                        }
+                    }
+                    let mut k = 0;
+                    loop {
+                        if k == n {
+                            return out;
+                        }
+                        if cur[k] < rng[k].1 {
+                            cur[k] += 1;
+                            break;
+                        }
+                        cur[k] = rng[k].0;
+                        k += 1;
+                    }
+                }
+            })
+            .collect();
+        // prune cells without successors among the survivors, until stable
+        let mut alive = vec![true; cells.len()];
+        loop {
+            let next: Vec<bool> = (0..cells.len()).map(|i| alive[i] && succ[i].iter().any(|&j| alive[j])).collect();
+            if next == alive {
+                break;
+            }
+            alive = next;
+        }
+        cells = cells.into_iter().zip(alive).filter(|(_, a)| *a).map(|(c, _)| c).collect();
+        // exact bound: count · 2^{-level·n}
+        let bound = Rational::from(cells.len()) / Rational::from(rug::Integer::from(1) << (level * n) as u32);
+        out.push(json!({"level": level, "h": h, "cells": cells.len(), "measure_bound": bound.to_string(),
+                        "measure_bound_f64": bound.to_f64()}));
+        if cells.is_empty() {
+            break;
+        }
+    }
+    Ok(
+        json!({"traps": traps.iter().map(|(s, _, d, m)| json!({"profile": s, "delta": d, "margin": m})).collect::<Vec<_>>(),
+              "levels": out, "game": game.to_json(), "rules": rules.to_json()}),
+    )
 }

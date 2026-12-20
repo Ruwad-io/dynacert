@@ -108,3 +108,18 @@ fn full_dimensional_box_proved() {
     assert!(r["entropy_lower_bound"].as_f64().unwrap() > 0.32);
     std::fs::write("/tmp/lc/full_box.json", serde_json::to_string_pretty(&r).unwrap()).ok();
 }
+
+#[test]
+fn escape_measure_bound_decreases() {
+    // the chaotic game of the first test: the starts that never reach a strict pure equilibrium have small measure
+    let g = congestion(json!("1/4"), json!("7/20"), json!("40"), json!("34"));
+    let r = dynacert::api::call("learning_cover", &json!({"task": "escape_measure", "game": g, "levels": 10})).unwrap();
+    std::fs::create_dir_all("/tmp/lc").ok();
+    std::fs::write("/tmp/lc/escape.json", serde_json::to_string_pretty(&r).unwrap()).ok();
+    let traps = r["traps"].as_array().unwrap();
+    assert!(traps.len() >= 2, "{r}");
+    let lv = r["levels"].as_array().unwrap();
+    let b: Vec<f64> = lv.iter().map(|l| l["measure_bound_f64"].as_f64().unwrap()).collect();
+    assert!(b.windows(2).all(|w| w[1] <= w[0]), "{b:?}");
+    assert!(*b.last().unwrap() < 0.5, "{b:?}");
+}
