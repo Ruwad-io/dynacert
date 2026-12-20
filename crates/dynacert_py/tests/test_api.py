@@ -18,6 +18,7 @@ LP = {
 def test_commands():
     c = dynacert.commands()
     assert "lp" in c and "verify" in c
+    assert "learning_cover" in c and "poly_cover" in c
     assert len(c) == len(set(c))
 
 
@@ -63,3 +64,36 @@ def test_shooting_exact_endpoint():
     assert json.loads(dynacert.call("shooting", json.dumps(point)))["position"] == "equal"
     point["proof"]["right_order"] = 2
     assert json.loads(dynacert.call("shooting", json.dumps(point)))["status"] == "not_concluded"
+
+
+@pytest.mark.parametrize("lower, attracts", [("-1", False), ("-3/4", True)])
+def test_periodic_uniform_attraction(lower, attracts):
+    family = {"dim": 1, "params": [[lower, "-1/2"]], "components": [[[[1, 1], 1]]]}
+    request = {"task": "periodic", "period": 1, "family": family}
+    result = json.loads(dynacert.call("poly_cover", json.dumps(request)))
+    assert result["proved"] is True
+    assert result["attracting_proved"] is attracts
+    assert result["boxes"][0]["attracting_proved"] is attracts
+    assert result["boxes"][0]["krawczyk_ratio"] < 1
+    with pytest.raises(ValueError, match="split_depth"):
+        dynacert.call("poly_cover", json.dumps(dict(request, split_depth=-1)))
+
+
+def test_identity_game_cannot_claim_chaos_with_an_empty_covering_test():
+    request = {
+        "task": "verify",
+        "game": {"strategies": [2], "steps": [1], "payoffs": [[0, 0]]},
+        "edges": [[0, 0], [0, 1], [1, 0], [1, 1]],
+        "charts": [
+            {"c": [0], "m": [[1]], "u": 0, "fibre": 1},
+            {"c": [4], "m": [[1]], "u": 0, "fibre": 1},
+        ],
+    }
+    with pytest.raises(ValueError, match="fibre"):
+        dynacert.call("learning_cover", json.dumps(request))
+    for chart in request["charts"]:
+        chart["fibre"] = 0
+    result = json.loads(dynacert.call("learning_cover", json.dumps(request)))
+    assert result["proved"] is False
+    assert result["report"]["rho_min"] == "2"
+    assert result["report"]["entropy_lower_bound"] == 0

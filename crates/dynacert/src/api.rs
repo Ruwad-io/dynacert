@@ -120,6 +120,8 @@ pub const COMMANDS: &[&str] = &[
     "section",
     "lean_emul",
     "twist_cones",
+    "learning_cover",
+    "poly_cover",
     "exclusion",
     "exclusion_judge",
     "separatrix_loop",

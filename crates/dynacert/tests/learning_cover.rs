@@ -170,3 +170,46 @@ fn population_input_checked() {
                    "payoffs": [vec!["0"; 9], vec!["0"; 9]], "kind": "cost"});
     assert!(dynacert::api::call("learning_cover", &json!({"task": "search", "game": g})).is_err());
 }
+
+/// Identity dynamics with full symbolic adjacency. The graph alone does not prove chaos.
+#[test]
+fn game_cannot_exempt_state_coordinates_as_parameters() {
+    use dynacert::learning_cover::{edge_margin, judge, Chart, Game, Rules};
+    let game = json!({"strategies":[2], "steps":[1], "payoffs":[[0,0]]});
+    let edges = json!([[0, 0], [0, 1], [1, 0], [1, 1]]);
+    let mut request = json!({"task":"verify","game":game,"edges":edges,"charts":[
+        {"c":[0],"m":[[1]],"u":0,"fibre":1}, {"c":[4],"m":[[1]],"u":0,"fibre":1}]});
+    let verify = |d: &Value| dynacert::api::call("learning_cover", d);
+    assert!(verify(&request).unwrap_err().contains("fibre"));
+    for c in request["charts"].as_array_mut().unwrap() {
+        c["fibre"] = json!(0);
+    }
+    let report = verify(&request).unwrap();
+    assert_eq!(report["proved"], false);
+    assert_eq!(report["report"]["rho_min"], "2");
+    assert_eq!(report["report"]["entropy_lower_bound"], 0.0);
+    for invalid in [json!(-1), json!(u64::MAX), json!(1.5), json!(null)] {
+        let mut d = request.clone();
+        d["charts"][0]["fibre"] = invalid;
+        assert!(verify(&d).is_err());
+    }
+    request["edges"] = json!([]);
+    assert!(verify(&request).is_err());
+
+    // Direct Rust calls cannot authorize fibre coordinates by mutating chart fields either.
+    let map = Game::from_json(&game).unwrap().map();
+    let mut charts: Vec<_> =
+        request["charts"].as_array().unwrap().iter().map(|c| Chart::from_json(c).unwrap()).collect();
+    for c in &mut charts {
+        c.fibre = 1;
+    }
+    let rules = Rules::standard();
+    assert!(edge_margin(&map, &charts[0], &charts[1], &rules).is_none());
+    assert_eq!(judge(&map, &charts, &[(0, 0), (0, 1), (1, 0), (1, 1)], &rules)["proved"], false);
+
+    // Nonempty (S) tests would remain in this partial exemption. Games still have no parameter row.
+    let partial = json!({"task":"verify","edges":edges,
+        "game":{"strategies":[2,2],"steps":[1,1],"payoffs":[[0,0,0,0],[0,0,0,0]]},
+        "charts":[{"c":[0,0],"m":[[1,0],[0,1]],"u":0,"fibre":1},{"c":[4,0],"m":[[1,0],[0,1]],"u":0,"fibre":1}]});
+    assert!(verify(&partial).unwrap_err().contains("fibre"));
+}

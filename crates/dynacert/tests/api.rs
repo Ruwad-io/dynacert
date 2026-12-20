@@ -9,6 +9,14 @@ fn unknown_command_refused() {
 }
 
 #[test]
+fn list_both_cover_commands() {
+    for name in ["learning_cover", "poly_cover"] {
+        assert_eq!(dynacert::api::COMMANDS.iter().filter(|&&c| c == name).count(), 1);
+        assert!(!dynacert::api::call(name, &json!({})).unwrap_err().starts_with("unknown command"));
+    }
+}
+
+#[test]
 fn unreadable_input_refused() {
     assert!(common::call("dulac", &json!({"m": 0})).is_err());
     assert!(common::call("verify", &json!({})).is_err());

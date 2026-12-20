@@ -201,14 +201,11 @@ impl Family {
             .map(|k| {
                 let (lo, hi) = &self.params[k];
                 let c = (Rational::from(lo + hi) / 2u32).to_f64();
-                let mut w = (Rational::from(hi - lo) / 2u32).to_f64();
                 let cq = Rational::from_f64(c).unwrap();
-                loop {
-                    let wq = Rational::from_f64(w).unwrap();
-                    let (below, above): (Rational, Rational) = ((&cq - &wq).into(), (&cq + &wq).into());
-                    if below <= *lo && above >= *hi {
-                        break;
-                    }
+                // Include the rounding error of the centre even for boxes narrower than one ulp of c.
+                let needed = Rational::from(&cq - lo).max(Rational::from(hi - &cq));
+                let mut w = needed.to_f64();
+                if Rational::from_f64(w).unwrap() < needed {
                     w = w.next_up();
                 }
                 (c, w)
@@ -693,6 +690,36 @@ fn follow_charts(f: &Family, charts: &[Chart], edges: &[(usize, usize)]) -> Opti
     Some((lifted, d))
 }
 
+/// The lifted map fixes every parameter. Its charts may exempt exactly those rows from (S), provided the
+/// parameter block is positive diagonal, independent of the state, and covers the entire rational box.
+/// The exact inverse check on the whole block triangular matrix then also proves the state block invertible.
+fn judge_lifted(f: &Family, charts: &[Chart], edges: &[(usize, usize)], rules: &Rules) -> Result<Value, String> {
+    let free = f.free();
+    let p = free.len();
+    if p == 0 || charts.is_empty() || charts.iter().any(|c| c.c.len() != f.n + p || c.fibre != p || c.u > f.n) {
+        return Err("poly_cover: lifted chart dimension or fibre".into());
+    }
+    for (j, &k) in free.iter().enumerate() {
+        let i = f.n + j;
+        let (lo, hi) = &f.params[k];
+        let centre = (Rational::from(lo + hi) / 2u32).to_f64();
+        for c in charts {
+            let row = &c.m[i];
+            let m = Rational::from_f64(c.c[i]).ok_or("poly_cover: invalid lifted centre")?;
+            let w = Rational::from_f64(row[i]).ok_or("poly_cover: invalid lifted width")?;
+            if c.c[i] != centre
+                || row.iter().enumerate().any(|(l, &x)| l != i && x != 0.0)
+                || w <= 0
+                || Rational::from(&m - &w) > *lo
+                || Rational::from(&m + &w) < *hi
+            {
+                return Err("poly_cover: lifted charts do not cover the parameter box".into());
+            }
+        }
+    }
+    Ok(crate::learning_cover::judge_with_fibre(&f.lifted().map(), charts, edges, rules, p))
+}
+
 /// Judge over the parameter box with parameter-following charts (proposition H′), splitting the box when needed; on
 /// a half box the centres move to first order, c_v + D_v (λ₀′ − λ₀). (all proved, leaves, worst report, lifted
 /// charts of the first leaf).
@@ -710,7 +737,9 @@ fn judge_follow(
     let Some((lifted, d)) = follow_charts(f, charts, edges) else {
         return (false, 1, json!({"proved": false, "follow": "singular"}), vec![]);
     };
-    let rep = judge(&f.lifted().map(), &lifted, edges, rules);
+    let Ok(rep) = judge_lifted(f, &lifted, edges, rules) else {
+        return (false, 1, json!({"proved": false, "follow": "invalid parameter chart"}), vec![]);
+    };
     if rep["proved"] == true {
         let leaf = json!({"family": f.to_json(), "charts": lifted.iter().map(|c| c.to_json()).collect::<Vec<_>>()});
         return (true, 1, rep, vec![leaf]);
@@ -861,6 +890,8 @@ fn search_box(f: &Family, rules: &Rules, depth: usize, leaves: &mut Vec<Value>) 
 const PERIODIC_RADII: [f64; 8] = [1e-1, 3e-2, 1e-2, 3e-3, 1e-3, 3e-4, 1e-4, 3e-5];
 /// Iterations used to find attracting periodic orbits of the midpoint map from the seed grid.
 const PERIODIC_TRANSIENT: usize = 20_000;
+/// Seeds per axis are capped to keep the exhaustive periodic search smaller than the general search.
+const PERIODIC_GRID: usize = 12;
 /// Terms of the series that builds the Lyapunov matrix of a contracting monodromy.
 const LYAPUNOV_TERMS: usize = 5_000;
 
@@ -871,30 +902,88 @@ fn ivmatmul(a: &[Vec<Iv>], b: &[Vec<Iv>]) -> Vec<Vec<Iv>> {
         .collect()
 }
 
+fn valid_square(a: &[Vec<Iv>], n: usize) -> bool {
+    n > 0
+        && a.len() == n
+        && a.iter()
+            .all(|row| row.len() == n && row.iter().all(|x| x.lo.is_finite() && x.hi.is_finite() && x.lo <= x.hi))
+}
+
+fn point_matrix(m: &nalgebra::DMatrix<f64>) -> Vec<Vec<Iv>> {
+    (0..m.nrows()).map(|i| (0..m.ncols()).map(|j| Iv::point(m[(i, j)])).collect()).collect()
+}
+
+/// Upper bound, including the rounding of every addition.
+fn abs_sum_upper(row: impl Iterator<Item = Iv>) -> f64 {
+    row.fold(0.0, |sum, x| (sum + x.lo.abs().max(x.hi.abs())).next_up())
+}
+
+/// The candidate inverse W may be arbitrarily inaccurate. If e = ‖I − WV‖∞ < 1, the Neumann series
+/// proves WV (hence V) invertible and ‖(WV)⁻¹‖∞ ≤ 1/(1−e). Since V⁻¹ D V = (WV)⁻¹ W D V,
+/// ‖WDV‖∞ + e < 1 suffices for contraction for every D in the interval matrix.
+fn basis_contracts(v: &nalgebra::DMatrix<f64>, w: &nalgebra::DMatrix<f64>, d: &[Vec<Iv>]) -> bool {
+    let n = v.nrows();
+    if v.ncols() != n || w.shape() != (n, n) || !valid_square(d, n) || !v.iter().chain(w.iter()).all(|x| x.is_finite())
+    {
+        return false;
+    }
+    let (v, w) = (point_matrix(v), point_matrix(w));
+    let wdv = ivmatmul(&ivmatmul(&w, d), &v);
+    let wv = ivmatmul(&w, &v);
+    let norm = wdv.iter().map(|row| abs_sum_upper(row.iter().copied())).fold(0.0, f64::max);
+    let error = (0..n)
+        .map(|i| abs_sum_upper((0..n).map(|j| Iv::point(if i == j { 1.0 } else { 0.0 }).sub(&wv[i][j]))))
+        .fold(0.0, f64::max);
+    (norm + error).next_up() < 1.0
+}
+
+/// Outer enclosure of the exact box m + [−r,r]^n, shared by both derivative tests and separation.
+fn orbit_boxes(orbit: &[Vec<f64>], n: usize, r: f64) -> Option<Vec<Vec<Iv>>> {
+    if n == 0
+        || orbit.is_empty()
+        || !r.is_finite()
+        || r <= 0.0
+        || orbit.iter().any(|m| m.len() != n || m.iter().any(|c| !(c.abs() + r).next_up().is_finite()))
+    {
+        return None;
+    }
+    let rad = Iv { lo: -r, hi: r };
+    Some(orbit.iter().map(|m| m.iter().map(|&c| Iv::point(c).add(&rad)).collect()).collect())
+}
+
 /// Krawczyk test by multiple shooting: unknowns (z_0, …, z_{k−1}) ∈ X = Π (m_j + [−r, r]^n), equations
 /// G_j = F(z_j) − z_{j+1 mod k}. K ⊂ int X proves a unique zero of G in X for every parameter of the box (the
 /// parameters enter as intervals): a periodic orbit through the k boxes. No iterate of a box is ever formed, so
-/// there is no wrapping. Returns the largest |K − m| / r if proved.
-fn krawczyk_periodic<M: CoverMap>(map: &M, orbit: &[Vec<f64>], r: f64) -> Option<f64> {
+/// there is no wrapping. Returns an upper bound on |K − m| / r and the enclosing boxes.
+fn krawczyk_periodic<M: CoverMap>(map: &M, orbit: &[Vec<f64>], r: f64) -> Option<(f64, Vec<Vec<Iv>>)> {
     let k = orbit.len();
-    let n = orbit[0].len();
-    let nk = n * k;
-    let xb: Vec<Vec<Iv>> = orbit.iter().map(|m| m.iter().map(|&c| Iv { lo: c - r, hi: c + r }).collect()).collect();
+    let n = map.dim();
+    let nk = n.checked_mul(k)?;
+    let xb = orbit_boxes(orbit, n, r)?;
     // G at the centre (point intervals, interval parameters), and DG over X (block bidiagonal, cyclic)
     let mut gm: Vec<Iv> = Vec::with_capacity(nk);
     for j in 0..k {
         let pm: Vec<Iv> = orbit[j].iter().map(|&c| Iv::point(c)).collect();
         let fz = map.eval_iv(&pm);
+        if fz.len() != n || fz.iter().any(|x| !x.lo.is_finite() || !x.hi.is_finite() || x.lo > x.hi) {
+            return None;
+        }
         let nxt = &orbit[(j + 1) % k];
         for i in 0..n {
             gm.push(fz[i].sub(&Iv::point(nxt[i])));
         }
     }
     let dfx: Vec<Vec<Vec<Iv>>> = xb.iter().map(|x| map.jac_box_iv(x)).collect();
+    if !dfx.iter().all(|m| valid_square(m, n)) {
+        return None;
+    }
     // floating DG at the centre and its inverse Y
     let mut dgf = nalgebra::DMatrix::<f64>::zeros(nk, nk);
     for j in 0..k {
         let jf = map.jac_f(&orbit[j]);
+        if jf.len() != n || jf.iter().any(|row| row.len() != n || !row.iter().all(|x| x.is_finite())) {
+            return None;
+        }
         let jn = (j + 1) % k;
         for a in 0..n {
             for b in 0..n {
@@ -904,6 +993,9 @@ fn krawczyk_periodic<M: CoverMap>(map: &M, orbit: &[Vec<f64>], r: f64) -> Option
         }
     }
     let y = dgf.try_inverse()?;
+    if !y.iter().all(|x| x.is_finite()) {
+        return None;
+    }
     // entry (row, col) of DG over X as an interval
     let dg = |row: usize, col: usize| -> Iv {
         let (j, a) = (row / n, row % n);
@@ -921,8 +1013,10 @@ fn krawczyk_periodic<M: CoverMap>(map: &M, orbit: &[Vec<f64>], r: f64) -> Option
     let rad = Iv { lo: -r, hi: r };
     let mut worst: f64 = 0.0;
     for i in 0..nk {
-        let mi = orbit[i / n][i % n];
-        let mut ki = Iv::point(mi);
+        // Test K − m directly against the exact radius, never against rounded outer endpoints.
+        // The symmetric derivative term encloses a radius ≥ r times each row sum of |I − Y DG|.
+        // Strict inclusion thus proves contraction and invertibility of Y, even for an approximate inverse.
+        let mut ki = Iv::zero();
         for jj in 0..nk {
             ki = ki.sub(&Iv::point(y[(i, jj)]).mul(&gm[jj]));
         }
@@ -935,19 +1029,34 @@ fn krawczyk_periodic<M: CoverMap>(map: &M, orbit: &[Vec<f64>], r: f64) -> Option
             }
             ki = ki.add(&c.mul(&rad));
         }
-        if !(ki.lo > mi - r && ki.hi < mi + r) {
+        let ratio = (ki.lo.abs().max(ki.hi.abs()) / r).next_up();
+        if !(ratio < 1.0) {
             return None;
         }
-        worst = worst.max((ki.lo - mi).abs().max((ki.hi - mi).abs()) / r);
+        worst = worst.max(ratio);
     }
-    Some(worst)
+    Some((worst, xb))
 }
 
-/// Discrete Lyapunov test: X = Σ_j (Mᵀ)^j M^j from the floating monodromy M (if the series converges), then
+/// Sylvester's criterion on the exact dyadic entries. The floating sum of Gram matrices is only a candidate.
+fn positive_metric(x: &nalgebra::DMatrix<f64>) -> bool {
+    let n = x.nrows();
+    if n == 0 || x.ncols() != n || !x.iter().all(|v| v.is_finite()) || *x != x.transpose() {
+        return false;
+    }
+    let q: crate::graph::Mat =
+        (0..n).map(|i| (0..n).map(|j| Rational::from_f64(x[(i, j)]).unwrap()).collect()).collect();
+    (1..=n).all(|k| crate::graph::det(&q[..k].iter().map(|row| row[..k].to_vec()).collect()) > 0)
+}
+
+/// Discrete Lyapunov test: propose X from the finite sum of (Mᵀ)^j M^j, prove X ≻ 0 exactly, then prove
 /// −(AᵀXA − X) ≻ 0 for every A of the interval matrix, by Gershgorin with outward rounding. Proves that every A
 /// of the hull is a contraction in the X-norm, hence spectral radius < 1.
 fn lyapunov_contracts(mf: &nalgebra::DMatrix<f64>, a: &[Vec<Iv>]) -> bool {
     let n = mf.nrows();
+    if mf.ncols() != n || !mf.iter().all(|v| v.is_finite()) || !valid_square(a, n) {
+        return false;
+    }
     let mut x = nalgebra::DMatrix::<f64>::identity(n, n);
     let mut p = mf.clone();
     for _ in 0..LYAPUNOV_TERMS {
@@ -962,49 +1071,45 @@ fn lyapunov_contracts(mf: &nalgebra::DMatrix<f64>, a: &[Vec<Iv>]) -> bool {
             return false;
         }
     }
-    let xi: Vec<Vec<Iv>> = (0..n).map(|i| (0..n).map(|j| Iv::point(x[(i, j)])).collect()).collect();
+    if !positive_metric(&x) {
+        return false;
+    }
+    let xi = point_matrix(&x);
     let at: Vec<Vec<Iv>> = (0..n).map(|i| (0..n).map(|j| a[j][i]).collect()).collect();
     let q = ivmatmul(&ivmatmul(&at, &xi), a);
     (0..n).all(|i| {
         let d = xi[i][i].sub(&q[i][i]);
-        let off: f64 = (0..n)
-            .filter(|&j| j != i)
-            .map(|j| {
-                let v = xi[i][j].sub(&q[i][j]);
-                v.lo.abs().max(v.hi.abs())
-            })
-            .sum();
+        let off = abs_sum_upper((0..n).filter(|&j| j != i).map(|j| xi[i][j].sub(&q[i][j])));
         d.lo > off
     })
 }
 
 /// Attracting periodic points of exact period k of the midpoint map (iterating from the seed grid).
-fn periodic_points<M: CoverMap>(map: &M, k: usize, rules: &Rules) -> Vec<Vec<f64>> {
+fn periodic_points<'a, M: CoverMap>(map: &'a M, k: usize, rules: &'a Rules) -> impl Iterator<Item = Vec<f64>> + 'a {
     let n = map.dim();
-    let g = rules.seed_grid.min(12);
+    let g = rules.seed_grid.min(PERIODIC_GRID);
     let mut out: Vec<Vec<f64>> = vec![];
     let total = g.pow(n as u32);
-    for idx in 0..total {
+    // Keep the seed order, but let the judge stop as soon as it has a certificate.
+    (0..total).filter_map(move |idx| {
         let mut z: Vec<f64> = (0..n)
             .map(|d| {
                 let t = (idx / g.pow(d as u32)) % g;
                 -rules.seed_box + 2.0 * rules.seed_box * (t as f64 + 0.5) / g as f64
             })
             .collect();
-        let mut ok = true;
         for _ in 0..PERIODIC_TRANSIENT {
             z = map.step_f(&z);
             if z.iter().any(|t| !t.is_finite() || t.abs() > 1e6) {
-                ok = false;
-                break;
+                return None;
             }
-        }
-        if !ok {
-            continue;
         }
         let mut w = z.clone();
         for _ in 0..k {
             w = map.step_f(&w);
+            if w.iter().any(|v| !v.is_finite()) {
+                return None;
+            }
         }
         let back = (0..n).map(|i| (w[i] - z[i]).abs()).fold(0.0, f64::max);
         let mut v = z.clone();
@@ -1016,10 +1121,11 @@ fn periodic_points<M: CoverMap>(map: &M, k: usize, rules: &Rules) -> Vec<Vec<f64
             }
         }
         if back < 1e-9 && prime && !out.iter().any(|o| (0..n).map(|i| (o[i] - z[i]).abs()).fold(0.0, f64::max) < 1e-6) {
-            out.push(z);
+            out.push(z.clone());
+            return Some(z);
         }
-    }
-    out
+        None
+    })
 }
 
 /// Certified periodic orbit of prime period k (prime period from pairwise disjoint boxes around the k points),
@@ -1038,17 +1144,14 @@ fn periodic_one(f: &Family, k: usize, rules: &Rules) -> Value {
         }
         let mut exists: Option<Value> = None;
         for &r in &PERIODIC_RADII {
-            let Some(q) = krawczyk_periodic(&map, &orbit, r) else { continue };
+            let Some((q, xb)) = krawczyk_periodic(&map, &orbit, r) else { continue };
             // the k boxes must be pairwise disjoint for prime period k
-            let disjoint = (0..k).all(|a| {
-                (a + 1..k).all(|b| (0..n).any(|i| (orbit[a][i] - orbit[b][i]).abs() > 2.0 * r * (1.0 + 1e-9)))
-            });
+            let disjoint = (0..k)
+                .all(|a| (a + 1..k).all(|b| (0..n).any(|i| xb[a][i].hi < xb[b][i].lo || xb[b][i].hi < xb[a][i].lo)));
             if !disjoint {
                 continue;
             }
             // attraction: ‖V⁻¹ DF(X_{k−1}) ⋯ DF(X_0) V‖_∞ < 1, V the eigenbasis of the floating monodromy
-            let xb: Vec<Vec<Iv>> =
-                orbit.iter().map(|m| m.iter().map(|&c| Iv { lo: c - r, hi: c + r }).collect()).collect();
             let mut dx: Vec<Vec<Iv>> =
                 (0..n).map(|i| (0..n).map(|j| Iv::point(if i == j { 1.0 } else { 0.0 })).collect()).collect();
             let mut df = nalgebra::DMatrix::<f64>::identity(n, n);
@@ -1056,20 +1159,15 @@ fn periodic_one(f: &Family, k: usize, rules: &Rules) -> Value {
                 dx = ivmatmul(&map.jac_box_iv(&xb[j]), &dx);
                 df = mat(&mid.jac_f(&orbit[j])) * df;
             }
-            let attracting = eigen(&(0..n).map(|i| (0..n).map(|j| df[(i, j)]).collect()).collect::<Vec<_>>())
-                .and_then(|(_, vecs)| {
-                    let v = nalgebra::DMatrix::from_fn(n, n, |i, j| vecs[j][i]);
-                    let vi = v.clone().try_inverse()?;
-                    let vi_iv: Vec<Vec<Iv>> = (0..n).map(|i| (0..n).map(|j| Iv::point(vi[(i, j)])).collect()).collect();
-                    let v_iv: Vec<Vec<Iv>> = (0..n).map(|i| (0..n).map(|j| Iv::point(v[(i, j)])).collect()).collect();
-                    let a = ivmatmul(&ivmatmul(&vi_iv, &dx), &v_iv);
-                    let norm = (0..n)
-                        .map(|i| (0..n).map(|j| a[i][j].lo.abs().max(a[i][j].hi.abs())).sum::<f64>())
-                        .fold(0.0, f64::max);
-                    Some(norm < 1.0)
-                })
-                .unwrap_or(false)
-                || lyapunov_contracts(&df, &dx);
+            let attracting = df.iter().all(|x| x.is_finite())
+                && (eigen(&(0..n).map(|i| (0..n).map(|j| df[(i, j)]).collect()).collect::<Vec<_>>())
+                    .and_then(|(_, vecs)| {
+                        let v = nalgebra::DMatrix::from_fn(n, n, |i, j| vecs[j][i]);
+                        let w = v.clone().try_inverse()?;
+                        Some(basis_contracts(&v, &w, &dx))
+                    })
+                    .unwrap_or(false)
+                    || lyapunov_contracts(&df, &dx));
             let rep = json!({"proved": true, "period": k, "orbit": orbit, "radius": r, "krawczyk_ratio": q,
                              "attracting_proved": attracting, "family": f.to_json()});
             // smaller boxes bound D(F^k) more tightly: keep looking for a proof of attraction
@@ -1130,7 +1228,34 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
         "periodic" => {
             let k =
                 d["period"].as_u64().filter(|k| (1..=64).contains(k)).ok_or("poly_cover: period (1 to 64)")? as usize;
-            let depth = d["split_depth"].as_u64().unwrap_or(0) as usize;
+            let depth = match d.get("split_depth") {
+                None => 0,
+                Some(v) => {
+                    v.as_u64()
+                        .filter(|&n| n < usize::BITS as u64)
+                        .ok_or("poly_cover: split_depth must fit a binary tree in usize")? as usize
+                }
+            };
+            if d["family"].get("params").is_some_and(|p| !p.is_array()) {
+                return Err("poly_cover: params must be an array".into());
+            }
+            if d["family"]["components"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c.as_array().unwrap().iter().any(|t| t.as_array().is_none_or(|a| a.len() != 2)))
+            {
+                return Err("poly_cover: monomial must be [exponents, coefficient]".into());
+            }
+            let n = u32::try_from(fam.n).map_err(|_| "poly_cover: dimension overflow")?;
+            rules.seed_grid.min(PERIODIC_GRID).checked_pow(n).ok_or("poly_cover: seed grid overflow")?;
+            // Floating search uses powi(i32). Every rational must admit a finite outward enclosure.
+            let fits = |q: &Rational| q.to_f64().abs().next_up().is_finite();
+            if fam.params.iter().any(|(a, b)| !fits(a) || !fits(b))
+                || fam.components.iter().flatten().any(|(e, q)| !fits(q) || e.iter().any(|&p| p > i32::MAX as u32))
+            {
+                return Err("poly_cover: periodic coefficient, parameter or exponent out of range".into());
+            }
             let mut leaves = vec![];
             let ok = periodic_box(&fam, k, &rules, depth, &mut leaves);
             let attracting = leaves.iter().all(|l| l["attracting_proved"] == true);
@@ -1144,11 +1269,7 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
                 .map(Chart::from_json)
                 .collect::<Result<Vec<_>, String>>()?;
             // charts of the lifted map (x, λ) ↦ (F(x; λ), λ) carry the free parameters as fibre coordinates
-            let p = fam.free().len();
             let lifted = charts.iter().any(|c| c.fibre > 0);
-            if lifted && charts.iter().any(|c| c.c.len() != fam.n + p || c.fibre != p) {
-                return Err("poly_cover: lifted chart dimension or fibre".into());
-            }
             if !lifted && charts.iter().any(|c| c.c.len() != fam.n) {
                 return Err("poly_cover: chart dimension".into());
             }
@@ -1163,25 +1284,81 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
                     _ => Err("poly_cover: edge [v, w]".to_string()),
                 })
                 .collect::<Result<Vec<_>, String>>()?;
+            if charts.is_empty() || edges.is_empty() {
+                return Err("poly_cover: empty covering test".into());
+            }
             if lifted {
-                // the λ-range of every chart must contain the parameter box
-                let (lam0, w) = fam.centre_halfwidths();
-                let inside = charts.iter().all(|c| {
-                    (0..p).all(|k| {
-                        let i = fam.n + k;
-                        c.c[i] == lam0[k]
-                            && c.m[i].iter().enumerate().all(|(j, &x)| if j == i { x >= w[k] } else { x == 0.0 })
-                    })
-                });
-                if !inside {
-                    return Err("poly_cover: lifted charts do not cover the parameter box".into());
-                }
-                let rep = judge(&fam.lifted().map(), &charts, &edges, &rules);
+                let rep = judge_lifted(&fam, &charts, &edges, &rules)?;
                 return Ok(json!({"proved": rep["proved"], "parameter_leaves": 1, "report": rep}));
             }
             let (ok, leaves, rep) = judge_box(&fam, &charts, &edges, &rules, rules.param_depth);
             Ok(json!({"proved": ok, "parameter_leaves": leaves, "report": rep}))
         }
         t => Err(format!("poly_cover: unknown task {t}")),
+    }
+}
+
+#[cfg(test)]
+mod periodic_tests {
+    use super::*;
+    use nalgebra::DMatrix;
+
+    #[test]
+    fn inverse_residual_blocks_false_attraction() {
+        // An expanding scalar with a slightly underestimated inverse passes the old norm-only test.
+        let v = DMatrix::identity(1, 1);
+        let w = DMatrix::from_element(1, 1, 1.0 - 2.0_f64.powi(-25));
+        let d = [vec![Iv::point(1.0 + 2.0_f64.powi(-26))]];
+        assert!(ivmatmul(&point_matrix(&w), &d)[0][0].hi < 1.0);
+        assert!(!basis_contracts(&v, &w, &d));
+        assert!(basis_contracts(&v, &w, &[vec![Iv::point(0.5)]]));
+        assert!(!basis_contracts(&DMatrix::zeros(1, 1), &w, &[vec![Iv::zero()]]));
+        assert!(!basis_contracts(&v, &w, &[vec![Iv::point(1.0)]]));
+        assert!(!basis_contracts(&v, &w, &[]));
+        assert!(!basis_contracts(&v, &DMatrix::from_element(1, 1, f64::NAN), &d));
+    }
+
+    #[test]
+    fn rounded_row_sum_cannot_hide_a_unit_norm() {
+        let below = 1.0_f64.next_down();
+        let tiny = 2.0_f64.powi(-55);
+        let row = [below, tiny, tiny, tiny, tiny];
+        assert!(row.iter().sum::<f64>() < 1.0);
+        assert!(abs_sum_upper(row.into_iter().map(Iv::point)) >= 1.0);
+    }
+
+    #[test]
+    fn metric_must_be_symmetric_positive_definite() {
+        assert!(positive_metric(&DMatrix::from_row_slice(2, 2, &[1., 2., 2., 5.])));
+        assert!(!positive_metric(&DMatrix::from_row_slice(2, 2, &[1., 2., 2., 4.])));
+        assert!(!positive_metric(&DMatrix::from_row_slice(2, 2, &[1., 2., 2., 3.])));
+        assert!(!positive_metric(&DMatrix::from_row_slice(2, 2, &[1., 2., 0., 5.])));
+        assert!(!lyapunov_contracts(&DMatrix::identity(1, 1), &[vec![Iv::point(1.0)]]));
+        assert!(!lyapunov_contracts(&DMatrix::identity(1, 2), &[vec![Iv::zero()]]));
+        assert!(!lyapunov_contracts(&DMatrix::identity(1, 1), &[vec![Iv { lo: 1.0, hi: 0.0 }]]));
+        assert!(!lyapunov_contracts(&DMatrix::identity(1, 1), &[vec![Iv::point(f64::NAN)]]));
+    }
+
+    #[test]
+    fn outer_derivative_box_but_strict_inner_krawczyk_inclusion() {
+        // 1 - r rounds up, so using the rounded centre minus radius misses an endpoint.
+        let r = 0.1;
+        let delta = Rational::from_f64(r).unwrap();
+        let x = orbit_boxes(&[vec![1.0]], 1, r).unwrap()[0][0];
+        let left = Rational::from(1) - &delta;
+        assert!(Rational::from_f64(1.0 - r).unwrap() > left);
+        assert!(x.contains_point(&left) && x.contains_point(&(Rational::from(1) + &delta)));
+        // Constant map: the displacement is known exactly. Equality at the inner boundary must fail.
+        let map = Family::from_json(&json!({"dim":1, "components":[[[[0], "1/8"]]]})).unwrap().map();
+        let center = [vec![0.0]];
+        assert!(krawczyk_periodic(&map, &center, 0.125).is_none());
+        let (ratio, _) = krawczyk_periodic(&map, &center, 0.25).unwrap();
+        assert!((0.5..1.0).contains(&ratio));
+        for radius in [0.0, -0.5, f64::INFINITY, f64::NAN] {
+            assert!(krawczyk_periodic(&map, &center, radius).is_none());
+        }
+        for orbit in [vec![], vec![vec![]], vec![vec![0.0, 0.0]], vec![vec![f64::NAN]]] {
+            assert!(krawczyk_periodic(&map, &orbit, 0.25).is_none());
+        }
     }
 }

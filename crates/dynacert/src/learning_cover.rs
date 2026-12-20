@@ -154,7 +154,11 @@ impl Game {
             .iter()
             .map(|x| x.as_u64().map(|v| v as usize).filter(|&v| v >= 2).ok_or("learning_cover: strategies ≥ 2"))
             .collect::<Result<_, _>>()?;
-        let np: usize = k.iter().product();
+        if k.is_empty() {
+            return Err("learning_cover: at least one player required".into());
+        }
+        let np =
+            k.iter().try_fold(1usize, |n, &ki| n.checked_mul(ki)).ok_or("learning_cover: profile count overflow")?;
         let steps: Vec<QI> = g["steps"]
             .as_array()
             .ok_or("learning_cover: game.steps missing")?
@@ -562,16 +566,25 @@ fn exact_inverse(m: &[Vec<f64>]) -> Option<Vec<Vec<Rational>>> {
 
 impl Chart {
     pub fn new(c: Vec<f64>, m: Vec<Vec<f64>>, u: usize) -> Option<Chart> {
-        if c.iter().chain(m.iter().flatten()).any(|x| !x.is_finite()) {
+        let n = c.len();
+        if n == 0
+            || u > n
+            || m.len() != n
+            || m.iter().any(|r| r.len() != n)
+            || c.iter().chain(m.iter().flatten()).any(|x| !x.is_finite())
+        {
             return None;
         }
         let inv = exact_inverse(&m)?;
+        if inv.iter().flatten().any(|q| !q.to_f64().abs().next_up().is_finite()) {
+            return None;
+        }
         let l = inv.iter().map(|r| r.iter().map(Iv::from_q).collect()).collect();
         Some(Chart { c, m, l, u, fibre: 0 })
     }
     /// The same chart with its last `fibre` coordinates declared as parameter coordinates.
     pub fn with_fibre(mut self, fibre: usize) -> Option<Chart> {
-        (self.u + fibre <= self.c.len()).then(|| {
+        (fibre < self.c.len() && self.u <= self.c.len() - fibre).then(|| {
             self.fibre = fibre;
             self
         })
@@ -603,11 +616,14 @@ impl Chart {
             .iter()
             .map(|r| r.as_array().ok_or("learning_cover: chart.m rows".to_string())?.iter().map(f).collect())
             .collect::<Result<Vec<Vec<f64>>, String>>()?;
-        let u = v["u"].as_u64().ok_or("learning_cover: chart.u missing")? as usize;
+        let u = v["u"].as_u64().and_then(|u| usize::try_from(u).ok()).ok_or("learning_cover: chart.u missing")?;
         if m.len() != c.len() || m.iter().any(|r| r.len() != c.len()) || u > c.len() {
             return Err("learning_cover: chart dimensions".into());
         }
-        let fibre = v["fibre"].as_u64().unwrap_or(0) as usize;
+        let fibre = match v.get("fibre") {
+            None => 0,
+            Some(p) => p.as_u64().and_then(|p| usize::try_from(p).ok()).ok_or("learning_cover: invalid chart.fibre")?,
+        };
         Chart::new(c, m, u)
             .ok_or_else(|| "learning_cover: singular chart".to_string())?
             .with_fibre(fibre)
@@ -681,8 +697,20 @@ pub(crate) fn image_f<M: CoverMap>(map: &M, cv: &Chart, cw: &Chart, z: &[f64]) -
 
 /// Covering test of one edge: Some(min margin) if (M) and (S) are proved.
 pub fn edge_margin<M: CoverMap>(map: &M, cv: &Chart, cw: &Chart, rules: &Rules) -> Option<f64> {
+    edge_margin_for_fibre(map, cv, cw, rules, 0)
+}
+
+fn edge_margin_for_fibre<M: CoverMap>(map: &M, cv: &Chart, cw: &Chart, rules: &Rules, fibre: usize) -> Option<f64> {
     let n = map.dim();
-    if cv.u != cw.u || cv.fibre != cw.fibre {
+    // At least one state coordinate must be tested. The chart cannot authorize its own exemptions.
+    if fibre >= n
+        || cv.c.len() != n
+        || cw.c.len() != n
+        || cv.u != cw.u
+        || cv.u > n - fibre
+        || cv.fibre != fibre
+        || cw.fibre != fibre
+    {
         return None;
     }
     let u = cv.u;
@@ -723,7 +751,7 @@ pub fn edge_margin<M: CoverMap>(map: &M, cv: &Chart, cw: &Chart, rules: &Rules) 
             }
         })
         .collect();
-    let direct = margins.into_iter().try_fold(f64::INFINITY, |a, m| Some(a.min(m?)));
+    let direct = margins.into_iter().try_fold(f64::INFINITY, |a, m| Some(a.min(m?))).filter(|m| m.is_finite());
     if direct.is_some() || u != n {
         return direct;
     }
@@ -806,8 +834,27 @@ pub fn disjoint(a: &Chart, b: &Chart) -> bool {
 
 /// Judge of a whole certificate for one box of games: per-edge margins, disjointness, entropy bound.
 pub fn judge<M: CoverMap>(map: &M, charts: &[Chart], edges: &[(usize, usize)], rules: &Rules) -> Value {
+    judge_with_fibre(map, charts, edges, rules, 0)
+}
+
+/// Only poly_cover may supply a nonzero fibre after validating its lifted map and every parameter row.
+pub(crate) fn judge_with_fibre<M: CoverMap>(
+    map: &M,
+    charts: &[Chart],
+    edges: &[(usize, usize)],
+    rules: &Rules,
+    fibre: usize,
+) -> Value {
+    if charts.is_empty()
+        || edges.is_empty()
+        || fibre >= map.dim()
+        || charts.iter().any(|c| c.fibre != fibre || c.c.len() != map.dim() || c.u > map.dim() - fibre)
+        || edges.iter().any(|&(v, w)| v >= charts.len() || w >= charts.len())
+    {
+        return json!({"proved": false, "edge_margins": [], "disjoint": false, "rho_min":"0", "entropy_lower_bound":0.0});
+    }
     let margins: Vec<Option<f64>> =
-        edges.iter().map(|&(v, w)| edge_margin(map, &charts[v], &charts[w], rules)).collect();
+        edges.iter().map(|&(v, w)| edge_margin_for_fibre(map, &charts[v], &charts[w], rules, fibre)).collect();
     let nv = charts.len();
     let mut dis = true;
     for i in 0..nv {
@@ -1370,6 +1417,12 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
                 .map(Chart::from_json)
                 .collect::<Result<_, _>>()?;
             let edges = parse_edges(&d["edges"])?;
+            if charts.iter().any(|c| c.fibre != 0) {
+                return Err("learning_cover: chart.fibre must be zero for games".into());
+            }
+            if charts.is_empty() || edges.is_empty() {
+                return Err("learning_cover: empty covering test".into());
+            }
             if edges.iter().any(|&(a, b)| a >= charts.len() || b >= charts.len())
                 || charts.iter().any(|c| c.c.len() != game.map().n)
             {

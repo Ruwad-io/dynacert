@@ -90,3 +90,73 @@ fn refused_inputs() {
     f["components"][0][1][0][2] = json!(4294967296u64);
     assert!(dynacert::api::call("poly_cover", &json!({"task": "search", "family": f})).is_err());
 }
+
+/// At λ = −1 the map is an involution. Its fixed point exists, but cannot attract.
+#[test]
+fn periodic_attraction_is_uniform_in_the_parameter() {
+    for (lower, attracts) in [("-1", false), ("-3/4", true)] {
+        let f = json!({"dim":1, "params":[[lower,"-1/2"]], "components":[[[[1,1],1]]]});
+        let r = dynacert::api::call("poly_cover", &json!({"task":"periodic", "period":1, "family":f})).unwrap();
+        assert_eq!(r["proved"], true, "{r}");
+        assert_eq!(r["attracting_proved"], attracts, "{r}");
+        assert_eq!(r["boxes"][0]["attracting_proved"], attracts, "{r}");
+        assert!(r["boxes"][0]["krawczyk_ratio"].as_f64().unwrap() < 1.0);
+    }
+}
+
+#[test]
+fn malformed_periodic_requests_are_refused() {
+    let request = json!({"task":"periodic", "period":1, "family":{"dim":1,"components":[[[[1],1]]]}});
+    let mut invalid = request.clone();
+    for depth in [json!(-1), json!("1"), json!(u64::MAX)] {
+        invalid["split_depth"] = depth;
+        assert!(dynacert::api::call("poly_cover", &invalid).is_err());
+    }
+    for family in [
+        json!({"dim":1,"params":"bad","components":[[[[1],1]]]}),
+        json!({"dim":1,"components":[[[[1],1,2]]]}),
+        json!({"dim":1,"components":[[[[2147483648u64],1]]]}),
+        json!({"dim":1,"components":[[[[1],"9".repeat(400)]]]}),
+        json!({"dim":20,"components":vec![json!([]);20]}),
+    ] {
+        let mut invalid = request.clone();
+        invalid["family"] = family;
+        assert!(dynacert::api::call("poly_cover", &invalid).is_err());
+    }
+}
+
+/// F(x;λ) = 4 x² − 4 covers both tilted intervals in each parameter fibre.
+#[test]
+fn lifted_cover_checks_all_parameter_rows() {
+    let request = json!({"task":"verify",
+        "family":{"dim":1,"params":[[-1,1]],"components":[[[[2,0],4],[[0,0],-4]]]},
+        "edges":[[0,0],[0,1],[1,0],[1,1]],
+        "charts":[{"c":[-1,0],"m":[["1/2","1/16"],[0,1]],"u":1,"fibre":1},
+                  {"c":[1,0],"m":[["1/2","1/16"],[0,1]],"u":1,"fibre":1}]});
+    let verify = |d: &Value| dynacert::api::call("poly_cover", d);
+    let r = verify(&request).unwrap();
+    assert_eq!(r["proved"], true, "{r}");
+    assert!(r["report"]["entropy_lower_bound"].as_f64().unwrap() > 0.69);
+    for matrix in [
+        json!([["1/2", 0], [1, 1]]),
+        json!([["1/2", 0], [0, "1/2"]]),
+        json!([["1/2", 0], [0, -1]]),
+        json!([[0, 1], [0, 1]]),
+        json!([["1/2", 0], [1]]),
+    ] {
+        let mut d = request.clone();
+        d["charts"][1]["m"] = matrix;
+        assert!(verify(&d).is_err());
+    }
+    for (field, value) in [("u", json!(2)), ("fibre", json!(0)), ("c", json!([1, 1]))] {
+        let mut d = request.clone();
+        d["charts"][1][field] = value;
+        assert!(verify(&d).is_err());
+    }
+    let mut d = request;
+    d["family"]["params"] = json!([0]);
+    assert!(verify(&d).is_err());
+    d["charts"] = json!([]);
+    d["edges"] = json!([]);
+    assert!(verify(&d).is_err());
+}
