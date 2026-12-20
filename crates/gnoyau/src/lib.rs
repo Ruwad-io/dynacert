@@ -24,7 +24,6 @@ pub mod fourier;
 pub mod graphe;
 pub mod lean_emul;
 pub mod lp;
-pub mod mh_cellules;
 pub mod mh_flot;
 pub mod nonexistence;
 pub mod persistance;
