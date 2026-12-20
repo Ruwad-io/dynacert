@@ -48,6 +48,7 @@ pub const COMMANDS: &[&str] = &[
     "orbits",
     "tubes",
     "passage_tube",
+    "ellipsoid_trap",
 ];
 
 /// Single entry point. Old French command names, keys and values are accepted (see `legacy`).
@@ -85,6 +86,8 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         "exclusion_judge" => crate::exclusion::judge_json(d),
         // tube of lemma TL along a trajectory arc, judged exactly (THEORIE-PONT)
         "passage_tube" => crate::passage::call_json(d),
+        // exact invariant ellipsoid around an attracting equilibrium of a quadratic field (THEORIE-PONT §8)
+        "ellipsoid_trap" => crate::ellipsoid::call_json(d),
         // MH-F area-rate certificate of a polynomial flow on cells (THEORIE-MH §I.4 bis, THEORIE-SH (C2))
         "mh_cells" => crate::mh_cells::call_json(d),
         // exact rank mod p of the linear parts of focal values: lower bounds on small cycles (THEORIE-MINORATION)

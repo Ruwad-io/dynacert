@@ -17,6 +17,7 @@ pub mod cube_cones;
 pub mod degenerate;
 pub mod disjunction;
 pub mod dulac;
+pub mod ellipsoid;
 pub mod exclusion;
 pub mod flow;
 pub mod focal;
