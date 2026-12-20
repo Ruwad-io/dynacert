@@ -1,0 +1,448 @@
+//! Cell cover of the maximal invariant set of a polynomial flow in R³ (THEORIE-SH §2 bis, Lemma SH-N).
+//!
+//! Cells are boxes of a uniform grid (origin `lo`, width `h`), kept unless a constraint g_m > 0 is proved on them
+//! (U = {g_m ≤ 0 for all m}). Graph: edge i → j for touching cells, removed when an axis plane separates them and
+//! o_k X_k < 0 is proved on the contact (o = offset from i to j, strict inequality, any separating axis). Loop at i,
+//! removed when some X_k has a proved constant sign on C_i (exit certificate ℓ = ±x_k). N = cells reachable from a
+//! cycle and reaching a cycle. Lemma SH-N: Inv(U) ⊂ ∪N. Refinement: the children of N are the cells of the next
+//! level. All sign tests are interval Bernstein tests (they never validate wrongly).
+use crate::algebra::{self as al, P};
+use crate::arith::Iv;
+use crate::bernstein::Prepare;
+use crate::poly::BoxDomain;
+use crate::verdict::{positive, Issue};
+use rayon::prelude::*;
+use rug::Rational;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+
+/// Fixed internal settings (REGLES-CODE §2); the report returns them.
+#[derive(Clone, Debug)]
+pub struct Rules {
+    /// interval subdivision depth of each sign test
+    pub depth: usize,
+}
+
+impl Rules {
+    pub fn standard() -> Self {
+        Rules { depth: 3 }
+    }
+}
+
+pub type Mono3 = Vec<(Vec<usize>, Rational)>;
+pub type Cell = [i64; 3];
+
+/// Polynomial in 3 variables from a list of monomials.
+pub fn poly3(mon: &[(Vec<usize>, Rational)]) -> P {
+    let mut r = al::constant(3, Rational::new());
+    for (e, c) in mon {
+        let mut m = al::constant(3, c.clone());
+        for (i, &k) in e.iter().enumerate() {
+            for _ in 0..k {
+                m = al::product_(&m, &al::variable(3, i));
+            }
+        }
+        r = al::sum_(&r, &m);
+    }
+    al::compact(&r)
+}
+
+/// Uniform grid: cell c is ∏ [lo_k + h c_k, lo_k + h (c_k + 1)].
+#[derive(Clone, Debug)]
+pub struct Grid {
+    pub lo: [Rational; 3],
+    pub h: Rational,
+}
+
+impl Grid {
+    pub fn cell_box(&self, c: &Cell) -> BoxDomain {
+        (0..3)
+            .map(|k| {
+                let a = &self.lo[k] + Rational::from(&self.h * c[k]);
+                let b = Rational::from(&a + &self.h);
+                (a, b)
+            })
+            .collect()
+    }
+    /// Contact of cell c with its neighbour at offset o (a face, an edge or a vertex).
+    fn contact(&self, c: &Cell, o: &[i64; 3]) -> BoxDomain {
+        let b = self.cell_box(c);
+        (0..3)
+            .map(|k| match o[k] {
+                0 => b[k].clone(),
+                1 => (b[k].1.clone(), b[k].1.clone()),
+                _ => (b[k].0.clone(), b[k].0.clone()),
+            })
+            .collect()
+    }
+}
+
+/// The signed field components ±X_k, prepared once for interval Bernstein tests.
+pub struct Tests {
+    plus: Vec<Prepare<Iv>>,
+    minus: Vec<Prepare<Iv>>,
+    constraints: Vec<Prepare<Iv>>,
+    depth: usize,
+}
+
+impl Tests {
+    pub fn new(field: &[P], constraints: &[P], r: &Rules) -> Self {
+        let neg = |p: &P| al::scale(p, &Rational::from(-1));
+        Tests {
+            plus: field.iter().map(Prepare::new).collect(),
+            minus: field.iter().map(|p| Prepare::new(&neg(p))).collect(),
+            constraints: constraints.iter().map(Prepare::new).collect(),
+            depth: r.depth,
+        }
+    }
+    fn pos(&self, p: &Prepare<Iv>, b: &BoxDomain) -> bool {
+        positive(p, b, self.depth).outcome == Issue::Proved
+    }
+    /// Some constraint g_m > 0 on the whole cell: the cell is outside U.
+    pub fn outside(&self, b: &BoxDomain) -> bool {
+        self.constraints.iter().any(|g| self.pos(g, b))
+    }
+    /// Loop removed: some X_k of constant sign on the cell.
+    pub fn exits(&self, b: &BoxDomain) -> bool {
+        (0..3).any(|k| self.pos(&self.plus[k], b) || self.pos(&self.minus[k], b))
+    }
+    /// Edge c → c + o removed: an axis k with o_k ≠ 0 and o_k X_k < 0 on the contact.
+    pub fn edge_removed(&self, contact: &BoxDomain, o: &[i64; 3]) -> bool {
+        (0..3).any(|k| match o[k] {
+            1 => self.pos(&self.minus[k], contact),
+            -1 => self.pos(&self.plus[k], contact),
+            _ => false,
+        })
+    }
+}
+
+fn offsets() -> Vec<[i64; 3]> {
+    let mut v = vec![];
+    for a in -1..=1 {
+        for b in -1..=1 {
+            for c in -1..=1 {
+                if (a, b, c) != (0, 0, 0) {
+                    v.push([a, b, c]);
+                }
+            }
+        }
+    }
+    v
+}
+
+/// Graph on a list of cells: successor lists and loop flags.
+pub struct CellGraph {
+    pub cells: Vec<Cell>,
+    pub succ: Vec<Vec<usize>>,
+    pub has_loop: Vec<bool>,
+}
+
+pub fn build_graph(grid: &Grid, cells: Vec<Cell>, t: &Tests) -> CellGraph {
+    let index: HashMap<Cell, usize> = cells.iter().enumerate().map(|(i, c)| (*c, i)).collect();
+    let offs = offsets();
+    let rows: Vec<(Vec<usize>, bool)> = cells
+        .par_iter()
+        .map(|c| {
+            let b = grid.cell_box(c);
+            let has_loop = !t.exits(&b);
+            let mut s = vec![];
+            for o in &offs {
+                let d = [c[0] + o[0], c[1] + o[1], c[2] + o[2]];
+                if let Some(&j) = index.get(&d) {
+                    if !t.edge_removed(&grid.contact(c, o), o) {
+                        s.push(j);
+                    }
+                }
+            }
+            (s, has_loop)
+        })
+        .collect();
+    let (succ, has_loop) = rows.into_iter().unzip();
+    CellGraph { cells, succ, has_loop }
+}
+
+/// Time-τ graph (Lemma SH-N′): edge i → j when the validated enclosure of φ_τ(C_i) meets C_j (cells assigned by the
+/// floor convention, ranges widened by 1e-9 of a cell). A cell whose enclosure fails gets an edge to every cell
+/// (conservative) and is counted. Loop when the enclosure meets C_i itself.
+pub fn build_graph_tau(grid: &Grid, cells: Vec<Cell>, field: &[P], tau: &Rational) -> (CellGraph, usize) {
+    use crate::arith::Num;
+    use crate::flow::{integrate_, Field, Issue as FIssue, Set};
+    let num: Vec<crate::poly::Poly<Iv>> = field
+        .iter()
+        .map(|p| crate::poly::Poly { deg: p.deg.clone(), c: p.c.iter().map(Iv::from_q).collect() })
+        .collect();
+    let f = Field { n: 3, num, den: vec![None; 3] };
+    let dur = Iv::from_q(tau);
+    let index: HashMap<Cell, usize> = cells.iter().enumerate().map(|(i, c)| (*c, i)).collect();
+    let g0: Vec<f64> = grid.lo.iter().map(|q| q.to_f64()).collect();
+    let h = grid.h.to_f64();
+    let rows: Vec<Option<Vec<usize>>> = cells
+        .par_iter()
+        .map(|c| {
+            let b = grid.cell_box(c);
+            let x0: Vec<Iv> = b.iter().map(|(a, z)| Iv { lo: Iv::from_q(a).lo, hi: Iv::from_q(z).hi }).collect();
+            match integrate_(&f, &Set::BoxDomain(x0), &dur, false) {
+                FIssue::Proved(e) => {
+                    let Set::BoxDomain(u) = e.end_ else { return None };
+                    let r: Vec<(i64, i64)> = (0..3)
+                        .map(|k| {
+                            (
+                                ((u[k].lo - g0[k]) / h - 1e-9).floor() as i64,
+                                ((u[k].hi - g0[k]) / h + 1e-9).floor() as i64,
+                            )
+                        })
+                        .collect();
+                    let mut s = vec![];
+                    for i in r[0].0..=r[0].1 {
+                        for j in r[1].0..=r[1].1 {
+                            for k in r[2].0..=r[2].1 {
+                                if let Some(&t) = index.get(&[i, j, k]) {
+                                    s.push(t);
+                                }
+                            }
+                        }
+                    }
+                    Some(s)
+                }
+                FIssue::NotConcluded(_) => None,
+            }
+        })
+        .collect();
+    let n = cells.len();
+    let mut failed = 0;
+    let mut succ = vec![];
+    let mut has_loop = vec![];
+    for (i, row) in rows.into_iter().enumerate() {
+        let s = row.unwrap_or_else(|| {
+            failed += 1;
+            (0..n).collect()
+        });
+        has_loop.push(s.contains(&i));
+        succ.push(s.into_iter().filter(|&j| j != i).collect());
+    }
+    (CellGraph { cells, succ, has_loop }, failed)
+}
+
+/// Strongly connected components (iterative Tarjan); returns the component id of each node.
+fn scc(succ: &[Vec<usize>]) -> (Vec<usize>, Vec<usize>) {
+    let n = succ.len();
+    let (mut index, mut low, mut comp) = (vec![usize::MAX; n], vec![0; n], vec![usize::MAX; n]);
+    let (mut on, mut stack, mut sizes) = (vec![false; n], vec![], vec![]);
+    let mut next = 0;
+    for root in 0..n {
+        if index[root] != usize::MAX {
+            continue;
+        }
+        let mut work: Vec<(usize, usize)> = vec![(root, 0)];
+        index[root] = next;
+        low[root] = next;
+        next += 1;
+        stack.push(root);
+        on[root] = true;
+        while let Some(&(v, k)) = work.last() {
+            if k < succ[v].len() {
+                let w = succ[v][k];
+                work.last_mut().unwrap().1 += 1;
+                if index[w] == usize::MAX {
+                    index[w] = next;
+                    low[w] = next;
+                    next += 1;
+                    stack.push(w);
+                    on[w] = true;
+                    work.push((w, 0));
+                } else if on[w] {
+                    low[v] = low[v].min(index[w]);
+                }
+            } else {
+                work.pop();
+                if let Some(&(u, _)) = work.last() {
+                    low[u] = low[u].min(low[v]);
+                }
+                if low[v] == index[v] {
+                    let id = sizes.len();
+                    let mut size = 0;
+                    loop {
+                        let w = stack.pop().unwrap();
+                        on[w] = false;
+                        comp[w] = id;
+                        size += 1;
+                        if w == v {
+                            break;
+                        }
+                    }
+                    sizes.push(size);
+                }
+            }
+        }
+    }
+    (comp, sizes)
+}
+
+fn reach(starts: &[usize], adj: &[Vec<usize>]) -> Vec<bool> {
+    let mut seen = vec![false; adj.len()];
+    let mut queue: Vec<usize> = starts.to_vec();
+    for &s in starts {
+        seen[s] = true;
+    }
+    while let Some(v) = queue.pop() {
+        for &w in &adj[v] {
+            if !seen[w] {
+                seen[w] = true;
+                queue.push(w);
+            }
+        }
+    }
+    seen
+}
+
+/// Indices of the cells of N: reachable from a cycle and reaching a cycle (Lemma SH-N).
+pub fn invariant_part(g: &CellGraph) -> Vec<usize> {
+    let (comp, sizes) = scc(&g.succ);
+    let on_cycle: Vec<usize> = (0..g.cells.len()).filter(|&i| sizes[comp[i]] > 1 || g.has_loop[i]).collect();
+    let mut pred = vec![vec![]; g.succ.len()];
+    for (i, s) in g.succ.iter().enumerate() {
+        for &j in s {
+            pred[j].push(i);
+        }
+    }
+    let fwd = reach(&on_cycle, &g.succ);
+    let bwd = reach(&on_cycle, &pred);
+    (0..g.cells.len()).filter(|&i| fwd[i] && bwd[i]).collect()
+}
+
+/// Initial cells of a box (multiple of h), minus the cells proved outside U.
+pub fn initial_cells(grid: &Grid, bbox: &BoxDomain, t: &Tests) -> Vec<Cell> {
+    let n: Vec<(i64, i64)> = (0..3)
+        .map(|k| {
+            let a = Rational::from(&bbox[k].0 - &grid.lo[k]) / &grid.h;
+            let b = Rational::from(&bbox[k].1 - &grid.lo[k]) / &grid.h;
+            (a.floor().numer().to_i64().unwrap(), b.ceil().numer().to_i64().unwrap())
+        })
+        .collect();
+    let mut all = vec![];
+    for i in n[0].0..n[0].1 {
+        for j in n[1].0..n[1].1 {
+            for k in n[2].0..n[2].1 {
+                all.push([i, j, k]);
+            }
+        }
+    }
+    all.into_par_iter().filter(|c| !t.outside(&grid.cell_box(c))).collect()
+}
+
+fn children(cells: &[Cell]) -> Vec<Cell> {
+    let mut v = Vec::with_capacity(cells.len() * 8);
+    for c in cells {
+        for a in 0..2 {
+            for b in 0..2 {
+                for d in 0..2 {
+                    v.push([2 * c[0] + a, 2 * c[1] + b, 2 * c[2] + d]);
+                }
+            }
+        }
+    }
+    v
+}
+
+/// Levels of refinement; returns the grid and N at the last level, and per-level counts.
+pub fn cover(
+    field: &[P],
+    constraints: &[P],
+    bbox: &BoxDomain,
+    h0: &Rational,
+    levels: usize,
+    tau: Option<&Rational>,
+    r: &Rules,
+) -> (Grid, Vec<Cell>, Vec<Value>) {
+    let t = Tests::new(field, constraints, r);
+    let mut grid = Grid { lo: [bbox[0].0.clone(), bbox[1].0.clone(), bbox[2].0.clone()], h: h0.clone() };
+    let mut cells = initial_cells(&grid, bbox, &t);
+    let mut log = vec![];
+    for level in 0..=levels {
+        if level > 0 {
+            grid.h = Rational::from(&grid.h / 2u32);
+            cells = children(&cells).into_par_iter().filter(|c| !t.outside(&grid.cell_box(c))).collect();
+        }
+        let t0 = std::time::Instant::now();
+        let candidates = cells.len();
+        let (g, failed) = match tau {
+            Some(tau) => build_graph_tau(&grid, cells, field, tau),
+            None => (build_graph(&grid, cells, &t), 0),
+        };
+        let keep = invariant_part(&g);
+        let loops = keep.iter().filter(|&&i| g.has_loop[i]).count();
+        cells = keep.iter().map(|&i| g.cells[i]).collect();
+        log.push(json!({"level": level, "h": grid.h.to_string(), "candidates": candidates, "kept": cells.len(),
+                        "kept_with_loop": loops, "failed_enclosures": failed, "seconds": t0.elapsed().as_secs_f64()}));
+    }
+    (grid, cells, log)
+}
+
+fn rational(v: &Value) -> Result<Rational, String> {
+    match v {
+        Value::String(s) => s.parse::<Rational>().map_err(|_| format!("unreadable rational: {s}")),
+        Value::Number(n) => n.as_f64().and_then(Rational::from_f64).ok_or_else(|| format!("unreadable number: {n}")),
+        _ => Err("number or rational string expected".into()),
+    }
+}
+
+fn monomials(v: &Value) -> Result<Mono3, String> {
+    v.as_array()
+        .ok_or("monomial list expected")?
+        .iter()
+        .map(|t| {
+            let e: Vec<usize> = t[0]
+                .as_array()
+                .ok_or("exponents expected")?
+                .iter()
+                .map(|x| x.as_u64().map(|y| y as usize).ok_or("exponent"))
+                .collect::<Result<_, _>>()?;
+            if e.len() != 3 {
+                return Err("three exponents expected".to_string());
+            }
+            Ok((e, rational(&t[1])?))
+        })
+        .collect()
+}
+
+/// JSON entry: {"field": [monomials ×3], "constraints": [monomials, …] (U = {g ≤ 0}), "box": [[lo, hi] ×3],
+/// "h0": "q", "levels": n}. Returns per-level counts and the cells of N at the last level.
+pub fn call_json(d: &Value) -> Result<Value, String> {
+    let r = Rules::standard();
+    let field: Vec<P> = d["field"]
+        .as_array()
+        .ok_or("field missing")?
+        .iter()
+        .map(|c| monomials(c).map(|m| poly3(&m)))
+        .collect::<Result<_, _>>()?;
+    if field.len() != 3 {
+        return Err("three components expected".into());
+    }
+    let constraints: Vec<P> = d["constraints"]
+        .as_array()
+        .map(|a| a.iter().map(|c| monomials(c).map(|m| poly3(&m))).collect::<Result<Vec<_>, _>>())
+        .unwrap_or(Ok(vec![]))?;
+    let bbox: BoxDomain = d["box"]
+        .as_array()
+        .ok_or("box missing")?
+        .iter()
+        .map(|iv| Ok((rational(&iv[0])?, rational(&iv[1])?)))
+        .collect::<Result<_, String>>()?;
+    if bbox.len() != 3 || bbox.iter().any(|(a, b)| a >= b) {
+        return Err("box of dimension 3 with lo < hi expected".into());
+    }
+    let h0 = rational(&d["h0"])?;
+    if h0 <= 0 {
+        return Err("h0 must be positive".into());
+    }
+    let levels = d["levels"].as_u64().unwrap_or(0) as usize;
+    let tau = match d.get("tau") {
+        Some(v) if !v.is_null() => Some(rational(v)?),
+        _ => None,
+    };
+    let (grid, cells, log) = cover(&field, &constraints, &bbox, &h0, levels, tau.as_ref(), &r);
+    Ok(
+        json!({"levels": log, "grid": {"lo": grid.lo.iter().map(|q| q.to_string()).collect::<Vec<_>>(), "h": grid.h.to_string()},
+              "cells": cells, "rules": {"depth": r.depth}}),
+    )
+}

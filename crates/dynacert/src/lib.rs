@@ -27,6 +27,7 @@ pub mod lean_emul;
 pub mod legacy;
 pub mod lp;
 pub mod mh_cells;
+pub mod sh_cells;
 pub mod mh_flow;
 pub mod nonexistence;
 pub mod param_range;
