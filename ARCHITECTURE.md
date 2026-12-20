@@ -9,9 +9,9 @@
                                        |
  certificates  slice  slice_u  graph  param_range  dulac  degenerate  nonexistence  regimes  analysis
                persistence  *_cones  fourier  mh_flow  pde_thresholds  scale  gluing  witness  lean_emul
-               exclusion  separatrix
+               exclusion  separatrix  toric_dulac
                                        |
- search        lp (HiGHS by default, Clarabel)          flow (validated Taylor integrator)
+ search        lp (HiGHS by default, Clarabel; lp::conic: exp cones)    flow (validated Taylor integrator)
                walls  orbits  tubes (floating-point orbit and tube search on the f64 jets of flow)
  (proves nothing)                      |
  judges        bernstein   verdict (three outcomes)   simplex

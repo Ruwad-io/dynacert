@@ -128,6 +128,7 @@ pub const COMMANDS: &[&str] = &[
     "bautin_closed",
     "ideal_radical",
     "groebner_check",
+    "toric_dulac",
 ];
 
 /// Single entry point. Old French command names, keys and values are accepted (see `legacy`).
@@ -280,6 +281,8 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         "orbits" => crate::orbits::call_json(d),
         // floating-point tube along an orbit piece; its nodes are the input of "walls" (not a proof)
         "tubes" => crate::tubes::call_json(d),
+        // toric Dulac certificate on the open quadrant: SAGE search (Clarabel) + exact circuit judge (THEORIE-DT)
+        "toric_dulac" => crate::toric_dulac::call_json(d, &crate::toric_dulac::Rules::standard()),
         _ => Err(format!("unknown command \"{name}\"; commands: {}", COMMANDS.join(", "))),
     }
 }

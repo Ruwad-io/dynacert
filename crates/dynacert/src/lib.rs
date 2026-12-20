@@ -53,6 +53,7 @@ pub mod slice_u;
 pub mod stage3;
 pub mod torus_free;
 pub mod tubes;
+pub mod toric_dulac;
 pub mod twist_cones;
 pub mod verdict;
 pub mod walls;

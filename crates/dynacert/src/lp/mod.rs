@@ -12,6 +12,7 @@
 //! - `Elastic` : min Σ_cells s  s.t.  ψ_i + (L a)_i + s_{cell(i)} ≥ c + δ,  s ≥ 0,  |a_k| ≤ bound.
 //! The dual (one weight ≥ 0 per row, summing to 1 for the margin form) is always returned: it is the discrete dual measure.
 mod clarabel_link;
+pub mod conic;
 mod highs_link;
 
 /// Internal settings on a fixed scale; the report returns the value used.

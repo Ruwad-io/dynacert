@@ -38,3 +38,10 @@
 - `focal_curve` command: exact focal values (Gaussian rationals, truncated series in ε) along a rational curve of
   parameters, lower Newton polygon and Sturm count of simple positive roots; certified small limit cycles beyond
   the first-order rank bound.
+- `toric_dulac` command (`toric_dulac` module, binary `dynacert-toric-dulac`): toric Dulac certificates
+  g = a log x + b log y + q(x, y) excluding periodic orbits of a planar polynomial field in the open quadrant
+  (THEORIE-DT in the research repository). Search: SAGE cone program (one AGE term per monomial) solved by
+  Clarabel through the new generic `lp::conic` wrapper (zero, nonnegative and exponential cones), then a linear
+  polishing pass when the rounded certificate is too thin; judge: exact AM-GM circuits in rationals, three levels
+  (robust, strict, closed). When no certificate exists the dual pseudo-moments are returned. Comparison test
+  `tests/toric_dulac.rs`: exact P identical to the second judge (sympy) on 249 inputs, search concluded on all.
