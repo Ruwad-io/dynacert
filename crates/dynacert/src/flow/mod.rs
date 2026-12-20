@@ -11,6 +11,8 @@
 //! No setting in the API: `Rules::standard()`. An arithmetic panic (non-finite interval) becomes NotConcluded.
 //! Written on 2026-12-20; not yet reviewed.
 mod jet;
+/// Generic Taylor jets (Iv for enclosures, f64 for the search layer).
+pub use jet::{eval_serie, taylor_sparse, JetNum, Sparse, SparseField};
 mod picard;
 pub mod polar;
 

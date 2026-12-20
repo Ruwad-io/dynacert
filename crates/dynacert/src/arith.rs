@@ -140,6 +140,39 @@ impl Num for Iv {
     }
 }
 
+/// Plain floating point (search layer only: no enclosure, never a proof). Used by the generic Taylor jets
+/// (`flow::jet::taylor_sparse`) to find orbits before a validated pass.
+impl Num for f64 {
+    const EXACT: bool = false;
+    fn from_q(q: &Rational) -> Self {
+        q.to_f64()
+    }
+    fn add(&self, o: &Self) -> Self {
+        self + o
+    }
+    fn sub(&self, o: &Self) -> Self {
+        self - o
+    }
+    fn mul(&self, o: &Self) -> Self {
+        self * o
+    }
+    fn neg(&self) -> Self {
+        -self
+    }
+    fn zero() -> Self {
+        0.0
+    }
+    fn pos(&self) -> bool {
+        *self > 0.0
+    }
+    fn nonpos(&self) -> bool {
+        *self <= 0.0
+    }
+    fn lo_f64(&self) -> f64 {
+        *self
+    }
+}
+
 /// Exact binomial coefficient.
 pub fn binom(n: usize, k: usize) -> rug::Integer {
     rug::Integer::from(rug::Integer::binomial_u(n as u32, k as u32))
