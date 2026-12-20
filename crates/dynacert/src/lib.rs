@@ -15,6 +15,7 @@ pub mod arith;
 pub mod bernstein;
 pub mod cube_cones;
 pub mod degenerate;
+pub mod disjunction;
 pub mod dulac;
 pub mod exclusion;
 pub mod flow;
