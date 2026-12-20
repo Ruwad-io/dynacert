@@ -125,6 +125,25 @@ of two pure profiles for every initial distribution absolutely continuous with r
 The exceptional profiles form a monotone graph. Inconclusive signs do not disprove convergence. This command
 makes no entropy claim. Use `learning_cover` separately to verify a proposed symbolic covering.
 
+## Discrete first passage
+
+For a finite line of states from 0 to L, give each edge's two transition probabilities.
+Entry i describes the jump from i to i+1 in `forward` and from i+1 to i in
+`backward`. Both entries must be strictly positive. Each row's unused probability
+is a self-loop. Use exact fractions as strings.
+
+```python
+import dynacert
+report = dynacert.call("birth_death", {"forward": ["1/2", "1/2"], "backward": ["1/4", "1/4"]})
+assert report["mean_from_left"] == "5"
+assert report["mass_right"] == "4/7"
+```
+
+The two means count steps to first reach the opposite endpoint. The two
+masses are stationary probabilities. The monotonicity flag concerns the
+one-step transition rows. Any reduction from a larger state space requires
+a separate justification.
+
 ## Build requirements
 
 - Rust ≥ 1.86 (stable), a C/C++ compiler, `cmake` (HiGHS) and `m4` (GMP, built from source by `gmp-mpfr-sys`).

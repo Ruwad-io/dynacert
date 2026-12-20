@@ -15,6 +15,7 @@ pub mod api;
 pub mod arith;
 pub mod bernstein;
 pub mod cad2;
+pub mod birth_death;
 pub mod cube_cones;
 pub mod degenerate;
 pub mod disjunction;
