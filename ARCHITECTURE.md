@@ -47,7 +47,10 @@ through an exact or directed-rounding judge.
 3. Add `crates/dynacert/tests/<name>.rs`: at least one proved case, one refused case and one non-regression case.
 4. If a binary is useful, write it as a wrapper around `api::call` (see `src/bin/dynacert-param-range.rs`).
 
-The Python front end needs no change: `dynacert.call("<name>", json)` works as soon as step 2 is done.
+The same registry serves Rust, the CLI and PyO3. Python's `dynacert.call(name, input)` accepts
+a dictionary and returns Python data, or accepts and returns JSON text. Both modes call the same Rust
+function. Keep the existing JSON interface stable and exercise both paths with the same witness.
+Keep search, certificate checking and mathematical verdicts in Rust. Record their costs separately.
 
 ## 4. Tests
 

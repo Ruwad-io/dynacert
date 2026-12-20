@@ -41,10 +41,20 @@ maturin develop --release -m crates/dynacert_py/Cargo.toml
 ```
 
 ```python
-import json, dynacert
+import dynacert
 print(dynacert.commands())
-r = json.loads(dynacert.call("lp", json.dumps({...})))
+report = dynacert.call("lp", {
+    "n_rows": 3, "n_base": 2,
+    "l": [[0, 0, 1.0], [1, 1, 1.0], [2, 0, -1.0], [2, 1, -1.0]],
+    "psi": [0.0, 0.0, 0.0], "c": 0.0, "form": "margin",
+})
+print(report["dual"])
 ```
+
+Pass a dictionary to get Python data directly, or pass JSON text to get JSON text.
+Use string keys, lists or tuples, finite numbers, booleans and `None`.
+Where a command accepts rationals, pass exact inputs as strings such as `"1/3"`.
+The binding releases the GIL while the Rust kernel runs.
 
 A refused input raises `ValueError` (Python) or returns `Err` (Rust). It is never silently accepted.
 
