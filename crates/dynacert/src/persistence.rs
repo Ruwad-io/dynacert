@@ -11,6 +11,7 @@ use rug::{Integer, Rational};
 
 pub mod affine_roundtrip;
 pub mod allen_cahn;
+pub mod automaton_tableau;
 pub mod squeeze;
 pub(crate) mod transfer;
 pub mod transition;

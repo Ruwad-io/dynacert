@@ -25,6 +25,7 @@ use std::collections::BTreeMap;
 pub const COMMANDS: &[&str] = &[
     "affine_roundtrip",
     "word_factors",
+    "automaton_tableau",
     "allen_cahn",
     "squeeze_bound",
     "transition_bound",
@@ -115,6 +116,7 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
     match name {
         "affine_roundtrip" => crate::persistence::affine_roundtrip::call_json(d),
         "word_factors" => crate::persistence::word_factors::call_json(d),
+        "automaton_tableau" => crate::persistence::automaton_tableau::call_json(d),
         "allen_cahn" => crate::persistence::allen_cahn::call_json(d),
         "squeeze_bound" => crate::persistence::squeeze::call_json(d),
         "transition_bound" => crate::persistence::transition::call_json(d),
