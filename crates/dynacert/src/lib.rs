@@ -25,6 +25,7 @@ pub mod gluing;
 pub mod graph;
 pub mod input;
 pub mod lean_emul;
+pub mod learning_cover;
 pub mod legacy;
 pub mod lp;
 pub mod mh_cells;

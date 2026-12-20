@@ -77,6 +77,8 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         "lean_emul" => crate::lean_emul::call_json(d, &crate::lean_emul::Rules::standard()),
         // certified cones of a twist map (conservative case, criterion C-K)
         "twist_cones" => crate::twist_cones::call_json(d),
+        // certified topological chaos of multiplicative weights in finite games (THEORIE-CHAOS-JEUX)
+        "learning_cover" => crate::learning_cover::call_json(d),
         // certified exclusion of periodic orbits away from holes and at infinity, any dimension (THEORIE-EX)
         "exclusion" => crate::exclusion::call_json(d),
         "exclusion_judge" => crate::exclusion::judge_json(d),

@@ -81,6 +81,34 @@ fn finite(v: Iv) -> Iv {
 }
 
 impl Iv {
+    /// Outward-rounded enclosure of exp on the interval (MPFR through rug, correctly rounded downward / upward
+    /// at each end; exp is increasing). Added on 2026-12-20 for the learning maps (`learning_cover`).
+    pub fn exp(&self) -> Iv {
+        use rug::float::Round;
+        use rug::Float;
+        let e = |x: f64, r: Round| -> f64 {
+            let (f, _) = Float::with_val_round(53, Float::with_val(53, x).exp_ref(), r);
+            f.to_f64_round(r)
+        };
+        finite(Iv { lo: e(self.lo, Round::Down), hi: e(self.hi, Round::Up) })
+    }
+    /// Quotient for a divisor that is certainly > 0 (panics otherwise: callers check).
+    pub fn div_pos(&self, d: &Iv) -> Iv {
+        assert!(d.lo > 0.0, "div_pos: divisor not certainly positive");
+        let c = [self.lo / d.lo, self.lo / d.hi, self.hi / d.lo, self.hi / d.hi];
+        let lo = c.iter().cloned().fold(f64::INFINITY, f64::min);
+        let hi = c.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        finite(Iv { lo: lo.next_down(), hi: hi.next_up() })
+    }
+    pub fn point(x: f64) -> Iv {
+        Iv { lo: x, hi: x }
+    }
+    pub fn mid(&self) -> f64 {
+        0.5 * self.lo + 0.5 * self.hi
+    }
+    pub fn hull(&self, o: &Iv) -> Iv {
+        Iv { lo: self.lo.min(o.lo), hi: self.hi.max(o.hi) }
+    }
     pub fn contains_point(&self, q: &Rational) -> bool {
         Rational::from_f64(self.lo).unwrap() <= *q && *q <= Rational::from_f64(self.hi).unwrap()
     }
