@@ -1,0 +1,46 @@
+//! Tests of the "poly_cover" command (certified topological chaos of polynomial maps over a parameter box).
+//! Example: gradient descent with a large step α on one hidden neuron with quadratic activation, two data points
+//! (unit inputs with ⟨x₁, x₂⟩ = c, targets y₁, y₂), in the coordinates p_i = ⟨v, x_i⟩ (THEORIE-GD §6 bis):
+//!     p₁′ = p₁ − α[(p₁² − y₁)p₁ + c(p₂² − y₂)p₂],   p₂′ = p₂ − α[c(p₁² − y₁)p₁ + (p₂² − y₂)p₂].
+use serde_json::{json, Value};
+
+/// Parameters in the order (α, c, y₁, y₂); exponents over (p₁, p₂, α, c, y₁, y₂).
+fn gd_one_neuron(alpha: Value, c: Value, y1: Value, y2: Value) -> Value {
+    json!({"dim": 2, "params": [alpha, c, y1, y2], "components": [
+        [[[1,0,0,0,0,0], 1], [[3,0,1,0,0,0], -1], [[1,0,1,0,1,0], 1], [[0,3,1,1,0,0], -1], [[0,1,1,1,0,1], 1]],
+        [[[0,1,0,0,0,0], 1], [[3,0,1,1,0,0], -1], [[1,0,1,1,1,0], 1], [[0,3,1,0,0,0], -1], [[0,1,1,0,0,1], 1]]]})
+}
+
+#[test]
+fn one_neuron_gd_point_step_proved() {
+    let f = gd_one_neuron(json!("19/20"), json!("1/3"), json!(1), json!("3/2"));
+    let r = dynacert::api::call("poly_cover", &json!({"task": "search", "family": f})).unwrap();
+    assert_eq!(r["proved"], true, "{r}");
+    assert!(r["entropy_lower_bound"].as_f64().unwrap() > 0.0);
+    let b = &r["boxes"][0];
+    let v = dynacert::api::call(
+        "poly_cover",
+        &json!({"task": "verify", "family": f, "charts": b["charts"], "edges": b["edges"]}),
+    )
+    .unwrap();
+    assert_eq!(v["proved"], true, "{v}");
+}
+
+/// A step interval of positive length: every α in [1, 401/400] at c = 1/3 (theorem C′ covers
+/// [1, 6/5] × [3/10, 37/100] with `split_depth` 10, which takes minutes).
+#[test]
+fn one_neuron_gd_step_interval_proved() {
+    let f = gd_one_neuron(json!(["1", "401/400"]), json!("1/3"), json!(1), json!("3/2"));
+    let r = dynacert::api::call("poly_cover", &json!({"task": "search", "split_depth": 2, "family": f})).unwrap();
+    assert_eq!(r["proved"], true, "{r}");
+    assert!(r["entropy_lower_bound"].as_f64().unwrap() > 0.2);
+}
+
+#[test]
+fn refused_inputs() {
+    let mut f = gd_one_neuron(json!("19/20"), json!("1/3"), json!(1), json!("3/2"));
+    f["components"][0][0][0] = json!([1, 0]);
+    assert!(dynacert::api::call("poly_cover", &json!({"task": "search", "family": f})).is_err());
+    let f = gd_one_neuron(json!(["1", "1/2"]), json!("1/3"), json!(1), json!("3/2"));
+    assert!(dynacert::api::call("poly_cover", &json!({"task": "search", "family": f})).is_err());
+}

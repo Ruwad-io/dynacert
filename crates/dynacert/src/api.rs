@@ -311,6 +311,7 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         "mwu_basins" => crate::learning_cover::basins_json(d),
         // certified topological chaos of a natural Hamiltonian flow on an energy level (THEORIE-YM, theorem YM-C)
         "return_cover" => crate::return_cover::call_json(d),
+        "poly_cover" => crate::poly_cover::call_json(d),
         // certified exclusion of periodic orbits away from holes and at infinity, any dimension (THEORIE-EX)
         "exclusion" => crate::exclusion::call_json(d),
         "exclusion_judge" => crate::exclusion::judge_json(d),

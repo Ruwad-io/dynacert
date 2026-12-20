@@ -44,6 +44,7 @@ pub mod passage;
 pub mod pde_thresholds;
 pub mod persistence;
 pub mod poly;
+pub mod poly_cover;
 pub mod regimes;
 pub mod return_cover;
 pub mod scale;
