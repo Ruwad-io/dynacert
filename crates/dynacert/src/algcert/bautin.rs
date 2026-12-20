@@ -204,11 +204,61 @@ pub fn cofactors_json(d: &Value) -> Result<Value, String> {
               "residual_terms": rest.t.len()}))
 }
 
+/// Replace the product cover by an exact intersection proof. At step i the
+/// remainder differs from V_i by an element of the preceding ideal. Requiring
+/// a nonzero constant multiple of g_i proves equality of the two ideals by
+/// induction, without trusting a proposed change-of-generators matrix.
+fn intersection_cover(
+    d: &Value,
+    names: &[String],
+    v: &[SPoly],
+    components: &[Vec<SPoly>],
+    mut ok: bool,
+    mut parts: Vec<Value>,
+) -> Result<Value, String> {
+    use super::ideal::{radical_check, reduce, Order};
+    let polys = |x: &Value| -> Result<Vec<SPoly>, String> {
+        x.as_array().ok_or("expected a polynomial list")?.iter().map(|p| poly_json(p, names)).collect()
+    };
+    let basis = polys(&d["cover"]["intersection_basis"])?;
+    if basis.len() != v.len() || basis.iter().any(|g| g.is_zero() || g.degree_in(0) > 0 || g.degree_in(1) > 0) {
+        return Err("intersection_basis: one nonzero parameter polynomial per focal value".into());
+    }
+    let cert = &d["radical"];
+    let strata = cert["components"].as_array().ok_or("intersection_basis requires radical.components")?;
+    if strata.len() != components.len() {
+        return Err("intersection_basis: different numbers of components".into());
+    }
+    for (s, g) in strata.iter().zip(components) {
+        if polys(&s["generators"])? != *g {
+            return Err("intersection_basis: component generators must match the centre witnesses".into());
+        }
+    }
+    for (i, (f, g)) in v.iter().zip(&basis).enumerate() {
+        let rem = reduce(f, &basis[..i], Order::Lex);
+        let (m, c) = g.t.first_key_value().ok_or("empty generator")?;
+        let ratio = rem.t.get(m).map(|a| Rational::from(a / c)).unwrap_or_default();
+        let valid = ratio != 0 && rem == g.scale(&ratio);
+        ok &= valid;
+        parts.push(json!({"focal_index":i+1, "remainder":display(&rem,names),
+            "multiplier":ratio.to_string(), "ok":valid}));
+    }
+    let (radical, checks) = radical_check(names, &basis, cert)?;
+    ok &= radical;
+    parts.push(json!({"radical":{"ok":radical,"parts":checks}}));
+    Ok(json!({"outcome":if ok {"proved"} else {"not_concluded"},
+        "statement":if ok {"The focal ideal equals the certified radical intersection. Its real zero set is exactly the centre locus."} else {"Intersection certificate not established."},
+        "focal_values":v.iter().map(|p| display(p,names)).collect::<Vec<_>>(), "parts":parts}))
+}
+
 /// `bautin_closed` command (CA-BN).
 pub fn closed_json(d: &Value) -> Result<Value, String> {
     let r = Rules::standard();
     let names = names_json(d, "vars")?;
     let nv = names.len();
+    if nv < 2 || names.iter().collect::<std::collections::BTreeSet<_>>().len() != nv {
+        return Err("bautin_closed: distinct state and parameter variables required".into());
+    }
     let p = poly_json(&d["P"], &names)?;
     let q = poly_json(&d["Q"], &names)?;
     let n = d["N"].as_u64().ok_or("bautin_closed: \"N\"")? as usize;
@@ -217,6 +267,9 @@ pub fn closed_json(d: &Value) -> Result<Value, String> {
     }
     let v = focal_values(&p, &q, n)?;
     let comps = d["components"].as_array().ok_or("bautin_closed: \"components\"")?;
+    if comps.is_empty() {
+        return Err("bautin_closed: at least one component required".into());
+    }
     let mut parts = vec![];
     let mut ok = true;
     let mut gens: Vec<Vec<SPoly>> = vec![];
@@ -244,6 +297,9 @@ pub fn closed_json(d: &Value) -> Result<Value, String> {
             return Err(format!("component {ci}: at least one generator (J = (0): give the generator 0)"));
         }
         gens.push(g);
+    }
+    if !d["cover"]["intersection_basis"].is_null() {
+        return intersection_cover(d, &names, &v, &gens, ok, parts);
     }
     // cover: for every choice of one generator per component, (Π q_j)^e = Σ c_l V_l
     let e = if d["cover"]["exponent"].is_null() {

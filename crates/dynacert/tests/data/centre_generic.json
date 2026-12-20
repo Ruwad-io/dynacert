@@ -1,0 +1,7 @@
+{
+  "vars":["x","y","a","b","c","d","p","q"],
+  "P":"-(1+p*x+q*y)*(y+b*x^2+2*c*x*y+3*d*y^2)",
+  "Q":"(1+p*x+q*y)*(x+3*a*x^2+2*b*x*y+c*y^2)",
+  "ideal":{"generators":[0]},
+  "curves":[{"f":"1+p*x+q*y","K":"-p*(y+b*x^2+2*c*x*y+3*d*y^2)+q*(x+3*a*x^2+2*b*x*y+c*y^2)","a":1}]
+}
