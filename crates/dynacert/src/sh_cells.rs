@@ -131,6 +131,7 @@ fn offsets() -> Vec<[i64; 3]> {
 }
 
 /// Graph on a list of cells: successor lists and loop flags.
+/// Nodes 0..cells.len() are cells; a last extra node, if any, is the hub of failed enclosures.
 pub struct CellGraph {
     pub cells: Vec<Cell>,
     pub succ: Vec<Vec<usize>>,
@@ -176,49 +177,88 @@ pub fn build_graph_tau(grid: &Grid, cells: Vec<Cell>, field: &[P], tau: &Rationa
     let index: HashMap<Cell, usize> = cells.iter().enumerate().map(|(i, c)| (*c, i)).collect();
     let g0: Vec<f64> = grid.lo.iter().map(|q| q.to_f64()).collect();
     let h = grid.h.to_f64();
-    let rows: Vec<Option<Vec<usize>>> = cells
-        .par_iter()
-        .map(|c| {
-            let b = grid.cell_box(c);
-            let x0: Vec<Iv> = b.iter().map(|(a, z)| Iv { lo: Iv::from_q(a).lo, hi: Iv::from_q(z).hi }).collect();
-            match integrate_(&f, &Set::BoxDomain(x0), &dur, false) {
-                FIssue::Proved(e) => {
-                    let Set::BoxDomain(u) = e.end_ else { return None };
-                    let r: Vec<(i64, i64)> = (0..3)
+    // enclosure of φ_τ(box) as a range of cell indices; one split into 8 if the whole box fails
+    let range = |x0: Vec<Iv>| -> Option<Vec<(i64, i64)>> {
+        match integrate_(&f, &Set::BoxDomain(x0), &dur, false) {
+            FIssue::Proved(e) => {
+                let Set::BoxDomain(u) = e.end_ else { return None };
+                Some(
+                    (0..3)
                         .map(|k| {
                             (
                                 ((u[k].lo - g0[k]) / h - 1e-9).floor() as i64,
                                 ((u[k].hi - g0[k]) / h + 1e-9).floor() as i64,
                             )
                         })
-                        .collect();
-                    let mut s = vec![];
-                    for i in r[0].0..=r[0].1 {
-                        for j in r[1].0..=r[1].1 {
-                            for k in r[2].0..=r[2].1 {
-                                if let Some(&t) = index.get(&[i, j, k]) {
-                                    s.push(t);
+                        .collect(),
+                )
+            }
+            FIssue::NotConcluded(_) => None,
+        }
+    };
+    let rows: Vec<Option<Vec<usize>>> = cells
+        .par_iter()
+        .map(|c| {
+            let b = grid.cell_box(c);
+            let x0: Vec<Iv> = b.iter().map(|(a, z)| Iv { lo: Iv::from_q(a).lo, hi: Iv::from_q(z).hi }).collect();
+            let ranges = match range(x0.clone()) {
+                Some(r) => vec![r],
+                None => {
+                    let mut v = vec![];
+                    for m in 0..8 {
+                        let piece: Vec<Iv> = (0..3)
+                            .map(|k| {
+                                let mid = 0.5 * (x0[k].lo + x0[k].hi);
+                                if (m >> k) & 1 == 0 {
+                                    Iv { lo: x0[k].lo, hi: mid.next_up() }
+                                } else {
+                                    Iv { lo: mid.next_down(), hi: x0[k].hi }
                                 }
+                            })
+                            .collect();
+                        v.push(range(piece)?);
+                    }
+                    v
+                }
+            };
+            let mut s = vec![];
+            for r in ranges {
+                for i in r[0].0..=r[0].1 {
+                    for j in r[1].0..=r[1].1 {
+                        for k in r[2].0..=r[2].1 {
+                            if let Some(&t) = index.get(&[i, j, k]) {
+                                s.push(t);
                             }
                         }
                     }
-                    Some(s)
                 }
-                FIssue::NotConcluded(_) => None,
             }
+            s.sort_unstable();
+            s.dedup();
+            Some(s)
         })
         .collect();
+    // a failed cell points to a hub node (index n) that points to every cell: conservative, linear memory
     let n = cells.len();
     let mut failed = 0;
     let mut succ = vec![];
     let mut has_loop = vec![];
     for (i, row) in rows.into_iter().enumerate() {
-        let s = row.unwrap_or_else(|| {
-            failed += 1;
-            (0..n).collect()
-        });
-        has_loop.push(s.contains(&i));
-        succ.push(s.into_iter().filter(|&j| j != i).collect());
+        match row {
+            Some(s) => {
+                has_loop.push(s.contains(&i));
+                succ.push(s.into_iter().filter(|&j| j != i).collect());
+            }
+            None => {
+                failed += 1;
+                has_loop.push(true);
+                succ.push(vec![n]);
+            }
+        }
+    }
+    if failed > 0 {
+        succ.push((0..n).collect());
+        has_loop.push(false);
     }
     (CellGraph { cells, succ, has_loop }, failed)
 }
@@ -298,7 +338,7 @@ fn reach(starts: &[usize], adj: &[Vec<usize>]) -> Vec<bool> {
 /// Indices of the cells of N: reachable from a cycle and reaching a cycle (Lemma SH-N).
 pub fn invariant_part(g: &CellGraph) -> Vec<usize> {
     let (comp, sizes) = scc(&g.succ);
-    let on_cycle: Vec<usize> = (0..g.cells.len()).filter(|&i| sizes[comp[i]] > 1 || g.has_loop[i]).collect();
+    let on_cycle: Vec<usize> = (0..g.succ.len()).filter(|&i| sizes[comp[i]] > 1 || g.has_loop[i]).collect();
     let mut pred = vec![vec![]; g.succ.len()];
     for (i, s) in g.succ.iter().enumerate() {
         for &j in s {
