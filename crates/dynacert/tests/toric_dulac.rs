@@ -109,3 +109,48 @@ fn residual_networks_match_second_judge() {
     assert_eq!(same_p + skipped, 252);
     assert!(open.is_empty(), "{} not concluded", open.len());
 }
+
+// ---------------------------------------------------------------- Dulac–Cherkas mode (THEORIE-CHERKAS)
+
+fn cherkas(extra: Value) -> Result<Value, String> {
+    let mut d = json!({"mode": "cherkas",
+        "field": {"f1": [[2, 0, "6/5"], [1, 1, "-6/5"]], "f2": [[2, 0, "1"], [0, 1, "-1"]]},
+        "kappa": "-1/2", "support": [[0, 1], [2, 1]], "gamma": [1, 1]});
+    for (k, v) in extra.as_object().unwrap() {
+        d[k] = v.clone();
+    }
+    dynacert::api::call("toric_dulac", &d)
+}
+
+#[test]
+fn cherkas_parts_match_the_formula() {
+    use dynacert::toric_dulac::{cherkas_parts, Field};
+    use rug::Rational;
+    // f = (x², −y): div = 2x − 1; V = x y: xy·M = xy (y·x² ... ) computed by hand:
+    // M_{(1,1)} = z^{(1,1)} (1·f1/x + 1·f2/y + κ div) = xy (x − 1 + κ(2x − 1)); times xy.
+    let f = Field {
+        f1: dynacert::dulac::PolyXQ::from_affine(0, &[((2, 0), vec![Rational::from(1)])]),
+        f2: dynacert::dulac::PolyXQ::from_affine(0, &[((0, 1), vec![Rational::from(-1)])]),
+    };
+    let kappa = Rational::from((-1, 2));
+    let (psi, ls, shift) = cherkas_parts(&f, &kappa, &[(1, 1)], None, 1);
+    assert!(psi.is_empty());
+    assert_eq!(shift, (0, 0));
+    // xy·xy·(x − 1 + κ(2x − 1)) = x²y²((1 + 2κ) x − (1 + κ)) = 0·x³y² − (1/2) x²y²
+    let l = &ls[0];
+    assert_eq!(l.get(&(3, 2)), None);
+    assert_eq!(l.get(&(2, 2)), Some(&Rational::from((-1, 2))));
+    // the same V written on the lattice (1/2)Z² gives the same polynomial in (x^{1/2}, y^{1/2})
+    let (_, ls2, _) = cherkas_parts(&f, &kappa, &[(2, 2)], None, 2);
+    assert_eq!(ls2[0].get(&(4, 4)), Some(&Rational::from((-1, 2))));
+}
+
+#[test]
+fn cherkas_mode_runs_and_refuses_bad_input() {
+    let out = cherkas(json!({})).expect("cherkas mode runs");
+    assert_eq!(out["class"], "log_convex");
+    assert!(out["verdict"].is_string());
+    assert!(cherkas(json!({"gamma": [0, 1]})).is_err(), "gamma in the support is refused");
+    assert!(cherkas(json!({"kappa": "0"})).is_err(), "kappa = 0 is refused");
+    assert!(cherkas(json!({"class": "log_convex", "gamma": null})).is_err());
+}

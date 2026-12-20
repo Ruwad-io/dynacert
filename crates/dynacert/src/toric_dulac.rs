@@ -336,8 +336,22 @@ pub struct Found {
     pub seconds: f64,
 }
 
+/// Options of the SAGE search. `nonneg`: θ ≥ 0 (cone classes, THEORIE-CHERKAS 𝒰_A). `margin_interior`: the margin t
+/// is asked only on the monomials that are not vertices of conv S (closed or strict certificates whose vertex
+/// coefficients may be small or zero), instead of on every monomial (robust level).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SearchOpts {
+    pub nonneg: bool,
+    pub margin_interior: bool,
+}
+
 /// SAGE search for one sign, then rounding and exact judge.
 pub fn search(psi: &Poly2, ls: &[Poly2], sign: i32, r: &Rules) -> Found {
+    search_with(psi, ls, sign, r, SearchOpts::default())
+}
+
+/// `search` with options.
+pub fn search_with(psi: &Poly2, ls: &[Poly2], sign: i32, r: &Rules, opts: SearchOpts) -> Found {
     let mut sset: Vec<Mono> = psi.keys().cloned().collect();
     for l in ls {
         sset.extend(l.keys().cloned());
@@ -346,6 +360,7 @@ pub fn search(psi: &Poly2, ls: &[Poly2], sign: i32, r: &Rules) -> Found {
     sset.dedup();
     let n = sset.len();
     let k = ls.len();
+    let mask = margin_mask(&sset, opts.margin_interior);
     if n == 0 {
         return Found {
             sign,
@@ -383,7 +398,9 @@ pub fn search(psi: &Poly2, ls: &[Poly2], sign: i32, r: &Rules) -> Found {
                 a.push((row, v_theta(i), -sg * c));
             }
         }
-        a.push((row, v_t, 1.0));
+        if mask[g] {
+            a.push((row, v_t, 1.0));
+        }
         bvec.push(sg * coef(psi, m));
         row += 1;
     }
@@ -419,7 +436,7 @@ pub fn search(psi: &Poly2, ls: &[Poly2], sign: i32, r: &Rules) -> Found {
         a.push((row, v_theta(i), 1.0));
         bvec.push(r.theta_bound);
         a.push((row + 1, v_theta(i), -1.0));
-        bvec.push(r.theta_bound);
+        bvec.push(if opts.nonneg { 0.0 } else { r.theta_bound });
         row += 2;
     }
     cones.push(Cone::Nonnegative(n + 2 * k));
@@ -462,7 +479,12 @@ pub fn search(psi: &Poly2, ls: &[Poly2], sign: i32, r: &Rules) -> Found {
         return empty(format!("no robust certificate found: margin {margin:.3e} ≤ 0"), margin, Some(pm));
     }
     // rounding and exact polynomial
-    let theta: Vec<Rational> = (0..k).map(|i| grid(sol.x[v_theta(i)], r.grid_bits)).collect();
+    let theta: Vec<Rational> = (0..k)
+        .map(|i| {
+            let t = sol.x[v_theta(i)];
+            grid(if opts.nonneg { t.max(0.0) } else { t }, r.grid_bits)
+        })
+        .collect();
     let p = dulac_polynomial(psi, ls, &theta);
     // circuits: one AGE term per monomial γ whose own coefficient c^(γ)_γ is negative; shares t = c^(γ)_α (α ≠ γ),
     // split into circuits with exact weights, each cover set just below its AM-GM bound. The exact judge then
@@ -500,7 +522,7 @@ pub fn search(psi: &Poly2, ls: &[Poly2], sign: i32, r: &Rules) -> Found {
     }
     let outcome = judge(&p, sign, &circuits, r.max_weight_denominator).map(|x| x.0);
     if outcome.is_err() && !circuits.is_empty() {
-        if let Some((theta2, circuits2, seconds)) = polish(psi, ls, sign, &sset, &circuits, r) {
+        if let Some((theta2, circuits2, seconds)) = polish(psi, ls, sign, &sset, &circuits, r, opts, &mask) {
             let p2 = dulac_polynomial(psi, ls, &theta2);
             if let Ok((level, _)) = judge(&p2, sign, &circuits2, r.max_weight_denominator) {
                 return Found {
@@ -531,6 +553,8 @@ fn polish(
     sset: &[Mono],
     circuits: &[Circuit],
     r: &Rules,
+    opts: SearchOpts,
+    mask: &[bool],
 ) -> Option<(Vec<Rational>, Vec<Circuit>, f64)> {
     let (k, m) = (ls.len(), circuits.len());
     let sg = sign as f64;
@@ -539,7 +563,7 @@ fn polish(
     let n_vars = k + m + 1;
     let (mut a, mut b) = (vec![], vec![]);
     // leftover_γ(θ, s) ≥ δ, i.e. −s·Σθℓ + Σ s_c t_cγ − Σ_{β_c = γ} s_c u_c + δ ≤ s·ψ_γ
-    for g in sset {
+    for (gi, g) in sset.iter().enumerate() {
         let row = b.len();
         for (i, l) in ls.iter().enumerate() {
             let c = coef(l, g);
@@ -561,7 +585,9 @@ fn polish(
                 a.push((row, k + ci, v));
             }
         }
-        a.push((row, v_delta, 1.0));
+        if mask[gi] {
+            a.push((row, v_delta, 1.0));
+        }
         b.push(sg * coef(psi, g));
     }
     // δ ≤ 1, |θ_i| ≤ bound, 0 ≤ s_c ≤ bound
@@ -572,7 +598,7 @@ fn polish(
     bound_row(&mut a, &mut b, v_delta, 1.0, 1.0);
     for i in 0..k {
         bound_row(&mut a, &mut b, i, 1.0, r.theta_bound);
-        bound_row(&mut a, &mut b, i, -1.0, r.theta_bound);
+        bound_row(&mut a, &mut b, i, -1.0, if opts.nonneg { 0.0 } else { r.theta_bound });
     }
     for ci in 0..m {
         bound_row(&mut a, &mut b, k + ci, 1.0, r.theta_bound);
@@ -586,7 +612,8 @@ fn polish(
     if sol.status != Status::Optimal || sol.x[v_delta] < 0.0 {
         return None;
     }
-    let theta: Vec<Rational> = (0..k).map(|i| grid(sol.x[i], r.grid_bits)).collect();
+    let theta: Vec<Rational> =
+        (0..k).map(|i| grid(if opts.nonneg { sol.x[i].max(0.0) } else { sol.x[i] }, r.grid_bits)).collect();
     let scaled = circuits
         .iter()
         .enumerate()
@@ -602,6 +629,84 @@ fn polish(
         })
         .collect();
     Some((theta, scaled, sol.seconds))
+}
+
+/// Monomials of S that carry the margin: all of them, or (interior) those that are not vertices of conv S.
+fn margin_mask(sset: &[Mono], interior: bool) -> Vec<bool> {
+    if !interior {
+        return vec![true; sset.len()];
+    }
+    let v = hull_vertices(sset);
+    sset.iter().map(|m| !v.contains(m)).collect()
+}
+
+// ---------------------------------------------------------------- Dulac–Cherkas (THEORIE-CHERKAS)
+
+/// Laurent exponent.
+pub type LMono = (i64, i64);
+type Laurent = BTreeMap<LMono, Rational>;
+
+fn laurent_of(p: &PolyXQ) -> Laurent {
+    let mut l = Laurent::new();
+    for ((i, j, _), c) in &p.t {
+        *l.entry((*i as i64, *j as i64)).or_default() += c;
+    }
+    l
+}
+
+/// xy·M_β for V = z^β: z^β (β₁ y f₁ + β₂ x f₂ + κ xy div f), M = ⟨∇V, f⟩ + κ V div f (THEORIE-CHERKAS §1, h = 1;
+/// a weight x^a y^b is absorbed in V, (V, h) ≡ (h^κ V, 1)).
+///
+/// Exponents are on the lattice (1/q)Z²: `beta` holds q·β, and the result holds q·(exponents), i.e. the condition
+/// written in u = x^{1/q}, v = y^{1/q}, which leaves positivity on Q unchanged.
+fn cherkas_term(f1: &Laurent, f2: &Laurent, div: &Laurent, kappa: &Rational, beta: LMono, q: i64) -> Laurent {
+    let mut out = Laurent::new();
+    let (b0, b1) = (Rational::from((beta.0, q)), Rational::from((beta.1, q)));
+    let mut add = |e: LMono, c: Rational| {
+        if c != 0 {
+            *out.entry((q * e.0 + beta.0, q * e.1 + beta.1)).or_default() += c;
+        }
+    };
+    for (e, c) in f1 {
+        add((e.0, e.1 + 1), Rational::from(c * &b0));
+    }
+    for (e, c) in f2 {
+        add((e.0 + 1, e.1), Rational::from(c * &b1));
+    }
+    for (e, c) in div {
+        add((e.0 + 1, e.1 + 1), Rational::from(c * kappa));
+    }
+    out.retain(|_, c| *c != 0);
+    out
+}
+
+/// Parts of the Cherkas condition for V = Σ_{α∈A} θ_α z^α − z^γ (γ given) or V = Σ θ_α z^α (no γ):
+/// xy·z^{−s}·M = ψ + Σ θ_α ℓ_α with natural exponents; s (returned) is the shift that clears negative exponents.
+/// `support` and `gamma` are given as q·α (exponents in (1/q)Z²); the parts are polynomials in (x^{1/q}, y^{1/q}).
+/// Positivity on Q is unchanged by the factor xy·z^{−s} > 0.
+pub fn cherkas_parts(
+    f: &Field,
+    kappa: &Rational,
+    support: &[LMono],
+    gamma: Option<LMono>,
+    q: i64,
+) -> (Poly2, Vec<Poly2>, LMono) {
+    let f1 = laurent_of(&f.f1);
+    let f2 = laurent_of(&f.f2);
+    let div = laurent_of(&f.f1.derive(0).plus(&f.f2.derive(1)));
+    let mut psi = Laurent::new();
+    if let Some(g) = gamma {
+        for (e, c) in cherkas_term(&f1, &f2, &div, kappa, g, q) {
+            psi.insert(e, -c);
+        }
+    }
+    let ls: Vec<Laurent> = support.iter().map(|&b| cherkas_term(&f1, &f2, &div, kappa, b, q)).collect();
+    let all = psi.keys().chain(ls.iter().flat_map(|l| l.keys()));
+    let shift = all.fold((0i64, 0i64), |s, e| (s.0.min(e.0), s.1.min(e.1)));
+    let nat = |l: &Laurent| -> Poly2 {
+        l.iter().map(|(e, c)| (((e.0 - shift.0) as usize, (e.1 - shift.1) as usize), c.clone())).collect()
+    };
+    (nat(&psi), ls.iter().map(nat).collect(), shift)
 }
 
 // ---------------------------------------------------------------- JSON interface
@@ -676,6 +781,9 @@ fn found_json(f: &Found) -> Value {
 /// Command `toric_dulac`. Input: {"field": {"f1": [[i, j, c]…], "f2": […]}, "degree": d (default 1),
 /// "mode": "search" (default) | "judge" | "polynomial", "sign": "+" | "-" | "auto" (search, default "auto"),
 /// "theta": [...] (judge, polynomial), "circuits": [...] (judge)}.
+/// Mode "cherkas" (THEORIE-CHERKAS): {"kappa": q, "support": [[i, j]…] (integers, may be negative),
+/// "gamma": [i, j] (V = Σ θ_α z^α − z^γ, class "log_convex", θ ≥ 0) or null (class "free"),
+/// "margin": "all" | "interior", "denominator": q (exponents of support and gamma are q·α; default 1)}; searches M = ⟨∇V, f⟩ + κ V div f > 0 on Q (positivity of xy·z^{−shift}·M).
 pub fn call_json(d: &Value, r: &Rules) -> Result<Value, String> {
     let fv = d.get("field").ok_or("toric_dulac: field \"field\" missing")?;
     let field = Field { f1: poly_json(&fv["f1"], "f1")?, f2: poly_json(&fv["f2"], "f2")? };
@@ -734,6 +842,59 @@ pub fn call_json(d: &Value, r: &Rules) -> Result<Value, String> {
             out["rules"] = rules;
             Ok(out)
         }
-        m => Err(format!("toric_dulac: mode \"search\", \"judge\" or \"polynomial\", not \"{m}\"")),
+        "cherkas" => {
+            let kappa = q(d.get("kappa").ok_or("cherkas: field \"kappa\" missing")?)?;
+            if kappa == 0 {
+                return Err("cherkas: kappa must be non-zero".into());
+            }
+            let lmono = |v: &Value| -> Result<LMono, String> {
+                let a = v.as_array().filter(|a| a.len() == 2).ok_or("cherkas: exponent [i, j] expected")?;
+                Ok((
+                    a[0].as_i64().ok_or("cherkas: integer exponent")?,
+                    a[1].as_i64().ok_or("cherkas: integer exponent")?,
+                ))
+            };
+            let support: Vec<LMono> = d["support"]
+                .as_array()
+                .ok_or("cherkas: field \"support\" missing")?
+                .iter()
+                .map(lmono)
+                .collect::<Result<_, _>>()?;
+            let gamma = match d.get("gamma") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(lmono(v)?),
+            };
+            let class =
+                d.get("class").and_then(|c| c.as_str()).unwrap_or(if gamma.is_some() { "log_convex" } else { "free" });
+            let nonneg = match class {
+                "log_convex" => {
+                    let g = gamma.ok_or("cherkas: class log_convex needs gamma")?;
+                    if support.contains(&g) {
+                        return Err("cherkas: gamma must not belong to the support".into());
+                    }
+                    true
+                }
+                "free" => false,
+                c => return Err(format!("cherkas: class \"log_convex\" or \"free\", not \"{c}\"")),
+            };
+            let margin_interior = match d.get("margin").and_then(|m| m.as_str()).unwrap_or("all") {
+                "all" => false,
+                "interior" => true,
+                m => return Err(format!("cherkas: margin \"all\" or \"interior\", not \"{m}\"")),
+            };
+            let qd = d
+                .get("denominator")
+                .map_or(Ok(1), |v| v.as_i64().filter(|&x| x >= 1).ok_or("cherkas: denominator ≥ 1"))?;
+            let (cpsi, cls, shift) = cherkas_parts(&field, &kappa, &support, gamma, qd);
+            let f = search_with(&cpsi, &cls, 1, r, SearchOpts { nonneg, margin_interior });
+            let mut out = found_json(&f);
+            out["shift"] = json!([shift.0, shift.1]);
+            out["denominator"] = json!(qd);
+            out["class"] = json!(class);
+            out["kappa"] = json!(kappa.to_string());
+            out["rules"] = rules;
+            Ok(out)
+        }
+        m => Err(format!("toric_dulac: mode \"search\", \"judge\", \"polynomial\" or \"cherkas\", not \"{m}\"")),
     }
 }
