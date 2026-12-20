@@ -9,6 +9,7 @@
                                        |
  certificates  slice  slice_u  graph  param_range  dulac  degenerate  nonexistence  regimes  analysis
                persistence  *_cones  fourier  mh_flow  pde_thresholds  scale  gluing  witness  lean_emul
+               exclusion
                                        |
  search        lp (HiGHS by default, Clarabel)          flow (validated Taylor integrator)
  (proves nothing)                      |

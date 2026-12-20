@@ -4,14 +4,14 @@
 //! Input: a polynomial field X(x; q) on ℝⁿ with parameters q in a box Π (format `probleme/1` of FORMAT-ZONES),
 //! and closed boxes ("holes") H_1..H_h. Region Ω = ℝⁿ minus the open holes. The module looks for a polynomial
 //! V(x; q) and κ with W = ⟨∇V, X⟩ + κ V div X > 0 on Ω × Π, boundary at infinity included (2n Poincaré charts).
-//! Conclusions (for every q ∈ Π, periodic orbits contained in Ω, i.e. class `evite` of the holes):
+//! Conclusions (for every q ∈ Π, periodic orbits contained in Ω, i.e. the class "avoids the holes", `evite` in FORMAT-ZONES):
 //!   κ = 0 (any n): none (theorem EX-1: no compact invariant set in Ω);
 //!   κ > 0 (n = 2): at most h; κ < 0 (n = 2): at most s + h, s = number of ovals of {V = 0} (theorem EX-2).
 //!
-//! Pipeline (zero settings, `Regles::defaut()`): pieces (central grid boxes outside the holes + 2n charts),
-//! screening of finite equilibria, then for each κ and degree of the rule: LP (gnoyau::lp, one row per Bernstein
+//! Pipeline (zero settings, `Rules::standard()`): pieces (central grid boxes outside the holes + 2n charts),
+//! screening of finite equilibria, then for each κ and degree of the rule: LP (`crate::lp`, one row per Bernstein
 //! coefficient of each basis function 𝔏_κ(x^α q^β) on each cell) → V rounded to dyadics → exact judge
-//! (`verdict::positif_auto`) on every piece × Π; unresolved cells are added to the LP for a fixed number of rounds.
+//! (`verdict::positive_auto`) on every piece × Π; unresolved cells are added to the LP for a fixed number of rounds.
 //! The LP proves nothing; the judge does. On failure the report gives the discrete dual mass per piece.
 use crate::algebra::{self as al, P};
 use crate::arith::Iv;
@@ -747,7 +747,8 @@ fn oval_bound(v: &P, pb: &Problem, r: &Rules) -> (usize, &'static str) {
     ((d.saturating_sub(1)) * (d.saturating_sub(2)) / 2 + 1, "Harnack bound (d-1)(d-2)/2 + 1")
 }
 
-/// JSON entry: {"probleme": probleme/1, "trous": [[[lo, hi] × n], …], "box": optional sub-box}.
+/// JSON entry: {"problem": problem/1, "holes": [[[lo, hi] × n], …], "box": optional sub-box}. The keys of the
+/// shared data format FORMAT-ZONES ("probleme", "trous", "champ", "parametres", "domaine") are accepted too.
 pub fn call_json(d: &Value) -> Result<Value, String> {
     let mut pb = read_problem(key(d, "problem", "probleme"))?;
     if !d["box"].is_null() {
@@ -829,7 +830,7 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
     Ok(out)
 }
 
-/// Judge only: check a given certificate {"probleme", "trous", "kappa", "V"} (no LP).
+/// Judge only: check a given certificate {"problem", "holes", "kappa", "V"} (no LP).
 pub fn judge_json(d: &Value) -> Result<Value, String> {
     let pb = read_problem(key(d, "problem", "probleme"))?;
     let holes: Vec<BoxDomain> = match key(d, "holes", "trous").as_array() {
