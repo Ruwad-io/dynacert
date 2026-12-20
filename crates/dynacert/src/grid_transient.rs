@@ -110,7 +110,7 @@ fn frame(g: &Grid, p: &[f64]) -> (Rational, Vec<Rational>) {
     let sp: Rational = p.iter().map(|&x| q(x)).sum();
     let sd: Rational = g.d.iter().map(|&x| q(x)).sum();
     let w = Rational::from(&sp / &sd);
-    let ps = p.iter().zip(&g.d).map(|(&pi, &di)| Rational::from(q(pi) - Rational::from(q(di) * &w))).collect();
+    let ps = p.iter().zip(&g.d).map(|(&pi, &di)| q(pi) - q(di) * &w).collect();
     (w, ps)
 }
 
@@ -285,7 +285,9 @@ fn edge_min(bq: f64, f: &Rational, l: f64, u: f64, r: &Rules) -> f64 {
         for d in [1e-13, 1e-10, 1e-7, 1e-4] {
             let dd = d * (1.0 + x0.abs());
             let (a, c) = (x0 - dd, x0 + dd);
-            if a > -1.5707 && c < 1.5707 && dh(a).hi < 0.0 && dh(c).lo > 0.0 {
+            // Keep the original strict inner bound, deliberately rounded down from π/2.
+            const INNER_LIMIT: f64 = 15_707.0 / 10_000.0;
+            if a > -INNER_LIMIT && c < INNER_LIMIT && dh(a).hi < 0.0 && dh(c).lo > 0.0 {
                 isolated = Some(Iv { lo: a, hi: c });
                 break;
             }

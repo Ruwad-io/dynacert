@@ -16,8 +16,8 @@
 //! count on an s-box S × parameter box Q uses only the kernel judge `witness::krawczyk_test` (TJ-2 c): for every q ∈ Q,
 //! a piece B is empty (0 ∉ F_i(B × Q) for some i, or K(B) ∩ B = ∅) or holds exactly one zero (K(B) ⊂ int B, the
 //! zero then lies in int B, so two pieces never share it); otherwise B is split. If S is not resolved for Q, Q is
-//! split and the bound is the maximum over the parts. Every zero found is simple (nonsingular J): a hyperbolic
-//! periodic orbit crossing the section once.
+//! split and the bound is the maximum over the parts. A simple zero excludes the multiplier +1.
+//! In higher dimensions this alone does not exclude other unit-modulus multipliers.
 //! Not proved here (attribution lemma, THEORIE-RZ §II.3): that every periodic orbit of the zone crosses the
 //! section piece S, and only once. The caller proves it (planar annulus: no equilibrium in it, section joining the
 //! two boundaries, transverse along its whole length) and lists it in `hypotheses` otherwise.
@@ -218,9 +218,9 @@ fn raw_return(
             // a·F > 0 on E: g increases along every orbit in E, so each point crosses once; all points are before H
             // at the start and past it at the end, so the crossing time is also in [0, window]
             let tau = super::jet::div(&gk.neg(), &se)?;
-            let tau = Iv { lo: tau.lo.max(0.0), hi: tau.hi.min(h * step_tubes.len() as f64) };
+            let window = hh.mul(&pt(step_tubes.len() as f64));
+            let tau = Iv { lo: tau.lo.max(0.0), hi: tau.hi.min(window.hi) };
             let x = project(c, h_, &d1, &e, &se)?;
-            let nb = step_tubes.len();
             for tb in step_tubes {
                 tubes.push((tb, hh));
             }
@@ -230,7 +230,7 @@ fn raw_return(
                     Some(false) => {
                         d = dd;
                         z = zz;
-                        t = t1.add(&pt(h * nb as f64));
+                        t = t1.add(&window);
                         continue;
                     }
                     None => return None,
@@ -260,10 +260,13 @@ fn raw_return(
         }
         // Refinement: advance by τ.lo (before every crossing), then redo the mean-value step on a much shorter
         // tube; the excess ρ-width × |g| shrinks geometrically, down to the width of the set itself.
-        let (mut dc, mut zc, mut tc, mut ec, mut svc, mut tauc, mut wc) = match pre {
-            Some(PreAdvance::At { d, z, t, tube, s, tau, w }) => (d, z, t, tube, s, tau, w),
-            _ => (d.clone(), z.clone(), t, p.tube.clone(), sv, tau, p.w.clone()),
+        // A successful pre-advance can place the last crossing *after* h. Keep both
+        // validated tubes, even when later refinements tighten the endpoint.
+        let (mut dc, mut zc, mut tc, mut ec, mut svc, mut tauc, mut wc, prefix) = match pre {
+            Some(PreAdvance::At { d, z, t, tube, s, tau, w, prefix }) => (*d, z, t, tube, s, tau, w, Some(prefix)),
+            _ => (d.clone(), z.clone(), t, p.tube.clone(), sv, tau, p.w.clone(), None),
         };
+        let final_tube = (ec.clone(), Iv { lo: 0.0, hi: tauc.hi });
         for _ in 0..r.refinements {
             let t0 = tauc.lo;
             if !(t0 > 0.0) {
@@ -308,7 +311,10 @@ fn raw_return(
                 None => return None,
             }
         }
-        tubes.push((p.tube.clone(), Iv { lo: 0.0, hi: tau.hi }));
+        if let Some(prefix) = prefix {
+            tubes.push(prefix);
+        }
+        tubes.push(final_tube);
         // DΦ_T · B₀ ∈ W · B_k · Z_k
         let bz = match &zc {
             None => to_iv(&dc.b),
@@ -324,9 +330,10 @@ fn raw_return(
 enum PreAdvance {
     /// the set advanced by t_a, all its points still before H, and a short step of the set whose tube crosses H
     At {
-        d: Doubleton,
+        d: Box<Doubleton>,
         z: Option<Vec<Vec<Iv>>>,
         t: Iv,
+        prefix: (Vec<Iv>, Iv),
         tube: Vec<Iv>,
         s: Iv,
         tau: Iv,
@@ -396,6 +403,11 @@ fn pre_advance(
         return None;
     }
     let p0 = lohner::step(c, der, d, &pt(ta), r)?;
+    // On [0,h] positivity is already proved by raw_return. A longer advance needs
+    // its own monotonicity check: a negative endpoint alone cannot rule out recrossings.
+    if ta > h && !(h_.s(&c.f(&p0.tube)?).lo > 0.0) {
+        return None;
+    }
     if k.zone.iter().any(|gi| super::jet::eval(gi, &p0.tube).hi < 0.0) {
         return Some(PreAdvance::Exit);
     }
@@ -420,7 +432,16 @@ fn pre_advance(
         None => p0.z,
         Some(zz) => mat_mat(&p0.z, zz),
     });
-    Some(PreAdvance::At { d: p0.d, z: z2, t: t.add(&pt(ta)), tube: p2.tube, s: s2, tau: tau2, w: p2.w })
+    Some(PreAdvance::At {
+        d: Box::new(p0.d),
+        z: z2,
+        t: t.add(&pt(ta)),
+        prefix: (p0.tube, pt(ta)),
+        tube: p2.tube,
+        s: s2,
+        tau: tau2,
+        w: p2.w,
+    })
 }
 
 /// Mean-value projection along the flow onto H of the Lohner set d, when the orbit of every point of d up to its
@@ -525,15 +546,19 @@ fn crossing(
     let mut h = r.max_step;
     // few retries: a set too wide for one crossing step fails at every h, and the count splits it instead
     for _ in 0..r.crossing_tries {
-        if let Some(p) = without_panic(|| raw_return(c, der, d0, h_, k, tmax, h, r)) {
-            return Some(p);
+        match without_panic(|| raw_return(c, der, d0, h_, k, tmax, h, r)) {
+            // The budget check at the start of a step does not bound its endpoint.
+            Some(End::Crossing(p)) if p.time.hi <= tmax => return Some(End::Crossing(p)),
+            Some(End::Exit) => return Some(End::Exit),
+            _ => {}
         }
         h *= 0.5;
     }
     None
 }
 
-/// Public API: first return of the set x0 to the hyperplane, before time tmax.hi. `Enclosure::end_` is the box of the
+/// Public API: first return of the set x0 to the hyperplane, with certified upper time bound ≤ tmax.hi.
+/// `Enclosure::end_` is the box of the
 /// crossing points, `Enclosure::dphi` is DP·B₀ (B₀ = I for a box: DP itself, as an n × n map of the ambient space; on a
 /// vector tangent to H it is the derivative of the return map). The second value encloses the time of flight.
 pub fn first_return(c: &Field, x0: &Set, h_: &Hyperplane, tmax: &Iv) -> Issue<(Enclosure, Iv)> {
@@ -1256,7 +1281,12 @@ pub fn problem_field(d: &serde_json::Value) -> Result<(Field, usize, Vec<(Ration
             if ex.len() != n || ep.len() != m || ew.len() != na {
                 return Err("length of the exponents".into());
             }
-            let e: Vec<usize> = ex.iter().chain(ep).chain(&ew).map(|x| x.as_u64().unwrap_or(0) as usize).collect();
+            let e: Vec<usize> = ex
+                .iter()
+                .chain(ep)
+                .chain(&ew)
+                .map(|x| crate::algcert::small_u32(x).map(|k| k as usize).ok_or("invalid polynomial exponent"))
+                .collect::<Result<_, _>>()?;
             mon.push((e, Iv::from_q(&q(&t[2])?)));
         }
         Ok(super::jet::from_(n + m + na, &mon))
@@ -1493,5 +1523,36 @@ pub fn section_json(d: &serde_json::Value) -> Result<serde_json::Value, String> 
             }))
         }
         t => Err(format!("unknown task \"{t}\": count, monotone, monotone_exclusion")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::flow::jet::from_;
+
+    #[test]
+    fn invalid_exponents_do_not_change_the_field_silently() {
+        let mut d: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/data/separatrix_q03.json")).unwrap();
+        assert!(problem_field(&d["problem"]).is_ok());
+        d["problem"]["champ"][0][0][0][1] = serde_json::json!(-1);
+        assert!(problem_field(&d["problem"]).is_err());
+    }
+
+    #[test]
+    fn pre_advance_covers_the_last_crossing_and_respects_the_horizon() {
+        // x' = y' = 1. Starting at (-s,0), the hit is (0,s) at time s.
+        // The last hit is outside the initial step's Picard tube (y ≤ 0.03751).
+        let one = from_(2, &[(vec![0, 0], pt(1.0))]);
+        let c = Field::rational(2, vec![one.clone(), one], vec![None, None]);
+        let h = Hyperplane { a: vec![1.0, 0.0], p0: vec![0.0, 0.0] };
+        let x = Set::BoxDomain(vec![Iv { lo: -0.039, hi: -0.024 }, pt(0.0)]);
+        let Issue::Proved((e, time)) = first_return(&c, &x, &h, &pt(0.1)) else {
+            panic!("a transverse crossing is expected");
+        };
+        assert!(time.lo <= 0.024 && time.hi >= 0.039);
+        assert!(e.tubes.iter().any(|(b, _)| contains0(&b[0]) && b[1].lo <= 0.039 && b[1].hi >= 0.039));
+        assert!(matches!(first_return(&c, &x, &h, &pt(0.01)), Issue::NotConcluded(_)));
     }
 }
