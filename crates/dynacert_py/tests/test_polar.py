@@ -21,8 +21,12 @@ def test_polar_branch_transport():
     assert r["proved"] and r["stability"] == "attracting"
     assert dynacert.call("origin_slope", dict(d, radius="1/10"))["slope_sign"] == 1
     d["coefficient_radius"] = "1/1000000000"
+    robust = dynacert.call("return_branch", d)
+    assert robust["proved"] and robust["coefficient_radius"] == d["coefficient_radius"]
+    graph = dynacert.call("return_branch", dict(d, criterion="graph"))
+    assert graph["proved"] and "stability" not in graph
     with pytest.raises(ValueError):
-        dynacert.call("return_branch", d)
+        dynacert.call("return_branch", dict(d, coefficient_radius="-1"))
     b = dict(d, radius="1", seed="1/10", ray=["1/20", "1/4"], half_turn=["1/50", "11/500"])
     assert dynacert.call("polar_barrier", b)["half_turn"]["proved"]
 

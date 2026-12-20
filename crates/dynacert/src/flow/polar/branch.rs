@@ -288,6 +288,28 @@ fn sharpen(
     }
     Some(())
 }
+// Independent errors in all nonconstant cubic coefficients of P and Q.
+// Projection onto the radial and tangential axes gives each outer
+// monomial once and each interior monomial twice. Enclose both sums
+// independently, even when the nominal monomial is absent.
+fn add_errors<const N: usize, const MIX: bool>(field: &mut SparseField<Jet<N, MIX>>, eps: Iv) {
+    if zero(eps) {
+        return;
+    }
+    for d in 1..=3 {
+        for i in 0..=d + 1 {
+            let err = if i == 0 || i == d + 1 { eps } else { eps.add(&eps) };
+            for (list, r) in [(&mut field.num[2], d), (field.den[2].as_mut().unwrap(), d - 1)] {
+                let powers = vec![i, d + 1 - i, r];
+                if let Some((_, a)) = list.iter_mut().find(|(e, _)| e == &powers) {
+                    a.0[0] = a.0[0].add(&err);
+                } else {
+                    list.push((powers, Jet::scalar(err)));
+                }
+            }
+        }
+    }
+}
 fn turn<const N: usize, const M: usize>(
     terms: [&[AffineTerm]; 2],
     j: Iv,
@@ -297,9 +319,15 @@ fn turn<const N: usize, const M: usize>(
     steps: usize,
     potential: Option<&Potential>,
     precise: Option<&Rational>,
+    eps: Iv,
 ) -> Option<Enclosure> {
-    let radial = polar::<N, false, Iv>(terms, base);
-    let mixed = polar::<M, true, Iv>(terms, lambda);
+    let mut radial = polar::<N, false, Iv>(terms, base);
+    let mut mixed = polar::<M, true, Iv>(terms, lambda);
+    if !zero(eps) && (precise.is_some() || potential.is_some()) {
+        return None;
+    }
+    add_errors(&mut radial, eps);
+    add_errors(&mut mixed, eps);
     let m = pt(j.lo + 0.5 * (j.hi - j.lo));
     let offset = j.sub(&m);
     // Scale the formal variable by the half-width to keep the lifted state small.
@@ -396,19 +424,21 @@ pub(super) fn bounds(p: &(Rational, Rational)) -> Iv {
     Iv { lo: Iv::from_q(&p.0).lo, hi: Iv::from_q(&p.1).hi }
 }
 pub(crate) fn call(input: &Value) -> Result<Value, String> {
-    if let Some(e) = input.get("coefficient_radius") {
-        if q(e)? != 0 {
-            return Err("return_branch requires zero coefficient radius".into());
-        }
+    let width = input.get("coefficient_radius").map(q).transpose()?.unwrap_or_default();
+    if width < 0 {
+        return Err("negative coefficient radius".into());
     }
+    let radius = Iv::from_q(&width).hi;
+    let eps = Iv { lo: -radius, hi: radius };
     if input["m"] != 1 || input["box"].as_array().map(Vec::len) != Some(1) {
         return Err("one parameter expected".into());
     }
+    let graph = input.get("criterion").is_some_and(|v| v == "graph");
     let fold = match input.get("criterion") {
         None => false,
-        Some(v) if v == "monotone" => false,
+        Some(v) if v == "monotone" || v == "graph" => false,
         Some(v) if v == "one_maximum" => true,
-        _ => return Err("expected monotone or one_maximum".into()),
+        _ => return Err("expected graph, monotone or one_maximum".into()),
     };
     let par = pair(&input["box"][0])?;
     let lambda0 = q(&input["lambda0"])?;
@@ -448,11 +478,15 @@ pub(crate) fn call(input: &Value) -> Result<Value, String> {
         }
         normal = normal.add(&t);
     }
+    if width != 0 {
+        let span = bounds(&ray);
+        normal = normal.add(&eps).add(&eps.mul(&span)).add(&eps.mul(&span).mul(&span));
+    }
     if normal.lo <= 0.0 {
         return Err("positive transversality required on the ray".into());
     }
     let iv = |x: Iv| json!([x.lo, x.hi]);
-    let potential = Potential::build([&p, &v], &lambda0);
+    let potential = if width == 0 { Potential::build([&p, &v], &lambda0) } else { None };
     let results: Vec<_> = segments
         .par_iter()
         .map(|seg| {
@@ -466,16 +500,24 @@ pub(crate) fn call(input: &Value) -> Result<Value, String> {
                     break;
                 }
                 let steps = rules.steps_per_turn << level;
-                let driver = if precise && fold {
+                let driver = if (precise || width != 0) && fold {
                     turn::<9, 6>
                 } else if precise {
                     turn::<9, 4>
                 } else {
                     turn::<6, 4>
                 };
-                let Some(enc) =
-                    driver([&p, &v], j, base, lambda, &rules, steps, potential.as_ref(), precise.then_some(&lambda0))
-                else {
+                let Some(enc) = driver(
+                    [&p, &v],
+                    j,
+                    base,
+                    lambda,
+                    &rules,
+                    steps,
+                    potential.as_ref(),
+                    precise.then_some(&lambda0),
+                    eps,
+                ) else {
                     continue;
                 };
                 out = json!({"segment":[seg.0.to_string(),seg.1.to_string()],"proved":false,"steps":steps});
@@ -500,7 +542,7 @@ pub(crate) fn call(input: &Value) -> Result<Value, String> {
                 }
                 if left.hi >= 0. || right.lo <= 0. {
                     // A tiny parameter window can hide both face signs.
-                    if !precise && d.lo <= 0. && d.hi >= 0. {
+                    if width == 0 && !precise && d.lo <= 0. && d.hi >= 0. {
                         precise = true;
                     }
                     continue;
@@ -511,6 +553,10 @@ pub(crate) fn call(input: &Value) -> Result<Value, String> {
                 let dx_zero = dx.add(&shift.mul(&dxl));
                 out["at_root"] = iv(dx_zero);
                 out["lambda"] = iv(base.add(&shift));
+                if graph {
+                    out["proved"] = json!(true);
+                    break;
+                }
                 if let Some((dxx, dxxl)) = second {
                     let xx = dxx.add(&shift.mul(&dxxl));
                     out["dxx_at_root"] = iv(xx);
@@ -527,7 +573,7 @@ pub(crate) fn call(input: &Value) -> Result<Value, String> {
                     out["proved"] = json!(true);
                     break;
                 }
-                if !precise {
+                if width == 0 && !precise {
                     precise = true;
                     continue;
                 }
@@ -540,6 +586,11 @@ pub(crate) fn call(input: &Value) -> Result<Value, String> {
         })
         .collect();
     let connected = segments.windows(2).all(|s| s[0].1 == s[1].0);
+    if graph {
+        let proved = connected && results.iter().all(|r| r["proved"] == true);
+        return Ok(json!({"proved":proved,"segments":results,"normal":iv(normal),"connected":connected,
+            "coefficient_radius":input.get("coefficient_radius").cloned().unwrap_or(json!(0)),"criterion":"graph"}));
+    }
     if fold {
         // For f(x)=d_x(x,Lambda(x)), each zero satisfies f'=d_xx>0.
         // Opposite endpoint signs imply exactly one zero, a simple fold.
@@ -548,11 +599,11 @@ pub(crate) fn call(input: &Value) -> Result<Value, String> {
             && results[results.len() - 1]["at_root"][0].as_f64().is_some_and(|x| x > 0.)
             && results.iter().all(|r| r["proved"] == true);
         return Ok(json!({"proved":proved,"segments":results,"normal":iv(normal),"connected":connected,
-            "coefficient_radius":0,"criterion":"one_maximum"}));
+            "coefficient_radius":input.get("coefficient_radius").cloned().unwrap_or(json!(0)),"criterion":"one_maximum"}));
     }
     let repelling = results.iter().all(|x| x["at_root"][0].as_f64().is_some_and(|v| v > 0.0));
     let attracting = results.iter().all(|x| x["at_root"][1].as_f64().is_some_and(|v| v < 0.0));
     let proved = connected && (repelling || attracting) && results.iter().all(|x| x["proved"] == true);
     Ok(json!({"proved":proved,"segments":results,"normal":iv(normal),"connected":connected,
-         "coefficient_radius":0,"stability":if !proved{"unresolved"}else if repelling{"repelling"}else{"attracting"}}))
+         "coefficient_radius":input.get("coefficient_radius").cloned().unwrap_or(json!(0)),"stability":if !proved{"unresolved"}else if repelling{"repelling"}else{"attracting"}}))
 }

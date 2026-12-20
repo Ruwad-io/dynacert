@@ -15,8 +15,9 @@ Here is a radial example with angular speed one and radial velocity r(λ−r²/1
 }
 ~~~
 
-Each term [[i,j],[a,b]] contributes (a+bλ)x^i y^j. Use degrees one through three and zero independent coefficient uncertainty. The start segments must be strictly inside the ray. The reference parameter must be interior to the parameter interval. On success the angular speed is positive along the entire turn, the endpoint lies on the transverse ray, the displacement d strictly straddles zero on the two parameter faces, and d_λ > alpha > 0. Each initial radius x has one parameter Λ(x) for a closed orbit.
+Each term [[i,j],[a,b]] contributes (a+bλ)x^i y^j. Use degrees one through three. The optional nonnegative coefficient_radius adds independent real coefficient errors of this half-width to all 18 nonconstant coefficients. When it is positive the reference jet encloses the full family directly. The compensated midpoint and focal intersection optimizations apply only to zero uncertainty. The start segments must be strictly inside the ray. The reference parameter must be interior to the parameter interval. On success the angular speed is positive along the entire turn, the endpoint lies on the transverse ray, the displacement d strictly straddles zero on the two parameter faces, and d_λ > alpha > 0. Each initial radius x has one parameter Λ(x) for a closed orbit.
 
+* With criterion graph the verifier reports a parameter enclosure on each segment and requires exact adjacency. It makes no claim about the slope.
 * The default criterion monotone requires adjacent segments and strict, consistent signs of d_x(x,Λ(x)). The reported stability follows from positivity of the radial return derivative.
 * With criterion one_maximum the end segments require d_x < 0 and d_x > 0 respectively. A segment that cannot exclude a critical point must have d_xx(x,Λ(x)) > 0. At any critical point the derivative of d_x along the branch equals d_xx. Therefore there is exactly one critical point and Λ has a nondegenerate maximum there. A local positive_curvature verdict by itself does not assert the existence of a critical point.
 

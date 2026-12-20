@@ -196,3 +196,55 @@ fn perturbed_face_coverage() {
     assert_eq!(before["s"], json!([["450/1000", "459/1000"]]));
     assert_eq!(before["q"], json!([["-1/1000000", "1/1000000"]]));
 }
+
+#[test]
+#[ignore = "18 independent errors on the inner graph and outer branch"]
+fn perturbed_polar_cover() {
+    for name in ["graphe", "pente"] {
+        let d = data(&format!("robuste/{name}"));
+        test_field(&d);
+        assert_eq!(d["coefficient_radius"], "1/1000000000");
+        assert_eq!(d["box"], json!([["-1/10000", "1/10000"]]));
+        let r = call("return_branch", &d).unwrap();
+        assert_eq!(r["proved"], true);
+        assert_eq!(r["coefficient_radius"], d["coefficient_radius"]);
+        let rows = r["segments"].as_array().unwrap();
+        let start = &rows.first().unwrap()["segment"][0];
+        let end = &rows.last().unwrap()["segment"][1];
+        if name == "graphe" {
+            assert_eq!(start, "2/125");
+            assert_eq!(end, "13/50");
+            assert_eq!(r["criterion"], "graph");
+            assert_eq!(rows[57]["segment"][1], "31/125");
+            for (i, s) in rows.iter().enumerate() {
+                if i < 58 {
+                    assert!(s["lambda"][0].as_f64().unwrap() > -5e-9);
+                    assert!(s["lambda"][1].as_f64().unwrap() < 5e-9);
+                }
+                assert!(s["lambda"][0].as_f64().unwrap() > -1e-8);
+                assert!(s["lambda"][1].as_f64().unwrap() < 1e-8);
+            }
+        } else {
+            assert_eq!(start, "13/50");
+            assert_eq!(end, "9/20");
+            assert_eq!(r["stability"], "repelling");
+            assert!(rows.last().unwrap()["lambda"][1].as_f64().unwrap() < -1e-6);
+        }
+    }
+}
+
+#[test]
+fn inner_parameter_cutoff() {
+    if common::data_root("q03-suite-k4").is_none() {
+        return;
+    }
+    let d = data("robuste/cible");
+    test_field(&d);
+    assert_eq!(d["coefficient_radius"], "1/1000000000");
+    assert_eq!(d["box"], json!([["-1/200000000", "1/200000000"]]));
+    let r = call("return_branch", &d).unwrap();
+    assert_eq!(r["proved"], true);
+    let rows = r["segments"].as_array().unwrap();
+    assert_eq!(rows.first().unwrap()["segment"][0], "31/125");
+    assert_eq!(rows.last().unwrap()["segment"][1], "13/50");
+}

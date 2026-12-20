@@ -68,20 +68,44 @@ fn pure_dilation_passes_covering_but_cannot_prove_strict_slope() {
     assert_eq!(s["proved"], false);
     assert_eq!(out["proved"], false);
     assert_eq!(out["stability"], "unresolved");
+    let mut flat = branch("0");
+    flat["criterion"] = json!("graph");
+    let graph = call("return_branch", &flat).unwrap();
+    assert_eq!(graph["proved"], true);
+    assert_eq!(graph["criterion"], "graph");
+    assert!(graph.get("stability").is_none());
+    contains(&graph["segments"][0], "lambda", 0.0);
 }
 
 #[test]
-fn branch_requires_strict_margins_and_unperturbed_coefficients() {
+fn branch_requires_strict_margins_and_nonnegative_width() {
     for (key, value, reason) in [
         ("alpha", json!("0"), "positive parameter margin"),
         ("lambda0", json!("-1/500"), "interior reference"),
         ("lambda0", json!("1/500"), "interior reference"),
-        ("coefficient_radius", json!("1/1000000000"), "zero coefficient radius"),
+        ("coefficient_radius", json!("-1/1000000000"), "negative coefficient radius"),
     ] {
         let mut input = branch("-1/10");
         input[key] = value;
         let err = call("return_branch", &input).unwrap_err();
         assert!(err.contains(reason), "{key}: {err}");
+    }
+}
+
+#[test]
+fn perturbed_radial_branch_encloses_moved_parameter() {
+    let mut d = branch("-1/10");
+    d["coefficient_radius"] = json!("1/1000000000");
+    let r = call("return_branch", &d).unwrap();
+    assert_eq!(r["proved"], true);
+    let s = &r["segments"][0];
+    assert_eq!(s["compensated"], false);
+    assert_eq!(s["focal_intersection"], false);
+    for x in [0.1, 0.101] {
+        for t in [-1e-9, 1e-9] {
+            // Moving both diagonal linear coefficients translates lambda.
+            contains(s, "lambda", 0.1 * x * x - t);
+        }
     }
 }
 
