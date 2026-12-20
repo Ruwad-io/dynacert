@@ -525,7 +525,7 @@ impl Chart {
 }
 
 /// f = L_w (F(c_v + M_v Z) − c_w) on a box Z: naive enclosure ∩ mean-value enclosure.
-fn image<M: CoverMap>(map: &M, cv: &Chart, cw: &Chart, z: &[Iv]) -> Vec<Iv> {
+pub(crate) fn image<M: CoverMap>(map: &M, cv: &Chart, cw: &Chart, z: &[Iv]) -> Vec<Iv> {
     let n = map.dim();
     let raw = |zz: &[Iv]| -> (Vec<Iv>, Vec<Iv>) {
         let x = cv.point(zz);
@@ -554,7 +554,12 @@ fn image<M: CoverMap>(map: &M, cv: &Chart, cw: &Chart, z: &[Iv]) -> Vec<Iv> {
 }
 
 /// Proves pred (returns a margin > 0 when proved) on the box, bisecting the free coordinates. Some(min margin).
-fn prove(z: Vec<Iv>, free: &[usize], depth: usize, pred: &(dyn Fn(&[Iv]) -> Option<f64> + Sync)) -> Option<f64> {
+pub(crate) fn prove(
+    z: Vec<Iv>,
+    free: &[usize],
+    depth: usize,
+    pred: &(dyn Fn(&[Iv]) -> Option<f64> + Sync),
+) -> Option<f64> {
     if let Some(m) = pred(&z) {
         return Some(m);
     }
@@ -576,7 +581,7 @@ fn prove(z: Vec<Iv>, free: &[usize], depth: usize, pred: &(dyn Fn(&[Iv]) -> Opti
 }
 
 /// Floating value of f at a point of the cube (for the choice of the signs s_i; not part of the proof).
-fn image_f<M: CoverMap>(map: &M, cv: &Chart, cw: &Chart, z: &[f64]) -> Vec<f64> {
+pub(crate) fn image_f<M: CoverMap>(map: &M, cv: &Chart, cw: &Chart, z: &[f64]) -> Vec<f64> {
     let n = map.dim();
     let x: Vec<f64> = (0..n).map(|i| cv.c[i] + (0..n).map(|j| cv.m[i][j] * z[j]).sum::<f64>()).collect();
     let y = map.step_f(&x);
