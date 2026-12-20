@@ -38,6 +38,8 @@ pub const COMMANDS: &[&str] = &[
     "witness",
     "return_map",
     "return_folds",
+    "return_branch",
+    "polar_barrier",
     "section",
     "lean_emul",
     "twist_cones",
@@ -47,6 +49,8 @@ pub const COMMANDS: &[&str] = &[
     "mh_cells",
     "focal_rank",
     "focal_curve",
+    "origin_slope",
+    "equilibrium_indices",
     "walls",
     "orbits",
     "tubes",
@@ -99,7 +103,21 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         // certified first-return map around a focus (dynacert::flow::polar)
         "return_map" => return_(d),
         "return_folds" => return_folds(d),
-        "section" => crate::flow::section::section_json(d),
+        "return_branch" => {
+            std::panic::catch_unwind(|| crate::flow::polar::branch::call(d)).map_err(|_| "polar arithmetic failure")?
+        }
+        "polar_barrier" => {
+            std::panic::catch_unwind(|| crate::flow::polar::barrier::call(d)).map_err(|_| "polar arithmetic failure")?
+        }
+        "section" | "separatrix_loop" => {
+            let driver =
+                if name == "section" { crate::flow::section::section_json } else { crate::separatrix::call_json };
+            let mut out = driver(d)?;
+            if let Some(widths) = d["problem"].get("cubic_radii") {
+                out["cubic_radii"] = widths.clone();
+            }
+            Ok(out)
+        }
         "lean_emul" => crate::lean_emul::call_json(d, &crate::lean_emul::Rules::standard()),
         // certified cones of a twist map (conservative case, criterion C-K)
         "twist_cones" => crate::twist_cones::call_json(d),
@@ -111,7 +129,7 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         // certified exclusion of periodic orbits away from holes and at infinity, any dimension (THEORIE-EX)
         "exclusion" => crate::exclusion::call_json(d),
         "exclusion_judge" => crate::exclusion::judge_json(d),
-        "separatrix_loop" => crate::separatrix::call_json(d),
+
         // tube of lemma TL along a trajectory arc, judged exactly (THEORIE-PONT)
         "passage_tube" => crate::passage::call_json(d),
         // exact invariant ellipsoid around an attracting equilibrium of a quadratic field (THEORIE-PONT §8)
@@ -142,6 +160,9 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         "focal_rank" => crate::focal::call_json(d, &crate::focal::Rules::standard()),
         // exact focal values along a rational curve, Newton polygon, certified small cycles (MIN-8)
         "focal_curve" => crate::focal::curve_json(d),
+        "origin_slope" => crate::focal::origin::call(d),
+        "equilibrium_indices" => std::panic::catch_unwind(|| crate::focal::equilibrium_indices::call_json(d))
+            .map_err(|_| "equilibrium arithmetic failure")?,
         // floating-point wall margins of a tube in dimension n (search layer, not a proof)
         "walls" => crate::walls::call_json(d),
         // floating-point orbit search: Poincaré returns, saddle periodic orbits, homoclinic points (not a proof)
@@ -442,6 +463,7 @@ pub fn degenerate(d: &Value) -> Result<Value, String> {
     Ok(json!({
         "ok": r.ok, "k": wall.k, "N": wall.n, "rho": f(&r.rho), "rho0": f(&r.rho0), "rho0_r": f(&r.rho0_r), "G": r.gsup.to_f64(),
         "C": r.c.to_f64(), "eps": r.eps.to_f64(), "defect": r.defect.to_f64(), "remainder": r.remainder.to_f64(),
+        "eps_margin": r.eps_margin.to_f64(), "wall_norm_lower": f(&r.wall_norm_lower),
         "pi_error": r.pi_error.to_f64(), "sign": r.sign, "center_value": r.center_value, "outcome": r.outcome,
         "cells": r.cells, "series_seconds": r.series_seconds, "D_s": r.coeffs, "seconds": t0.elapsed().as_secs_f64()
     }))
@@ -470,6 +492,28 @@ pub fn scale(d: &Value) -> Result<Value, String> {
 
 // ---------- certified first return (dynacert::flow) ----------
 
+pub(crate) type AffineTerm = ((usize, usize), Rational, Rational);
+pub(crate) fn affine_terms(v: &Value) -> Result<Vec<AffineTerm>, String> {
+    let mut out = vec![];
+    for t in v.as_array().ok_or("polynomial: list expected")? {
+        let e = t[0].as_array().ok_or("polynomial: exponents expected")?;
+        if e.len() != 2 {
+            return Err("polar return: two exponents expected".into());
+        }
+        let (i, j) = (e[0].as_u64().ok_or("exponent")? as usize, e[1].as_u64().ok_or("exponent")? as usize);
+        // The second variational equation forms products of three polar monomials.
+        if i.checked_add(j).and_then(|d| d.checked_add(1)).and_then(|d| d.checked_mul(3)).is_none() {
+            return Err("polar return: degree overflow".into());
+        }
+        let c = qs(&t[1])?;
+        if c.len() != 2 {
+            return Err("polar return: affine coefficient of length 2 expected".into());
+        }
+        out.push(((i, j), c[0].clone(), c[1].clone()));
+    }
+    Ok(out)
+}
+
 /// RP-Φ (THEORIE-RETOUR §7 quater) for UF-K (K4), one parameter (m = 1): no fold (F = ∂_sF = 0) of the displacement
 /// F(s, λ) of the polar return with s in the segments and λ in the box Q. Input: as `return_map` with m = 1, plus
 /// "lambda0" (rational in Q) and "alpha" (rational > 0). Hypothesis, certified elsewhere and stated in the output:
@@ -496,27 +540,7 @@ fn return_folds(d: &Value) -> Result<Value, String> {
     if lam0 < pv[0].0 || lam0 > pv[0].1 {
         return Err("return_folds: lambda0 outside the box".into());
     }
-    let terms = |v: &Value| -> Result<Vec<((usize, usize), Rational, Rational)>, String> {
-        let mut out = vec![];
-        for t in v.as_array().ok_or("polynomial: list expected")? {
-            let e = t[0].as_array().ok_or("polynomial: exponents expected")?;
-            if e.len() != 2 {
-                return Err("return_folds: two exponents expected".into());
-            }
-            let (i, j) = (e[0].as_u64().ok_or("exponent")? as usize, e[1].as_u64().ok_or("exponent")? as usize);
-            // The second variational equation forms products of three polar monomials.
-            if i.checked_add(j).and_then(|d| d.checked_add(1)).and_then(|d| d.checked_mul(3)).is_none() {
-                return Err("return_folds: degree overflow".into());
-            }
-            let c = qs(&t[1])?;
-            if c.len() != 2 {
-                return Err("return_folds: affine coefficient of length 2 expected".into());
-            }
-            out.push(((i, j), c[0].clone(), c[1].clone()));
-        }
-        Ok(out)
-    };
-    let (tp, tq) = (terms(&d["P"])?, terms(&d["Q"])?);
+    let (tp, tq) = (affine_terms(&d["P"])?, affine_terms(&d["Q"])?);
     // the polar return with λ in [l1, l2] (exact rationals, outward rounding of c0 + c1 λ)
     let ret = |l1: &Rational, l2: &Rational| -> Result<crate::flow::Return, String> {
         let at = |t: &[((usize, usize), Rational, Rational)]| -> Vec<((usize, usize), Iv)> {

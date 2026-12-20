@@ -343,6 +343,16 @@ pub fn complex_form<K: Field>(
 /// Focal values V_1..V_kmax (duals) by the recurrence of F = z w + …; the field is divided by i:
 /// z' = z + Σ A z^p w^q, w' = −w + Σ B z^q w^p with A = −i a, B = −i ā.
 pub fn focal_values<K: Field>(coef: &[Vec<Dual<K>>], m: usize, kmax: usize) -> Option<Vec<Dual<K>>> {
+    Some(focal_form(coef, m, kmax)?.0)
+}
+
+/// Retain the polynomial as well as its resonant coefficients, so a
+/// validated flow can bound the two remaining homogeneous error terms.
+pub(crate) fn focal_form<K: Field>(
+    coef: &[Vec<Dual<K>>],
+    m: usize,
+    kmax: usize,
+) -> Option<(Vec<Dual<K>>, Vec<Vec<Dual<K>>>)> {
     let mi = -K::i();
     let deg = coef.len() - 1;
     let a: Vec<Vec<Dual<K>>> = coef.iter().map(|r| r.iter().map(|x| x.scale(mi.clone())).collect()).collect();
@@ -383,7 +393,7 @@ pub fn focal_values<K: Field>(coef: &[Vec<Dual<K>>], m: usize, kmax: usize) -> O
             }
         }
     }
-    Some(v)
+    Some((v, f))
 }
 
 /// Ranks of the first k rows, k = 1.., mod p (reduced row echelon form).
@@ -1092,3 +1102,6 @@ pub fn curve_json(d: &Value) -> Result<Value, String> {
                       polynomial has simple positive roots (THEORIE-MINORATION MIN-8); requires c_K(λ(0)) ≠ 0"
     }))
 }
+
+pub mod equilibrium_indices;
+pub(crate) mod origin;

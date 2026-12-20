@@ -1295,9 +1295,39 @@ pub fn problem_field(d: &serde_json::Value) -> Result<(Field, usize, Vec<(Ration
     if field.len() != n {
         return Err("the field must have n components".into());
     }
+    // Optional independent coefficient uncertainty, per homogeneous
+    // degree. Fixed for each trajectory, uniformly enclosed by Iv. This
+    // includes absent monomials; the origin is unchanged. The symmetric
+    // radii are also correct for the negated field used in backward time.
+    let mut errors = vec![];
+    if let Some(v) = d.get("cubic_radii") {
+        if n != 2 || na != 0 || d.get("denominator").is_some() || v.as_array().map(Vec::len) != Some(3) {
+            return Err("cubic_radii requires a planar polynomial and three radii".into());
+        }
+        for degree in 1..=3 {
+            let width = q(&v[degree - 1])?;
+            if width < 0 {
+                return Err("negative coefficient radius".into());
+            }
+            let hi = Iv::from_q(&width).hi;
+            for i in 0..=degree {
+                let mut powers = vec![0; n + m];
+                powers[0] = i;
+                powers[1] = degree - i;
+                errors.push((powers, Iv { lo: -hi, hi }));
+            }
+        }
+    }
     let mut num = vec![];
     for comp in field {
-        num.push(poly(comp)?);
+        let p = poly(comp)?;
+        if errors.is_empty() {
+            num.push(p);
+        } else {
+            let mut terms = super::jet::monomials(&p);
+            terms.extend(errors.iter().cloned());
+            num.push(super::jet::from_(n + m, &terms));
+        }
     }
     for _ in 0..m {
         num.push(super::jet::from_(n + m + na, &[]));
@@ -1479,6 +1509,70 @@ pub fn section_json(d: &serde_json::Value) -> Result<serde_json::Value, String> 
                 "integrations": r.integrations,
                 "transversality": "proved",
             }))
+        }
+        // Planar exclusion by the Jordan curve theorem. A trajectory
+        // joining two different points of a transverse straight segment
+        // rules out any cycle meeting the closed segment between them.
+        // Each rational node must land strictly beyond the following one,
+        // uniformly in the parameters. There is no spatial subdivision.
+        "arc_chain" => {
+            use rayon::prelude::*;
+            if n != 2 || k != 1 || s.len() != 1 || !(tmax > 0. && tmax.is_finite()) {
+                return Err("planar arc chain on one segment expected".into());
+            }
+            for b in [&sd["piece"], &d["s"], &d["q"]] {
+                for pair in b.as_array().ok_or("interval list")? {
+                    if pair.as_array().map(Vec::len) != Some(2) || q(&pair[0])? > q(&pair[1])? {
+                        return Err("ordered intervals required".into());
+                    }
+                }
+            }
+            for (p, (lo, hi)) in d["q"].as_array().unwrap().iter().zip(&pbox) {
+                if q(&p[0])? < *lo || q(&p[1])? > *hi {
+                    return Err("outside parameter box".into());
+                }
+            }
+            let mut nodes =
+                d["nodes"].as_array().ok_or("nodes expected")?.iter().map(q).collect::<Result<Vec<_>, _>>()?;
+            if nodes.first() != Some(&q(&d["s"][0][0])?) {
+                return Err("first node must start the segment".into());
+            }
+            nodes.push(q(&d["s"][0][1])?);
+            if nodes.windows(2).any(|p| p[0] >= p[1]) {
+                return Err("strictly increasing chain required".into());
+            }
+            let (gi, der) = sec.prepare(&c, &s, &qb)?;
+            let dep = Displacement {
+                field: &c,
+                der: &der,
+                sec: &sec,
+                s: s.clone(),
+                gi,
+                q: qb,
+                tmax,
+                rules: Rules::standard(),
+                memo: Default::default(),
+            };
+            let arcs: Vec<_> = nodes
+                .par_windows(2)
+                .map(|p| {
+                    let u = Iv::from_q(&p[0]);
+                    let distance = Iv::from_q(&Rational::from(&p[1] - &p[0]));
+                    let mut out = json!({"start":p[0].to_string(),"target":p[1].to_string(),"proved":false});
+                    if let Ok(Eval::Val(f, _, _)) =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dep.compute_raw(&[u])))
+                    {
+                        let gap = f[0].sub(&distance);
+                        out["displacement"] = json!([f[0].lo, f[0].hi]);
+                        out["clearance"] = json!(gap.lo);
+                        out["proved"] = json!(gap.lo > 0.);
+                    }
+                    out
+                })
+                .collect();
+            let ok = arcs.iter().all(|a| a["proved"] == true);
+            Ok(json!({"task":"arc_chain","arcs":arcs,"outcome":if ok{"proved"}else{"not_concluded"},
+                "bound":if ok{Some(0)}else{None},"transversality":"proved"}))
         }
         "monotone_exclusion" => {
             let i = d["component"].as_u64().unwrap_or(0) as usize;

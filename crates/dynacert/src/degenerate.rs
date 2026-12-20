@@ -140,66 +140,92 @@ impl Trig {
     }
     /// Product truncated to the kept set `lim` (nal = number of variables ℓ, ε).
     pub fn times_n(&self, o: &Trig, lim: Lim, nal: usize) -> Trig {
+        // Group by parameter monomial before taking any trigonometric products.
+        // For a linear perturbation jet, every epsilon-epsilon block vanishes
+        // in the quotient. A dense scratch array is only needed for a single
+        // pair of blocks, indexed by theta degree, frequency and sine/cosine.
+        let blocks = |p: &Trig, half: bool| {
+            let mut out = BTreeMap::<u128, Vec<(usize, usize, bool, Iv)>>::new();
+            for (&key, &value) in &p.t {
+                let v = if half { value.mul(&Iv::point(0.5)) } else { value };
+                out.entry(key & MASK_AL).or_default().push((
+                    (key & 255) as usize,
+                    ((key >> 9) & 255) as usize,
+                    key & 256 != 0,
+                    v,
+                ));
+            }
+            for block in out.values_mut() {
+                block.sort_unstable_by_key(|&(a, b, g, _)| (a, b, g));
+            }
+            out
+        };
+        let left = blocks(self, true);
+        let right = blocks(o, false);
         let mut z = Trig::zero();
-        let half = Iv { lo: 0.5, hi: 0.5 };
-        let v1: Vec<(u128, Iv)> = self.t.iter().map(|(k, c)| (*k, c.mul(&half))).collect();
-        let v2: Vec<(u128, Iv)> = o.t.iter().map(|(k, c)| (*k, *c)).collect();
-        for (k1, c1) in &v1 {
-            let (a1, g1, b1) = ((k1 & 0xff) as u16, ((k1 >> 8) & 1) as u8, ((k1 >> 9) & 0xff) as u16);
-            let al1 = k1 & MASK_AL;
-            for (k2, c2) in &v2 {
-                // no carry: each exponent of a kept product is < 32 (checked by `carry_free` before the products)
-                let al = al1 + (k2 & MASK_AL);
+        let mut sums = vec![];
+        for (&l, xs) in &left {
+            for (&r, ys) in &right {
+                assert!((0..nal).all(|i| expo(l, i) + expo(r, i) <= EMASK as usize), "parameter exponent exceeds key");
+                let al = l + r;
                 if !keep_k(al, nal, lim) {
                     continue;
                 }
-                let (a2, g2, b2) = ((k2 & 0xff) as u16, ((k2 >> 8) & 1) as u8, ((k2 >> 9) & 0xff) as u16);
-                let a = a1 + a2;
-                let c = c1.mul(c2);
-                let (s, d) = (b1 + b2, b1 as i32 - b2 as i32);
-                let (dabs, neg) = (d.unsigned_abs() as u16, d < 0);
-                let base = |g: u8, b: u16| -> u128 { (a as u128) | ((g as u128) << 8) | ((b as u128) << 9) | al };
-                match (g1, g2) {
-                    (0, 0) => {
-                        z.add_k(base(0, dabs), c);
-                        z.add_k(base(0, s), c);
-                    }
-                    (1, 1) => {
-                        z.add_k(base(0, dabs), c);
-                        z.add_k(base(0, s), c.neg());
-                    }
-                    (1, 0) => {
-                        // sin b1 cos b2 = ½[sin(b1+b2) + sin(b1−b2)]
-                        z.add_k(base(1, s), c);
-                        if dabs > 0 {
-                            z.add_k(base(1, dabs), if neg { c.neg() } else { c });
+                let height = xs.last().unwrap().0 + ys.last().unwrap().0 + 1;
+                let width = xs.iter().map(|x| x.1).max().unwrap() + ys.iter().map(|y| y.1).max().unwrap() + 1;
+                assert!(height <= 256 && width <= 256, "trigonometric degree exceeds key");
+                let stride = 2 * width;
+                sums.clear();
+                sums.resize(height * stride, Iv::zero());
+                for &(a, b, sin_x, x) in xs {
+                    for &(c, d, sin_y, y) in ys {
+                        let row = (a + c) * stride;
+                        let v = x.mul(&y);
+                        let sine = sin_x != sin_y;
+                        let sum = row + 2 * (b + d) + usize::from(sine);
+                        sums[sum] = if sin_x && sin_y { sums[sum].sub(&v) } else { sums[sum].add(&v) };
+                        if !sine || b != d {
+                            let diff = row + 2 * b.abs_diff(d) + usize::from(sine);
+                            sums[diff] =
+                                if sine && ((b < d) == sin_x) { sums[diff].sub(&v) } else { sums[diff].add(&v) };
                         }
                     }
-                    _ => {
-                        // cos b1 sin b2 = ½[sin(b1+b2) − sin(b1−b2)]
-                        z.add_k(base(1, s), c);
-                        if dabs > 0 {
-                            z.add_k(base(1, dabs), if neg { c } else { c.neg() });
-                        }
+                }
+                for (idx, &value) in sums.iter().enumerate() {
+                    if value.lo != 0.0 || value.hi != 0.0 {
+                        let key = al | ((idx / stride) as u128) | (((idx % stride) as u128) << 8);
+                        z.add_k(key, value);
                     }
                 }
             }
         }
         z
     }
+    // Do not let randomized hash iteration order change the endpoints of
+    // interval sums in a certificate or a replay through a different frontend.
+    fn ordered(&self) -> Vec<(&u128, &Iv)> {
+        let mut terms: Vec<_> = self.t.iter().collect();
+        terms.sort_unstable_by_key(|&(key, _)| *key);
+        terms
+    }
+
     /// ∫_0^θ, with intervals.
     pub fn integrate(&self, nal: usize) -> Trig {
         let mut z = Trig::zero();
-        for (k, c) in &self.t {
+        let mut primitives = HashMap::new();
+        for (k, c) in self.ordered() {
             let (a, g, b, al) = unpack(*k, nal);
             if b == 0 {
                 z.add_to(a + 1, 0, 0, al, c.mul(&iv(&Rational::from((1, a as u32 + 1)))));
                 continue;
             }
-            let mut prim = vec![];
-            primitive(a, g, b, &Rational::from(1), &mut prim);
-            for (a2, g2, b2, c2) in prim {
-                let v = iv(&c2).mul(c);
+            let prim = primitives.entry((a, g, b)).or_insert_with(|| {
+                let mut terms = vec![];
+                primitive(a, g, b, &Rational::from(1), &mut terms);
+                terms.into_iter().map(|(a2, g2, b2, c2)| (a2, g2, b2, iv(&c2))).collect::<Vec<_>>()
+            });
+            for &(a2, g2, b2, c2) in prim.iter() {
+                let v = c2.mul(c);
                 if a2 == 0 && g2 == 0 {
                     z.add_to(0, 0, 0, al.clone(), v.neg());
                 }
@@ -211,7 +237,7 @@ impl Trig {
     /// Derivative in θ.
     pub fn derive(&self, nal: usize) -> Trig {
         let mut z = Trig::zero();
-        for (k, c) in &self.t {
+        for (k, c) in self.ordered() {
             let (a, g, b, al) = unpack(*k, nal);
             if a > 0 {
                 z.add_to(a - 1, g, b, al.clone(), c.mul(&Iv::from_i64(a as i64)));
@@ -236,6 +262,9 @@ impl Trig {
             let mut t = iv_abs_upper(c) * two_pi_hi.clone().pow(a as i32);
             let mut de = 0usize;
             for (i, e) in al[1..].iter().enumerate() {
+                if *e == 0 {
+                    continue;
+                }
                 t *= h[i].clone().pow(*e as i32);
                 de += *e as usize;
             }
@@ -246,7 +275,7 @@ impl Trig {
     /// Value at θ = 2π: (power of 2π, α) ↦ coefficient (interval).
     pub fn at_2pi(&self, nal: usize) -> BTreeMap<(u16, Al), Iv> {
         let mut z: BTreeMap<(u16, Al), Iv> = BTreeMap::new();
-        for (k, c) in &self.t {
+        for (k, c) in self.ordered() {
             let (a, g, _b, al) = unpack(*k, nal);
             if g == 1 {
                 continue;
@@ -291,6 +320,7 @@ pub struct Field {
 fn shifted(c: &PolQ, qc: &[Rational], m: usize) -> Vec<(Al, Rational)> {
     let mut z: BTreeMap<Al, Rational> = BTreeMap::new();
     for (e, coef) in c {
+        assert!(e.iter().all(|&a| a <= EMASK as usize), "parameter exponent exceeds key");
         // Π (qc_i + ε_i)^{e_i}
         let mut terms: Vec<(Vec<u8>, Rational)> = vec![(vec![0; m], coef.clone())];
         for i in 0..m {
@@ -495,7 +525,6 @@ pub fn expand_fn(ch: &Field, qc: &[Rational], n: usize, nl: usize, nq: usize, fn
         uj
     };
     let mut u: Vec<Trig> = vec![Trig::zero(); n + 1];
-    let mut up: Vec<Trig> = vec![Trig::zero(); n + 1];
     {
         let mut fact = Rational::from(1);
         for k in 0..=nl {
@@ -511,7 +540,6 @@ pub fn expand_fn(ch: &Field, qc: &[Rational], n: usize, nl: usize, nq: usize, fn
             let u1 = solve_order(&Trig::zero(), Some(&one), nl, nal);
             u[1] = correct(&Trig::zero(), Some(&one), u1);
         }
-        up[1] = u[1].derive(nal);
     }
     // pw[k][j] = [r^k]_{r0^j}, k = 1..kmax
     let mut pw: Vec<Vec<Trig>> = vec![vec![Trig::zero(); n + 1]; kmax + 1];
@@ -523,8 +551,15 @@ pub fn expand_fn(ch: &Field, qc: &[Rational], n: usize, nl: usize, nq: usize, fn
             }
             let mut s = Trig::zero();
             for i in 1..=(j - k + 1) {
+                if k == 2 && i > j - i {
+                    break;
+                }
                 if !u[i].is_null() && !pw[k - 1][j - i].is_null() {
-                    s.plus(&u[i].times_n(&pw[k - 1][j - i], lim, nal));
+                    let product = u[i].times_n(&pw[k - 1][j - i], lim, nal);
+                    s.plus(&product);
+                    if k == 2 && i < j - i {
+                        s.plus(&product);
+                    }
                 }
             }
             pw[k][j] = s;
@@ -535,13 +570,8 @@ pub fn expand_fn(ch: &Field, qc: &[Rational], n: usize, nl: usize, nq: usize, fn
                 h.plus(&a[k].times_n(&pw[k][j], lim, nal));
             }
             if !b[k].is_null() && j >= k {
-                // [r^{k−1} r']_j = Σ_i [r^{k−1}]_{j−i} u_i'
-                let mut s = Trig::zero();
-                for i in 1..=(j - (k - 1)) {
-                    if !up[i].is_null() && !pw[k - 1][j - i].is_null() {
-                        s.plus(&up[i].times_n(&pw[k - 1][j - i], lim, nal));
-                    }
-                }
+                // [r^{k−1} r']_j = ([r^k]_j)' / k, also in the truncated parameter algebra.
+                let s = pw[k][j].derive(nal).times_q(&Rational::from((1, k)));
                 if !s.is_null() {
                     h.plus(&b[k].times_n(&s, lim, nal).times_q(&Rational::from(-1)));
                 }
@@ -555,7 +585,6 @@ pub fn expand_fn(ch: &Field, qc: &[Rational], n: usize, nl: usize, nq: usize, fn
             let width = uj.t.values().map(|c| c.hi - c.lo).fold(0.0f64, f64::max);
             eprintln!("j {} terms {} theta^max {} max width {:e} h {}", j, uj.t.len(), tmax, width, h.t.len());
         }
-        up[j] = uj.derive(nal);
         u[j] = uj;
         pw[1][j] = u[j].clone();
     }
@@ -1011,6 +1040,23 @@ pub fn error_bound(dev: &Expansion, h: &[Rational], lmax: &Rational, rc: &Ration
     None
 }
 
+/// Improved Cauchy constant for derivative order s = 2k + 1.
+/// Integrate the absolute kernel on |z| = R instead of taking the maximum
+/// on a circle about r. For t = rho/R, the mean of |1-t exp(i theta)|^(-2k-2)
+/// equals sum_{j=0}^k binom(k,j)^2 t^(2j) / (1-t^2)^(2k+1), by Parseval.
+/// This is the factor relative to s!/(R-rho)^s.
+fn cauchy_factor(k: usize, rho: &Rational, rc: &Rational) -> Rational {
+    assert!(*rho > 0 && rho < rc);
+    let t = Rational::from(rho / rc);
+    let t2 = t.clone().pow(2);
+    let mut p = Rational::new();
+    for j in (0..=k).rev() {
+        p *= &t2;
+        p += crate::arith::binom(k, j).pow(2);
+    }
+    p / (t + Rational::from(1)).pow((2 * k + 1) as i32)
+}
+
 /// Wall parameters.
 pub struct Wall {
     pub k: usize,
@@ -1045,6 +1091,7 @@ pub struct WallReport {
     pub series_seconds: f64,
     /// bound of the ε-dependent part of the wall polynomial, put into the margin (m > 6 only)
     pub eps_margin: Rational,
+    pub wall_norm_lower: Rational,
 }
 
 fn empty(outcome: &str) -> WallReport {
@@ -1066,6 +1113,7 @@ fn empty(outcome: &str) -> WallReport {
         coeffs: vec![],
         series_seconds: 0.0,
         eps_margin: Rational::new(),
+        wall_norm_lower: Rational::new(),
     }
 }
 
@@ -1074,7 +1122,8 @@ pub fn verify(ch: &Field, qc: &[Rational], h: &[Rational], lam: (&Rational, &Rat
     let m = ch.m;
     let s = 2 * wall.k + 1;
     assert!(wall.n >= s, "N ≥ 2k + 1");
-    assert!(wall.rho < wall.rc, "ρ < R'");
+    assert!(wall.rho > 0 && wall.rho < wall.rc, "0 < ρ < R'");
+    assert!(h.iter().all(|x| *x >= 0) && lam.0 <= lam.1, "invalid parameter box");
     let lmax = std::cmp::max(lam.0.clone().abs(), lam.1.clone().abs());
     let t0 = std::time::Instant::now();
     let dev = expand_fn(ch, qc, wall.n, wall.nl, wall.nq, wall.fn2);
@@ -1091,7 +1140,9 @@ pub fn verify(ch: &Field, qc: &[Rational], h: &[Rational], lam: (&Rational, &Rat
     for i in 1..=s {
         fs *= i as u64;
     }
-    let remainder = high(&((&err.eps * Rational::from(fs)) / Rational::from(&wall.rc - &wall.rho).pow(s as i32)));
+    let factor = cauchy_factor(wall.k, &wall.rho, &wall.rc);
+    let remainder =
+        high(&((&err.eps * Rational::from(fs) * factor) / Rational::from(&wall.rc - &wall.rho).pow(s as i32)));
     let (pi, epi) = rational_pi();
     let (pi_lo, pi_hi) = (Rational::from(&pi - &epi), Rational::from(&pi + &epi));
     let rho = wall.rho.clone();
@@ -1216,6 +1267,20 @@ pub fn verify(ch: &Field, qc: &[Rational], h: &[Rational], lam: (&Rational, &Rat
         }
     }
     let margin = Rational::from(&remainder + &pi_error) + &rap.eps_margin;
+    rap.wall_norm_lower = v0.abs() - &margin;
+    for (e, c) in &mons {
+        if e.iter().any(|&a| a > 0) {
+            let mut term = c.clone().abs();
+            for (bound, &a) in bounds.iter().zip(e) {
+                term *= bound.clone().pow(a as i32);
+            }
+            rap.wall_norm_lower -= term;
+        }
+    }
+    if *lam.0 <= 0 && *lam.1 >= 0 && mons.get(&vec![0; nvar]).is_some_and(|x| x.clone().abs() <= margin) {
+        rap.outcome = "nonpositive wall margin at center".into();
+        return rap;
+    }
     let mut list: Vec<(Vec<usize>, Rational)> =
         mons.iter().map(|(e, c)| (e.clone(), Rational::from(c * sign))).collect();
     list.push((vec![0; nvar], -margin));
@@ -1306,6 +1371,42 @@ mod tests {
         s.insert((2, 1), un(-1));
         s.insert((0, 3), un(-1));
         Field { m: 0, p, s }
+    }
+
+    #[test]
+    fn cauchy_order_thirteen() {
+        let factor = cauchy_factor(6, &Rational::from((1, 40)), &Rational::from((1, 10)));
+        assert_eq!(factor, Rational::from((283872516, 1220703125)));
+    }
+
+    #[test]
+    fn truncated_trig_block_product() {
+        // theta sin(2 theta) epsilon_1 multiplied by
+        // theta^2 [cos(3 theta) + sin(3 theta)] (lambda + epsilon_2).
+        let mut a = Trig::zero();
+        let mut b = Trig::zero();
+        a.add_q(1, 1, 2, vec![0, 1, 0], Rational::from(1));
+        for g in [0, 1] {
+            for al in [vec![1, 0, 0], vec![0, 0, 1]] {
+                b.add_q(2, g, 3, al, Rational::from(1));
+            }
+        }
+        for product in [a.times_n(&b, (1, 1), 3), b.times_n(&a, (1, 1), 3)] {
+            assert_eq!(product.t.len(), 4);
+            for (g, freq, expected) in [(0, 1, 0.5), (0, 5, -0.5), (1, 1, -0.5), (1, 5, 0.5)] {
+                let v = product.t[&packed(3, g, freq, &[1, 1, 0])];
+                assert!(v.lo <= expected && expected <= v.hi && v.hi - v.lo < 1e-12);
+            }
+        }
+        assert!(a.times_n(&b, (0, 1), 3).is_null());
+    }
+
+    #[test]
+    #[should_panic(expected = "parameter exponent exceeds key")]
+    fn block_product_never_carries_into_the_next_exponent() {
+        let a = Trig::constant(vec![0, 31, 0], Rational::from(1));
+        let b = Trig::constant(vec![0, 1, 0], Rational::from(1));
+        a.times_n(&b, WITHOUT, 3);
     }
 
     #[test]

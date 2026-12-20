@@ -8,6 +8,10 @@
 //! `count`: exact number of zeros of d on [a, b] (cycles crossing this segment of the ray, all simple), by
 //! splitting: piece without zero (0 ∉ d(J), directly or by the mean-value form d(m) + d'(J)(J − m)), or strictly
 //! monotone piece with interval Newton (N = m − d(m)/d'(J) ⊂ J: exactly one zero; N ∩ J = ∅: none).
+pub(crate) mod barrier;
+pub(crate) mod branch;
+mod compensated;
+mod potential;
 use super::jet::{derive, div, eval, from_, monomials, pt};
 use super::{picard, two_pi, without_panic, Field, Rules};
 use crate::arith::{Iv, Num};
