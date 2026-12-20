@@ -888,7 +888,10 @@ pub fn index_bound(v: &P, pb: &Problem, holes: &[BoxDomain], j: usize, with_eq: 
     let (nl, ray) = best.unwrap();
     let h = holes.len();
     // a hole known to hold an equilibrium (of index −1 under (I)) never lies between two cycles (THEORIE-EX EX-2-I)
-    let k = with_eq.iter().filter(|&&i| i != j && i < h).count();
+    let mut distinct: Vec<usize> = with_eq.iter().copied().filter(|&i| i != j).collect();
+    distinct.sort_unstable();
+    distinct.dedup();
+    let k = distinct.len();
     json!({"theorem": "EX-2-I", "index_hole": j, "holes_with_equilibrium": with_eq, "n_ray": nl, "ray": ray,
            "bound": 1 + (h - 1 - k) + nl,
            "hypothesis": format!("(I) for every q in the box: the equilibria of positive index lie in the interior of hole {j} with total index +1, all other equilibria have index -1 (not checked by this module); the holes listed in holes_with_equilibrium contain an equilibrium (not checked either)")})
@@ -961,7 +964,7 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
                     out["multiplicity"] = json!(false);
                     if let (Some(j), true) = (index_hole, kappa < 0) {
                         let vv = read_polynomial(&rep["V"], pb.n, pb.m)?;
-                        out["index_bound"] = index_bound(&vv, &pb, &holes, j, &holes_with_eq(d)?, &r);
+                        out["index_bound"] = index_bound(&vv, &pb, &holes, j, &holes_with_eq(d, holes.len())?, &r);
                     }
                     return Ok(out);
                 }
@@ -999,12 +1002,15 @@ fn index_hole(d: &Value, pb: &Problem, holes: &[BoxDomain]) -> Result<Option<usi
 }
 
 /// Optional "holes_with_equilibrium": holes that the caller certifies to contain an equilibrium (EX-2-I).
-fn holes_with_eq(d: &Value) -> Result<Vec<usize>, String> {
+fn holes_with_eq(d: &Value, h: usize) -> Result<Vec<usize>, String> {
     match &d["holes_with_equilibrium"] {
         Value::Null => Ok(vec![]),
         Value::Array(a) => a
             .iter()
-            .map(|x| x.as_u64().map(|k| k as usize).ok_or("holes_with_equilibrium: hole numbers expected".to_string()))
+            .map(|x| match x.as_u64() {
+                Some(k) if (k as usize) < h => Ok(k as usize),
+                _ => Err("holes_with_equilibrium: hole numbers below the number of holes expected".to_string()),
+            })
             .collect(),
         _ => Err("holes_with_equilibrium: list of hole numbers expected".into()),
     }
@@ -1041,7 +1047,7 @@ pub fn judge_json(d: &Value) -> Result<Value, String> {
     let mut out =
         json!({"outcome": if ok { "proved" } else { "not_concluded" }, "pieces": res, "D": dd, "r0": r0.to_string()});
     if let (Some(j), true) = (index_hole(d, &pb, &holes)?, ok && kappa.cmp0() == std::cmp::Ordering::Less) {
-        out["index_bound"] = index_bound(&v, &pb, &holes, j, &holes_with_eq(d)?, &r);
+        out["index_bound"] = index_bound(&v, &pb, &holes, j, &holes_with_eq(d, holes.len())?, &r);
     }
     Ok(out)
 }

@@ -121,3 +121,14 @@ fn a_hole_with_an_equilibrium_is_not_charged() {
     d2["holes_with_equilibrium"] = json!([1]);
     assert_eq!(dynacert::api::call("exclusion_judge", &d2).unwrap()["index_bound"]["bound"], 2);
 }
+
+#[test]
+fn repeated_or_unknown_holes_with_equilibrium() {
+    // a repeated entry counts once (no underflow to a false bound 0); an unknown hole is an error
+    let holes = json!([[["-1/16", "1/16"], ["-1/16", "1/16"]], [["2", "3"], ["2", "3"]]]);
+    let mut d = json!({"problem": theoreme_c(), "holes": holes, "kappa": "-1", "V": v_theoreme_c(), "index_hole": 0});
+    d["holes_with_equilibrium"] = json!([1, 1, 0]);
+    assert_eq!(dynacert::api::call("exclusion_judge", &d).unwrap()["index_bound"]["bound"], 2);
+    d["holes_with_equilibrium"] = json!([2]);
+    assert!(dynacert::api::call("exclusion_judge", &d).is_err());
+}
