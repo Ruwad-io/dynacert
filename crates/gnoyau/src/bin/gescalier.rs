@@ -1,5 +1,5 @@
-//! gescalier : lit un fichier JSON et appelle `gnoyau::api::appeler("escalier", …)` (API unique, pistes/harmonisation-g/REGLES-CODE.md).
-//! Usage : gescalier <entree.json>
+//! gescalier: reads a JSON file and calls `gnoyau::api::appeler("escalier", …)`.
+//! Usage: gescalier <input.json>
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut d: serde_json::Value = match std::fs::read_to_string(&args[1])

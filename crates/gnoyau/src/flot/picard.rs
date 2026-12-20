@@ -1,4 +1,4 @@
-//! Un pas validé : enveloppe a priori de Picard, puis Taylor + reste de Lagrange.
+//! One validated step: Picard a priori enclosure, then Taylor + Lagrange remainder.
 use super::jet::{pt, taylor};
 use super::{Champ, Regles};
 use crate::arith::{Iv, Num};
@@ -17,7 +17,7 @@ fn trop_grand(x: &[Iv], r: &Regles) -> bool {
     x.iter().any(|x| x.hi - x.lo > r.largeur_max || x.lo.abs() > r.abs_max || x.hi.abs() > r.abs_max)
 }
 
-/// Durée t ∈ h (h.lo ≥ 0). Renvoie (enclos de u(t) pour t ∈ h, tube E ⊇ u([0, h.hi])).
+/// Duration t ∈ h (h.lo ≥ 0). Returns (enclosure of u(t) for t ∈ h, tube E ⊇ u([0, h.hi])).
 pub(crate) fn pas(c: &Champ, u0: &[Iv], h: &Iv, r: &Regles) -> Option<(Vec<Iv>, Vec<Iv>)> {
     let p = r.ordre;
     let t = Iv { lo: 0.0, hi: h.hi };
@@ -34,7 +34,7 @@ pub(crate) fn pas(c: &Champ, u0: &[Iv], h: &Iv, r: &Regles) -> Option<(Vec<Iv>, 
             ok = true;
             break;
         }
-        // n'élargir que les composantes qui débordent (élargir les autres agrandit F(E) sans raison)
+        // widen only the overflowing components (widening the others enlarges F(E) for no reason)
         e = (0..c.n)
             .map(|i| if dedans(&ne[i], &e[i]) { e[i] } else { gonfle(&hull(&ne[i], &e[i]), r.gonfle) })
             .collect();
@@ -60,7 +60,7 @@ pub(crate) fn pas(c: &Champ, u0: &[Iv], h: &Iv, r: &Regles) -> Option<(Vec<Iv>, 
                 hk = hk.mul(h);
             }
             let f = acc.add(&ce[i][p].mul(&hp));
-            // intersection avec le tube (u(t) ∈ E pour t ∈ [0, h.hi])
+            // intersection with the tube (u(t) ∈ E for t ∈ [0, h.hi])
             Iv { lo: f.lo.max(e[i].lo), hi: f.hi.min(e[i].hi) }
         })
         .collect();

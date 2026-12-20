@@ -1,4 +1,4 @@
-//! Lecture JSON commune aux binaires (gtranche, ggraphe). Coefficients rationnels : chaînes "p/q" ou entiers.
+//! JSON parsing shared by the binaries (gtranche, ggraphe). Rational coefficients: strings "p/q" or integers.
 use crate::graphe::Affine;
 use crate::tranche::Tranche;
 use rug::Rational;
@@ -78,7 +78,7 @@ pub fn affine(g: &Value, n: usize) -> Result<Affine, String> {
     Ok(Affine { m, b })
 }
 
-/// Graphe de tubes au format de ggraphe.
+/// Tube graph in the ggraphe format.
 pub fn graphe(d: &Value) -> Result<crate::graphe::Graphe, String> {
     let n = d["n"].as_u64().ok_or("n")? as usize;
     let ch = champ(d, n)?;

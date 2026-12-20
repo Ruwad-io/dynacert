@@ -1,11 +1,11 @@
-//! tranche_u : tranche de la théorie G à u directions de sortie (pistes/instables-multiples/THEORIE-U.md §1, §6).
-//! Versé depuis la crate gu du fil instables-multiples (19 déc. 2026) ; gu devient une façade.
-//! Variables (t, z_1, …, z_m) sur P = [0, 1] × [−1, 1]^m. z_1 … z_u sortent, z_{u+1} … z_m entrent.
-//! - (D) det DΦ > 0 sur P ;  (T) Δ_0 > 0 sur P ;
-//! - (U) pour 1 ≤ j ≤ u : ±Δ_j > 0 sur {z_j = ±1} ;  (S) pour u < j ≤ m : ∓Δ_j > 0 sur {z_j = ±1} ;
-//! - (test 6, facultatif) Δ_0 − c · det DΦ > 0 sur P.
-//! Les polynômes viennent de `gnoyau::tranche::Tranche::polynomes` (recalcul exact à partir de V, γ, E, a).
-//! Pour u = 1, `verifier_u` fait exactement les mêmes tests que `gnoyau::tranche::verifier`.
+//! tranche_u: G-theory slice with u exit directions (THEORIE-U §1, §6).
+//! Moved from an earlier crate (gu, 2026-12-19), which became a thin wrapper.
+//! Variables (t, z_1, …, z_m) on P = [0, 1] × [−1, 1]^m. z_1 … z_u exit, z_{u+1} … z_m enter.
+//! - (D) det DΦ > 0 on P;  (T) Δ_0 > 0 on P;
+//! - (U) for 1 ≤ j ≤ u: ±Δ_j > 0 on {z_j = ±1};  (S) for u < j ≤ m: ∓Δ_j > 0 on {z_j = ±1};
+//! - (test 6, optional) Δ_0 − c · det DΦ > 0 on P.
+//! The polynomials come from `gnoyau::tranche::Tranche::polynomes` (exact recomputation from V, γ, E, a).
+//! For u = 1, `verifier_u` runs exactly the same tests as `gnoyau::tranche::verifier`.
 use crate::algebre as al;
 use crate::bernstein::Prepare;
 use crate::poly::Boite;
@@ -13,7 +13,7 @@ use crate::tranche::Tranche;
 use crate::verdict::{positif, positif_auto, Issue};
 use rug::Rational;
 
-/// Variable d'environnement GU_EXACT=1 : tout en rationnels exacts.
+/// Environment variable GU_EXACT=1: everything in exact rationals.
 fn exact_seul() -> bool {
     std::env::var("GU_EXACT").is_ok_and(|v| v == "1")
 }
@@ -37,7 +37,7 @@ fn boite_p(nv: usize) -> Boite {
 fn test(nom: String, p: &al::P, b: &Boite, prof: usize, prof_exact: usize) -> Resultat {
     let p = al::compacte(p);
     if exact_seul() {
-        // tout en rationnels exacts, sans intervalles (prof_exact ignoré)
+        // everything in exact rationals, no intervals (prof_exact ignored)
         let pq: Prepare<Rational> = Prepare::new(&p);
         let r = positif(&pq, b, prof);
         return Resultat { nom, issue: r.issue, cellules_intervalles: 0, cellules_exactes: r.cellules_testees };
@@ -50,7 +50,7 @@ fn test(nom: String, p: &al::P, b: &Boite, prof: usize, prof_exact: usize) -> Re
     Resultat { nom, issue, cellules_intervalles: ri.cellules_testees, cellules_exactes: ce }
 }
 
-/// Tests 1 à 4 (et 6) avec u directions de sortie z_1 … z_u.
+/// Tests 1 to 4 (and 6) with u exit directions z_1 … z_u.
 pub fn verifier_u(tr: &Tranche, u: usize, prof: usize, prof_exact: usize) -> Vec<Resultat> {
     assert!(u >= 1 && u <= tr.m());
     let pol = tr.polynomes();
@@ -83,12 +83,12 @@ pub fn tout_prouve(r: &[Resultat]) -> bool {
     r.iter().all(|x| x.issue == Issue::Prouve)
 }
 
-/// Faces rondes par blocs (THEORIE-U §6) : bloc U = z_1..z_u, bloc S = z_{u+1}..z_m, boules euclidiennes.
-/// Tests sur la boîte entière P = [0,1] × [−1,1]^m (qui contient [0,1] × B_U × B_S) :
-/// - D, T comme d'habitude ;
-/// - FU : Σ_{j≤u} z_j Δ_j + σ_U (1 − |z_U|²) > 0  (donc d|z_U|²/dt > 0 sur |z_U| = 1 : sortie) ;
-/// - FS : −Σ_{j>u} z_j Δ_j + σ_S (1 − |z_S|²) > 0 (donc d|z_S|²/dt < 0 sur |z_S| = 1 : entrée).
-/// σ_U, σ_S rationnels quelconques (multiplicateurs de la S-procédure, constants) : le terme s'annule sur la sphère.
+/// Round faces by blocks (THEORIE-U §6): block U = z_1..z_u, block S = z_{u+1}..z_m, Euclidean balls.
+/// Tests on the whole box P = [0,1] × [−1,1]^m (which contains [0,1] × B_U × B_S):
+/// - D, T as usual;
+/// - FU: Σ_{j≤u} z_j Δ_j + σ_U (1 − |z_U|²) > 0  (so d|z_U|²/dt > 0 on |z_U| = 1: exit);
+/// - FS: −Σ_{j>u} z_j Δ_j + σ_S (1 − |z_S|²) > 0 (so d|z_S|²/dt < 0 on |z_S| = 1: entry).
+/// σ_U, σ_S arbitrary rationals (S-procedure multipliers, constant): the term vanishes on the sphere.
 pub fn verifier_rond(
     tr: &Tranche,
     u: usize,

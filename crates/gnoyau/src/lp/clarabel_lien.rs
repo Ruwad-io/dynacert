@@ -1,4 +1,4 @@
-//! Liaison Clarabel du constructeur de LP. Forme de Clarabel : min ½xᵀPx + qᵀx s.c. Ax + s = b, s ∈ cône (ici ℝ₊).
+//! Clarabel binding of the LP builder. Clarabel form: min ½xᵀPx + qᵀx s.t. Ax + s = b, s ∈ cone (here ℝ₊).
 use super::{Forme, ProblemeLp, Regles, SolutionLp, Statut};
 use clarabel::algebra::CscMatrix;
 use clarabel::solver::{
@@ -7,14 +7,14 @@ use clarabel::solver::{
 
 pub(super) fn resoudre(p: &ProblemeLp, r: &Regles) -> SolutionLp {
     let (m, nb) = (p.n_lignes, p.n_base);
-    // variables : a (nb), puis t (marge) ou s (une par cellule, élastique)
+    // variables: a (nb), then t (margin) or s (one per cell, elastic)
     let (nx, extra) = match &p.forme {
         Forme::Marge => (nb + 1, 1),
         Forme::Elastique { n_cellules, .. } => (nb + n_cellules, *n_cellules),
     };
     let (mut ii, mut jj, mut vv) = (vec![], vec![], vec![]);
     let mut b = vec![];
-    // lignes du schéma : −(L a)_i + t ≤ ψ_i − c   (marge) ;   −(L a)_i − s_k ≤ ψ_i − c − δ   (élastique)
+    // scheme rows: −(L a)_i + t ≤ ψ_i − c   (margin);   −(L a)_i − s_k ≤ ψ_i − c − δ   (elastic)
     for &(i, j, v) in &p.l {
         ii.push(i);
         jj.push(j);
@@ -39,7 +39,7 @@ pub(super) fn resoudre(p: &ProblemeLp, r: &Regles) -> SolutionLp {
         }
     }
     let mut ligne = m;
-    // boîte |a_k| ≤ borne
+    // box |a_k| ≤ bound
     for k in 0..nb {
         ii.extend([ligne, ligne + 1]);
         jj.extend([k, k]);
@@ -47,7 +47,7 @@ pub(super) fn resoudre(p: &ProblemeLp, r: &Regles) -> SolutionLp {
         b.extend([r.borne_a, r.borne_a]);
         ligne += 2;
     }
-    // s ≥ 0 (élastique)
+    // s ≥ 0 (elastic)
     if let Forme::Elastique { .. } = &p.forme {
         for k in 0..extra {
             ii.push(ligne);
@@ -108,7 +108,7 @@ pub(super) fn resoudre(p: &ProblemeLp, r: &Regles) -> SolutionLp {
         primal: s.x[..nb].to_vec(),
         marge,
         dual: s.z[..m].to_vec(),
-        // lignes de boîte : a_k ≤ borne (z⁺) puis −a_k ≤ borne (z⁻) ; multiplicateur net z_k = z⁺ − z⁻
+        // box rows: a_k ≤ bound (z⁺) then −a_k ≤ bound (z⁻); net multiplier z_k = z⁺ − z⁻
         dual_boite: (0..nb).map(|k| s.z[m + 2 * k] - s.z[m + 2 * k + 1]).collect(),
         defaut: f64::NAN,
         borne_retenue: r.borne_a,

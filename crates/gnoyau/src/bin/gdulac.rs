@@ -1,5 +1,5 @@
-//! gdulac : lit un fichier JSON et appelle `gnoyau::api::appeler("dulac", …)` (API unique, pistes/harmonisation-g/REGLES-CODE.md).
-//! Usage : gdulac <entree.json>
+//! gdulac: reads a JSON file and calls `gnoyau::api::appeler("dulac", …)`.
+//! Usage: gdulac <input.json>
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut d: serde_json::Value = match std::fs::read_to_string(&args[1])

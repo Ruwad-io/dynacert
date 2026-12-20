@@ -1,4 +1,4 @@
-//! Jets de Taylor par différentiation automatique, sur des polynômes `Poly<Iv>` (denses, tensoriels).
+//! Taylor jets by automatic differentiation, on `Poly<Iv>` polynomials (dense, tensor).
 use crate::arith::{Iv, Num};
 use crate::poly::Poly;
 
@@ -8,7 +8,7 @@ pub(crate) fn pt(a: f64) -> Iv {
 fn nul(c: &Iv) -> bool {
     c.lo == 0.0 && c.hi == 0.0
 }
-/// a / b, None si 0 ∈ b (ou |b| sous-normal)
+/// a / b, None if 0 ∈ b (or |b| subnormal)
 pub(crate) fn div(a: &Iv, b: &Iv) -> Option<Iv> {
     if (b.lo <= 0.0 && b.hi >= 0.0) || b.lo.abs().min(b.hi.abs()) < 1e-100 {
         return None;
@@ -16,7 +16,7 @@ pub(crate) fn div(a: &Iv, b: &Iv) -> Option<Iv> {
     let inv = Iv { lo: (1.0 / b.hi).next_down(), hi: (1.0 / b.lo).next_up() };
     Some(a.mul(&inv))
 }
-/// monômes non nuls (exposants, coefficient)
+/// non-zero monomials (exponents, coefficient)
 pub(crate) fn monomes(p: &Poly<Iv>) -> Vec<(Vec<usize>, Iv)> {
     let mut out = vec![];
     for (idx, c) in p.c.iter().enumerate() {
@@ -33,7 +33,7 @@ pub(crate) fn monomes(p: &Poly<Iv>) -> Vec<(Vec<usize>, Iv)> {
     }
     out
 }
-/// polynôme à partir de monômes (degrés pris au plus juste)
+/// polynomial from monomials (tightest degrees)
 pub(crate) fn depuis(n: usize, mon: &[(Vec<usize>, Iv)]) -> Poly<Iv> {
     let mut deg = vec![0; n];
     for (e, _) in mon {
@@ -63,7 +63,7 @@ pub(crate) fn derive(p: &Poly<Iv>, v: usize) -> Poly<Iv> {
         .collect();
     depuis(p.deg.len(), &mon)
 }
-/// évaluation terme à terme (somme des monômes) : même enclos que l'ancien `PolyIv::eval`
+/// term-by-term evaluation (sum of monomials): same enclosure as the former `PolyIv::eval`
 pub(crate) fn eval(p: &Poly<Iv>, u: &[Iv]) -> Iv {
     let mut s = Iv::zero();
     for (e, c) in monomes(p) {
@@ -101,7 +101,7 @@ pub(crate) fn div_serie(n: &[Iv], d: &[Iv], k: usize) -> Option<Vec<Iv>> {
     }
     Some(q)
 }
-/// série de Taylor (ordre ≤ k) du polynôme composé avec les séries u ; `cache[i][p]` = u_i^p
+/// Taylor series (order ≤ k) of the polynomial composed with the series u; `cache[i][p]` = u_i^p
 fn eval_serie(p: &Poly<Iv>, u: &[Vec<Iv>], k: usize, cache: &mut [Vec<Vec<Iv>>]) -> Vec<Iv> {
     let mut s = vec![Iv::zero(); k + 1];
     for (e, c) in monomes(p) {
@@ -124,11 +124,11 @@ fn eval_serie(p: &Poly<Iv>, u: &[Vec<Iv>], k: usize, cache: &mut [Vec<Vec<Iv>>])
 }
 #[cfg(test)]
 thread_local! {
-    /// test de mutation : biais ajouté au coefficient de Taylor d'ordre 3 (0 hors du test)
+    /// mutation test: bias added to the order-3 Taylor coefficient (0 outside the test)
     pub(crate) static MUTATION: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
 }
 
-/// coefficients de Taylor u_0..u_p de la solution issue de u0
+/// Taylor coefficients u_0..u_p of the solution starting at u0
 pub(crate) fn taylor(c: &super::Champ, u0: &[Iv], p: usize) -> Option<Vec<Vec<Iv>>> {
     let mut u: Vec<Vec<Iv>> = u0.iter().map(|x| vec![*x]).collect();
     for k in 0..p {

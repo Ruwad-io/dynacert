@@ -1,5 +1,5 @@
-//! gverif : lit un fichier JSON et appelle `gnoyau::api::appeler("verif", …)` (API unique, pistes/harmonisation-g/REGLES-CODE.md).
-//! Usage : gverif <entree.json> <exact|intervalle>  (fils : RAYON_NUM_THREADS)
+//! gverif: reads a JSON file and calls `gnoyau::api::appeler("verif", …)`.
+//! Usage: gverif <input.json> <exact|intervalle>  (threads: RAYON_NUM_THREADS)
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut d: serde_json::Value = match std::fs::read_to_string(&args[1])

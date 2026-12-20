@@ -1,5 +1,5 @@
-//! Banc : temps par cellule, intervalles contre exact, polynôme de degré (4, 4, 4) sur une grille de cellules.
-//! Usage : cargo run --release --bin banc_bernstein -- [cellules_par_axe]
+//! Benchmark: time per cell, intervals vs exact, polynomial of degree (4, 4, 4) on a grid of cells.
+//! Usage: cargo run --release --bin banc_bernstein -- [cells_per_axis]
 use gnoyau::bernstein::Prepare;
 use gnoyau::*;
 use rayon::prelude::*;
@@ -16,7 +16,7 @@ fn main() {
     let deg = vec![4, 4, 4];
     let n = Poly::<Rational>::taille(&deg);
     let mut c: Vec<Rational> = (0..n).map(|_| Rational::from((alea(), 37))).collect();
-    c[0] = Rational::from(10_000); // constante dominante : positif
+    c[0] = Rational::from(10_000); // dominant constant: positive
     let p = Poly { deg, c };
     let cells: Vec<Boite> = (0..k * k * k)
         .map(|i| {

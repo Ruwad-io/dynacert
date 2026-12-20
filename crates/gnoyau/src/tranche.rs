@@ -1,30 +1,30 @@
-//! Tranche de tube de la théorie G (THEORIE-G §1 et contrat §8, tests 1 à 4 et 6).
+//! Tube slice of the G theory (THEORIE-G §1 and contract §8, tests 1 to 4 and 6).
 //!
-//! Φ(t, z) = γ(t) + E(t) diag(a(t)) z, boîte P = [0, 1] × [−1, 1]^m, m = n − 1. Variables : (t, z_1, …, z_m).
-//! z_1 est la direction instable, z_2…z_m les directions entrantes. Conditions (strictes, faces fermées) :
-//! - (D) det DΦ > 0 sur P ;                       - (T) Δ_0 > 0 sur P ;
-//! - (U) ±Δ_1 > 0 sur {z_1 = ±1} ;                 - (S) ∓Δ_j > 0 sur {z_j = ±1}, 2 ≤ j ≤ m ;
-//! - (test 6, facultatif) Δ_0 − c · det DΦ > 0 sur P, c rationnel > 0 (minorant de W_t).
-//! Δ_0 = det[V∘Φ | ∂_{z_1}Φ | … | ∂_{z_m}Φ] ; Δ_j = det DΦ avec la colonne ∂_{z_j}Φ remplacée par V∘Φ.
-//! Le vérificateur recalcule lui-même ces polynômes à partir de (V, γ, E, a), en rationnels exacts.
+//! Φ(t, z) = γ(t) + E(t) diag(a(t)) z, box P = [0, 1] × [−1, 1]^m, m = n − 1. Variables: (t, z_1, …, z_m).
+//! z_1 is the unstable direction, z_2…z_m the entering directions. Conditions (strict, closed faces):
+//! - (D) det DΦ > 0 on P;                         - (T) Δ_0 > 0 on P;
+//! - (U) ±Δ_1 > 0 on {z_1 = ±1};                   - (S) ∓Δ_j > 0 on {z_j = ±1}, 2 ≤ j ≤ m;
+//! - (test 6, optional) Δ_0 − c · det DΦ > 0 on P, c rational > 0 (lower bound of W_t).
+//! Δ_0 = det[V∘Φ | ∂_{z_1}Φ | … | ∂_{z_m}Φ]; Δ_j = det DΦ with column ∂_{z_j}Φ replaced by V∘Φ.
+//! The verifier recomputes these polynomials itself from (V, γ, E, a), in exact rationals.
 use crate::algebre::{self as al, P};
 use crate::poly::{Boite, Poly};
 use crate::verdict::{positif_auto, Issue};
 use rug::Rational;
 use std::collections::HashMap;
 
-/// Polynôme d'une variable t, coefficients croissants.
+/// Polynomial in one variable t, increasing coefficients.
 pub type PolyT = Vec<Rational>;
 
 pub struct Tranche {
     pub n: usize,
-    /// champ V : pour chaque composante, liste (exposants sur x_1..x_n, coefficient)
+    /// field V: for each component, list of (exponents on x_1..x_n, coefficient)
     pub champ: Vec<Vec<(Vec<usize>, Rational)>>,
     pub gamma: Vec<PolyT>,
-    /// E : n × m
+    /// E: n × m
     pub e: Vec<Vec<PolyT>>,
     pub a: Vec<PolyT>,
-    /// minorant c du test 6 (facultatif)
+    /// lower bound c of test 6 (optional)
     pub c_min: Option<Rational>,
 }
 
@@ -54,12 +54,12 @@ impl Tranche {
         self.n - 1
     }
 
-    /// Assemble exactement det DΦ et Δ_0 … Δ_m.
+    /// Build det DΦ and Δ_0 … Δ_m exactly.
     pub fn polynomes(&self) -> Polynomes {
         let (n, m) = (self.n, self.m());
         assert!(self.gamma.len() == n && self.e.len() == n && self.e.iter().all(|r| r.len() == m) && self.a.len() == m);
         let nv = n;
-        // colonnes c_j(t) = E_{:,j}(t) a_j(t)
+        // columns c_j(t) = E_{:,j}(t) a_j(t)
         let col: Vec<Vec<P>> = (0..m)
             .map(|j| (0..n).map(|i| al::produit(&en_t(nv, &self.e[i][j]), &en_t(nv, &self.a[j]))).collect())
             .collect();
@@ -74,7 +74,7 @@ impl Tranche {
             .collect();
         let mut cache = HashMap::new();
         let v: Vec<P> = self.champ.iter().map(|comp| al::compose(comp, &phi, &mut cache)).collect();
-        // DΦ en colonnes : ∂_tΦ, puis ∂_{z_j}Φ = c_j
+        // DΦ by columns: ∂_tΦ, then ∂_{z_j}Φ = c_j
         let mut cols: Vec<Vec<P>> = vec![(0..n).map(|i| al::derivee(&phi[i], 0)).collect()];
         for j in 0..m {
             cols.push(col[j].clone());
@@ -121,8 +121,8 @@ fn test(nom: String, p: &P, b: &Boite, prof: usize, prof_exact: usize) -> Result
     Resultat { nom, issue, cellules_intervalles: ri.cellules_testees, cellules_exactes: ce }
 }
 
-/// Tests 1 à 4 (et 6 si c_min est donné). `prof` : profondeur de subdivision en intervalles ; `prof_exact` : niveaux
-/// supplémentaires en exact pour les cellules non conclues.
+/// Tests 1 to 4 (and 6 if c_min is given). `prof`: interval subdivision depth; `prof_exact`: extra
+/// exact levels for the cells left open.
 pub fn verifier(tr: &Tranche, prof: usize, prof_exact: usize) -> Vec<Resultat> {
     let pol = tr.polynomes();
     let nv = tr.n;
@@ -140,7 +140,7 @@ pub fn verifier(tr: &Tranche, prof: usize, prof_exact: usize) -> Vec<Resultat> {
     for j in 1..nv {
         for s in [1i64, -1] {
             let (p, bf) = face(j, s);
-            // (U) j = 1 : s·Δ_1 > 0 ; (S) j ≥ 2 : −s·Δ_j > 0
+            // (U) j = 1: s·Δ_1 > 0; (S) j ≥ 2: −s·Δ_j > 0
             let signe = if j == 1 { s } else { -s };
             let p = al::echelle(&p, &Rational::from(signe));
             let nom = format!("{}{}{}", if j == 1 { "U" } else { "S" }, j, if s > 0 { "+" } else { "-" });
@@ -154,12 +154,12 @@ pub fn verifier(tr: &Tranche, prof: usize, prof_exact: usize) -> Vec<Resultat> {
     out
 }
 
-/// Vrai si tous les tests sont prouvés.
+/// True if every test is proved.
 pub fn tout_prouve(r: &[Resultat]) -> bool {
     r.iter().all(|x| x.issue == Issue::Prouve)
 }
 
-/// Pour les tests : évaluation exacte d'un polynôme de la tranche en un point (t, z).
+/// For tests: exact evaluation of a slice polynomial at a point (t, z).
 pub fn eval(p: &P, x: &[Rational]) -> Rational {
     Poly::eval(p, x)
 }

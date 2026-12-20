@@ -1,29 +1,29 @@
-//! Constructeur de LP unique de G (HARMONISATION §5.2, interface : harmonisation-g/INTERFACE-LP.md).
+//! Single LP builder of G.
 //!
-//! Le module appelant (étage 0, MH-F, faces de auto/, Dulac…) fournit seulement une instance discrétisée du schéma A :
-//! la matrice creuse L (ligne = (cellule, point de test), colonne = fonction de base), le vecteur ψ, le seuil c et la
-//! forme de la question. Il ne parle jamais au moteur. Aucun solveur maison : le moteur est Clarabel (points
-//! intérieurs, dual intérieur) en second ; HiGHS (simplexe dual) par défaut, d'après outils/lp_banc/BANC.md. Le LP **ne prouve rien** : il propose ; le juge exact (Bernstein, rationnels) prouve.
+//! The calling module (stage 0, MH-F, faces, Dulac…) only provides a discretised instance of scheme A:
+//! the sparse matrix L (row = (cell, test point), column = basis function), the vector ψ, the threshold c and the
+//! form of the question. It never talks to the engine. No home-made solver: Clarabel (interior point,
+//! interior dual) is the second engine; HiGHS (dual simplex) is the default, chosen by benchmark. The LP **proves nothing**: it proposes; the exact judge (Bernstein, rationals) proves.
 //!
-//! Formes :
-//! - `Marge`     : max t  s.c.  ψ_i + (L a)_i ≥ c + t pour chaque ligne,  |a_k| ≤ borne ;
-//! - `Elastique` : min Σ_cellules s  s.c.  ψ_i + (L a)_i + s_{cellule(i)} ≥ c + δ,  s ≥ 0,  |a_k| ≤ borne.
-//! Le dual (un poids ≥ 0 par ligne, de somme 1 pour la marge) est toujours rendu : c'est la mesure duale discrète.
+//! Forms:
+//! - `Marge`     : max t  s.t.  ψ_i + (L a)_i ≥ c + t for each row,  |a_k| ≤ bound;
+//! - `Elastique` : min Σ_cells s  s.t.  ψ_i + (L a)_i + s_{cell(i)} ≥ c + δ,  s ≥ 0,  |a_k| ≤ bound.
+//! The dual (one weight ≥ 0 per row, summing to 1 for the margin form) is always returned: it is the discrete dual measure.
 mod clarabel_lien;
 mod highs_lien;
 
-/// Réglages internes à échelle fixe (REGLES-CODE §2) ; le rapport rend la valeur retenue.
+/// Internal settings on a fixed scale; the report returns the value used.
 #[derive(Clone, Debug)]
 pub struct Regles {
-    /// borne des coefficients |a_k| (normalisation du cône du primal, INTERFACE-LP §1)
+    /// bound on the coefficients |a_k| (normalisation of the primal cone)
     pub borne_a: f64,
-    /// tolérances de Clarabel (gap et faisabilité) ; 1e-9 : valeur par défaut de Clarabel resserrée d'un facteur 10
+    /// Clarabel tolerances (gap and feasibility); 1e-9: Clarabel's default tightened by a factor 10
     pub tolerance: f64,
-    /// itérations maximales du moteur (Clarabel : 200 par défaut ; les LP de G sont mal conditionnés)
+    /// maximum engine iterations (Clarabel: 200 by default; G's LPs are ill-conditioned)
     pub iterations_max: u32,
-    /// seuil du défaut ‖Lᵀy‖₁ au-delà duquel la boîte est jugée active (INTERFACE-LP §2)
+    /// threshold on the defect ‖Lᵀy‖₁ above which the box is considered active
     pub seuil_defaut: f64,
-    /// nombre maximal de doublements du rayon de la boîte (budget de la règle fixe de INTERFACE-LP §2)
+    /// maximum number of doublings of the box radius (budget of the fixed rule, lemma B)
     pub doublements_max: u32,
 }
 
@@ -36,7 +36,7 @@ impl Regles {
 #[derive(Clone, Debug)]
 pub enum Forme {
     Marge,
-    /// `cellule[i]` : cellule de la ligne i (0..n_cellules) ; `delta` : marge visée
+    /// `cellule[i]`: cell of row i (0..n_cellules); `delta`: target margin
     Elastique {
         delta: f64,
         cellule: Vec<usize>,
@@ -44,7 +44,7 @@ pub enum Forme {
     },
 }
 
-/// Instance discrétisée du schéma A : L creuse en triplets (ligne, colonne, valeur).
+/// Discretised instance of scheme A: sparse L as triplets (row, column, value).
 #[derive(Clone, Debug)]
 pub struct ProblemeLp {
     pub n_lignes: usize,
@@ -65,7 +65,7 @@ pub enum Statut {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Moteur {
-    /// moteur fixé par le banc (outils/lp_banc/BANC.md) : HiGHS, simplexe dual
+    /// engine fixed by the benchmark: HiGHS, dual simplex
     Defaut,
     Highs,
     Clarabel,
@@ -74,17 +74,17 @@ pub enum Moteur {
 #[derive(Clone, Debug)]
 pub struct SolutionLp {
     pub statut: Statut,
-    /// coefficients a (proposition de mur, en flottant)
+    /// coefficients a (proposed wall, floating point)
     pub primal: Vec<f64>,
-    /// t pour la marge ; Σ s pour la forme élastique
+    /// t for the margin form; Σ s for the elastic form
     pub marge: f64,
-    /// poids ≥ 0 par ligne : la mesure duale discrète
+    /// weight ≥ 0 per row: the discrete dual measure
     pub dual: Vec<f64>,
-    /// z : multiplicateurs de la boîte |a_k| ≤ borne ; Lᵀy + z = 0
+    /// z: multipliers of the box |a_k| ≤ bound; Lᵀy + z = 0
     pub dual_boite: Vec<f64>,
-    /// ‖Lᵀy‖₁ : 0 si la boîte est inactive ; sinon y est une mesure « à défaut »
+    /// ‖Lᵀy‖₁: 0 if the box is inactive; otherwise y is a measure "with defect"
     pub defaut: f64,
-    /// rayon de boîte retenu par la règle des doublements
+    /// box radius kept by the doubling rule
     pub borne_retenue: f64,
     pub dual_interieur: bool,
     pub moteur: &'static str,
@@ -92,7 +92,7 @@ pub struct SolutionLp {
     pub regles: Regles,
 }
 
-/// Contrôle de cohérence du dual (pas une preuve) : max_k |(Lᵀ y)_k| et min_i y_i.
+/// Consistency check of the dual (not a proof): max_k |(Lᵀ y)_k| and min_i y_i.
 pub fn residu_dual(p: &ProblemeLp, y: &[f64]) -> (f64, f64) {
     let mut lt = vec![0.0; p.n_base];
     for &(i, j, v) in &p.l {
@@ -144,7 +144,7 @@ pub fn resoudre_avec(p: &ProblemeLp, moteur: Moteur, r: &Regles) -> SolutionLp {
             regles: r.clone(),
         };
     }
-    // règle fixe (INTERFACE-LP §2) : tant que le défaut dépasse le seuil, on double le rayon de la boîte
+    // fixed rule (lemma B): while the defect exceeds the threshold, double the box radius
     let mut rr = r.clone();
     let mut s;
     let mut k = 0;
@@ -165,7 +165,7 @@ pub fn resoudre_avec(p: &ProblemeLp, moteur: Moteur, r: &Regles) -> SolutionLp {
     s
 }
 
-/// Calcule le défaut ‖Lᵀy‖₁.
+/// Compute the defect ‖Lᵀy‖₁.
 fn completer(p: &ProblemeLp, s: &mut SolutionLp) {
     if s.dual.len() != p.n_lignes {
         return;
@@ -177,8 +177,8 @@ fn completer(p: &ProblemeLp, s: &mut SolutionLp) {
     s.defaut = lt.iter().map(|x| x.abs()).sum();
 }
 
-/// Façade JSON (gnoyau_py) : {"n_lignes", "n_base", "l": [[i, j, v], …], "psi": […], "c", "forme": "marge" |
-/// {"elastique": {"delta", "cellule": […], "n_cellules"}}} → SolutionLp en JSON.
+/// JSON front end (gnoyau_py): {"n_lignes", "n_base", "l": [[i, j, v], …], "psi": […], "c", "forme": "marge" |
+/// {"elastique": {"delta", "cellule": […], "n_cellules"}}} → SolutionLp as JSON.
 pub fn depuis_json(v: &serde_json::Value) -> Result<ProblemeLp, String> {
     let u = |k: &str| v[k].as_u64().map(|x| x as usize).ok_or(format!("champ {} manquant", k));
     let f = |x: &serde_json::Value| x.as_f64().ok_or("nombre attendu".to_string());
@@ -227,13 +227,13 @@ pub fn vers_json(s: &SolutionLp) -> serde_json::Value {
     })
 }
 
-/// Porte JSON complète, pour `api::appeler("lp", …)` : lecture, résolution par le moteur par défaut, sortie.
+/// Full JSON door, for `api::appeler("lp", …)`: parse, solve with the default engine, output.
 pub fn appeler_json(d: &serde_json::Value) -> Result<serde_json::Value, String> {
     let p = depuis_json(d)?;
     Ok(vers_json(&resoudre(&p, Moteur::Defaut)))
 }
 
-/// Écrit un ProblemeLp au format d'entrée de `depuis_json` (bancs, échanges avec la façade).
+/// Write a ProblemeLp in the input format of `depuis_json` (benchmarks, exchanges with the bindings).
 pub fn probleme_vers_json(p: &ProblemeLp) -> serde_json::Value {
     let forme = match &p.forme {
         Forme::Marge => serde_json::json!("marge"),

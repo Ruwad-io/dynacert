@@ -1,15 +1,15 @@
-//! Intégrateur validé de gnoyau (interface : pistes/harmonisation-g/INTERFACE-INTEGRATEUR.md).
+//! Validated integrator of gnoyau.
 //!
-//! Méthode de Taylor en intervalles de Moore pour un système autonome u' = N_i(u) / D_i(u) (polynômes `Poly<Iv>`) :
-//! (a) enveloppe a priori E telle que u0 + [0, h]·F(E) ⊆ E (lemme de Picard : la solution issue de u0 existe sur
-//! [0, h] et reste dans E) ; (b) u(t) ∈ Σ_{k<p} c_k(u0) t^k + c_p(E) t^p, où c_k sont les coefficients de Taylor
-//! calculés par différentiation automatique (u_{k+1} = F(u)_k / (k + 1)) et c_p(E) majore le coefficient d'ordre p
-//! le long de tout chemin dans E (reste de Lagrange ; système autonome). Arithmétique Iv (arrondi vers l'extérieur).
-//! Pas de contrôle de l'emballage (Lohner, à écrire : `Ensemble::Doubleton`) : réservé aux petits systèmes.
+//! Taylor method in Moore intervals for an autonomous system u' = N_i(u) / D_i(u) (`Poly<Iv>` polynomials):
+//! (a) a priori enclosure E such that u0 + [0, h]·F(E) ⊆ E (Picard lemma: the solution from u0 exists on
+//! [0, h] and stays in E); (b) u(t) ∈ Σ_{k<p} c_k(u0) t^k + c_p(E) t^p, where c_k are the Taylor coefficients
+//! computed by automatic differentiation (u_{k+1} = F(u)_k / (k + 1)) and c_p(E) bounds the order-p coefficient
+//! along any path in E (Lagrange remainder; autonomous system). Iv arithmetic (outward rounding).
+//! No wrapping control yet (Lohner, to be written: `Ensemble::Doubleton`): small systems only.
 //!
-//! Modules : `jet` (jets de Taylor), `picard` (un pas validé), `polaire` (premier retour près d'un foyer plan).
-//! Aucun réglage dans l'API : `Regles::defaut()`. Une panique d'arithmétique (intervalle non fini) devient NonConclu.
-//! Écrit le 20 déc. 2026 par le fil dégénérescences (pistes/degenerescences-g) ; non relu.
+//! Modules: `jet` (Taylor jets), `picard` (one validated step), `polaire` (first return near a planar focus).
+//! No setting in the API: `Regles::defaut()`. An arithmetic panic (non-finite interval) becomes NonConclu.
+//! Written on 2026-12-20; not yet reviewed.
 mod jet;
 mod picard;
 pub mod polaire;
@@ -18,25 +18,25 @@ use crate::arith::{Iv, Num};
 use crate::poly::Poly;
 pub use polaire::{Compte, Deplacement, Retour};
 
-/// Règles fixes du module (une valeur, une raison).
+/// Fixed rules of the module (one value, one reason).
 #[derive(Clone, Debug)]
 pub struct Regles {
-    /// ordre de Taylor p : 10 suffit pour des pas ≈ 1/40 en double précision (reste ≈ h^p)
+    /// Taylor order p: 10 is enough for steps ≈ 1/40 in double precision (remainder ≈ h^p)
     pub ordre: usize,
-    /// longueur maximale d'un pas : 1/40 garde le surplus de dépendance O(h²) sous la largeur du tube
+    /// maximum step length: 1/40 keeps the O(h²) dependency excess below the tube width
     pub pas_max: f64,
-    /// pas par tour pour le retour polaire (2π / 256 ≈ 0,0245, même raison)
+    /// steps per turn for the polar return (2π / 256 ≈ 0.0245, same reason)
     pub pas_tour: usize,
-    /// itérations de Picard avant de renoncer
+    /// Picard iterations before giving up
     pub iter_picard: usize,
-    /// élargissement relatif d'une composante qui déborde
+    /// relative widening of a component that overflows
     pub gonfle: f64,
-    /// au-delà de ces tailles l'enclos ne sert plus : refus au lieu d'un débordement flottant
+    /// beyond these sizes the enclosure is useless: refuse instead of a floating-point overflow
     pub largeur_max: f64,
     pub abs_max: f64,
-    /// profondeur de découpage de `compte`
+    /// splitting depth of `compte`
     pub prof_compte: usize,
-    /// si un pas échoue, on double le nombre de pas, au plus ce nombre de fois (champs raides : Lorenz)
+    /// if a step fails, double the number of steps, at most this many times (stiff fields: Lorenz)
     pub doublements: usize,
 }
 impl Regles {
@@ -55,14 +55,14 @@ impl Regles {
     }
 }
 
-/// Verdict d'un intégrateur : il prouve un enclos ou ne conclut pas ; il ne réfute jamais.
+/// Verdict of an integrator: it proves an enclosure or does not conclude; it never refutes.
 #[derive(Clone, Debug)]
 pub enum Issue<T> {
     Prouve(T),
     NonConclu(String),
 }
 
-/// Champ u'_i = num_i / den_i (den_i = None : 1). Tous les polynômes ont `n` variables.
+/// Field u'_i = num_i / den_i (den_i = None: 1). All polynomials have `n` variables.
 #[derive(Clone, Debug)]
 pub struct Champ {
     pub n: usize,
@@ -83,11 +83,11 @@ impl Champ {
     }
 }
 
-/// Ensemble de conditions initiales.
+/// Set of initial conditions.
 #[derive(Clone, Debug)]
 pub enum Ensemble {
     Boite(Vec<Iv>),
-    /// c + B·r (Lohner) : pas encore implémenté (NonConclu)
+    /// c + B·r (Lohner): not implemented yet (NonConclu)
     Doubleton {
         centre: Vec<Iv>,
         b: Vec<Vec<f64>>,
@@ -98,7 +98,7 @@ pub enum Ensemble {
 #[derive(Clone, Debug)]
 pub struct Enclos {
     pub fin: Ensemble,
-    /// (boîte qui contient la solution sur le pas, durée exacte du pas)
+    /// (box containing the solution over the step, exact duration of the step)
     pub tubes: Vec<(Vec<Iv>, Iv)>,
     pub dphi: Option<Vec<Vec<Iv>>>,
 }
@@ -111,7 +111,7 @@ pub(crate) fn sans_panique<T>(f: impl FnOnce() -> Option<T>) -> Option<T> {
     r.unwrap_or(None)
 }
 
-/// Intègre sur la durée `duree` (intervalle, duree.lo > 0) en pas égaux ≤ pas_max (le dernier absorbe l'incertitude).
+/// Integrate over `duree` (interval, duree.lo > 0) with equal steps ≤ pas_max (the last one absorbs the uncertainty).
 pub(crate) fn integrer_boite(c: &Champ, x0: &[Iv], duree: &Iv, n_pas: usize, r: &Regles) -> Option<Enclos> {
     let h = (duree.lo / n_pas as f64).next_down();
     let mut u = x0.to_vec();
@@ -132,7 +132,7 @@ pub(crate) fn integrer_boite(c: &Champ, x0: &[Iv], duree: &Iv, n_pas: usize, r: 
     Some(Enclos { fin: Ensemble::Boite(u), tubes, dphi: None })
 }
 
-/// API publique : enclos de Φ_t(X0) pour t ∈ duree.
+/// Public API: enclosure of Φ_t(X0) for t ∈ duree.
 pub fn integrer(c: &Champ, x0: &Ensemble, duree: &Iv, avec_dphi: bool) -> Issue<Enclos> {
     let r = Regles::defaut();
     if avec_dphi {
@@ -155,7 +155,7 @@ pub fn integrer(c: &Champ, x0: &Ensemble, duree: &Iv, avec_dphi: bool) -> Issue<
     Issue::NonConclu("enveloppe de Picard introuvable ou enclos trop large".into())
 }
 
-/// Encadrement de 2π (π à 1e−50 près, cf. degenere::pi_rationnel).
+/// Enclosure of 2π (π to within 1e−50, see degenere::pi_rationnel).
 pub fn deux_pi() -> Iv {
     let (v, e) = crate::degenere::pi_rationnel();
     let lo = rug::Rational::from(&v - &e) * 2u32;
@@ -191,7 +191,7 @@ mod tests {
         }
     }
 
-    /// test 1 : système linéaire, enclos ∋ exp(tA)u0 = (cos 1, −sin 1)
+    /// test 1: linear system, enclosure ∋ exp(tA)u0 = (cos 1, −sin 1)
     #[test]
     fn lineaire() {
         let u = fin(integrer(&rotation(), &Ensemble::Boite(vec![pt(1.0), pt(0.0)]), &pt(1.0), false));
@@ -201,7 +201,7 @@ mod tests {
         assert!(u[0].hi - u[0].lo < 1e-12);
     }
 
-    /// test 5 : mutation d'un coefficient de Taylor → le test 1 doit échouer
+    /// test 5: mutation of a Taylor coefficient → test 1 must fail
     #[test]
     fn mutation() {
         jet::MUTATION.with(|m| m.set(1e-6));
@@ -212,7 +212,7 @@ mod tests {
         assert!(!contient, "la mutation n'est pas détectée : {:?}", u);
     }
 
-    /// test 4 : Lorenz r = 28 depuis (1, 1, 1), t = 1/2 ; référence mpmath (30 chiffres)
+    /// test 4: Lorenz r = 28 from (1, 1, 1), t = 1/2; mpmath reference (30 digits)
     #[test]
     fn lorenz_court() {
         let c = Champ {
@@ -228,12 +228,12 @@ mod tests {
         let r = [1.198_272_968_049_544_8, -8.867_197_729_737_15, 32.454_740_211_503_754];
         for i in 0..3 {
             assert!(u[i].lo <= r[i] + 1e-14 && r[i] - 1e-14 <= u[i].hi, "{} {:?}", i, u[i]);
-            // sans Lohner l'emballage élargit l'enclos (≈ 7e−4 ici) ; lohner.rs doit le resserrer (test 3)
+            // without Lohner the wrapping widens the enclosure (≈ 7e−4 here); lohner.rs must tighten it (test 3)
             assert!(u[i].hi - u[i].lo < 1e-2, "{} {:?}", i, u[i]);
         }
     }
 
-    /// test 3 : emballage (rotation sur 100 tours) — attend lohner.rs
+    /// test 3: wrapping (rotation over 100 turns) — waits for lohner.rs
     #[test]
     #[ignore]
     fn emballage() {}

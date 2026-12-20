@@ -1,5 +1,5 @@
-//! gdegenere : lit un fichier JSON et appelle `gnoyau::api::appeler("degenere", …)` (API unique, pistes/harmonisation-g/REGLES-CODE.md).
-//! Usage : gdegenere <entree.json>
+//! gdegenere: reads a JSON file and calls `gnoyau::api::appeler("degenere", …)`.
+//! Usage: gdegenere <input.json>
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut d: serde_json::Value = match std::fs::read_to_string(&args[1])

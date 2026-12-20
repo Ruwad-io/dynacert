@@ -1,5 +1,5 @@
-//! Liaison HiGHS (crate `highs`, HiGHS compilé par cmake) du constructeur de LP : simplexe dual, moteur par défaut
-//! d'après le banc (outils/lp_banc/BANC.md). Même formulation que clarabel_lien.
+//! HiGHS binding (crate `highs`, HiGHS built with cmake) of the LP builder: dual simplex, the default engine
+//! according to the benchmark. Same formulation as clarabel_lien.
 use super::{Forme, ProblemeLp, Regles, SolutionLp, Statut};
 use highs::{ColProblem, HighsModelStatus, Sense};
 use std::time::Instant;
@@ -7,7 +7,7 @@ use std::time::Instant;
 pub(super) fn resoudre(p: &ProblemeLp, r: &Regles) -> SolutionLp {
     let (m, nb) = (p.n_lignes, p.n_base);
     let mut pb = ColProblem::default();
-    // lignes du schéma, sens ≤ : −(L a)_i + t ≤ ψ_i − c   (marge) ;   −(L a)_i − s_k ≤ ψ_i − c − δ   (élastique)
+    // scheme rows, sense ≤: −(L a)_i + t ≤ ψ_i − c   (margin);   −(L a)_i − s_k ≤ ψ_i − c − δ   (elastic)
     let lignes: Vec<_> = (0..m)
         .map(|i| {
             let b = match &p.forme {
@@ -17,7 +17,7 @@ pub(super) fn resoudre(p: &ProblemeLp, r: &Regles) -> SolutionLp {
             pb.add_row(..=b)
         })
         .collect();
-    // colonnes a_k : entrées −L[:, k], boîte [−borne, borne]
+    // columns a_k: entries −L[:, k], box [−bound, bound]
     let mut par_col: Vec<Vec<(usize, f64)>> = vec![vec![]; nb];
     for &(i, j, v) in &p.l {
         par_col[j].push((i, -v));
@@ -48,7 +48,7 @@ pub(super) fn resoudre(p: &ProblemeLp, r: &Regles) -> SolutionLp {
     let mut mo = pb.optimise(sens);
     mo.make_quiet();
     mo.set_option("solver", "simplex");
-    mo.set_option("simplex_strategy", 1); // 1 = simplexe dual
+    mo.set_option("simplex_strategy", 1); // 1 = dual simplex
     mo.set_option("primal_feasibility_tolerance", r.tolerance);
     mo.set_option("dual_feasibility_tolerance", r.tolerance);
     let t0 = Instant::now();
@@ -79,13 +79,13 @@ pub(super) fn resoudre(p: &ProblemeLp, r: &Regles) -> SolutionLp {
     };
     let sol = sm.get_solution();
     let x = sol.columns();
-    // multiplicateurs : valeur absolue (conventions de signe de HiGHS selon le sens), y ≥ 0 sur des lignes ≤
+    // multipliers: absolute value (HiGHS sign conventions depend on the sense), y ≥ 0 on ≤ rows
     let y: Vec<f64> = sol.dual_rows().iter().map(|v| v.abs()).collect();
     let marge = match &p.forme {
         Forme::Marge => x[nb],
         Forme::Elastique { .. } => x[nb..].iter().sum(),
     };
-    // z_k = −(Lᵀy)_k (identité Lᵀy + z = 0) ; HiGHS donne le coût réduit de la colonne, au signe près
+    // z_k = −(Lᵀy)_k (identity Lᵀy + z = 0); HiGHS returns the reduced cost of the column, up to sign
     let dual_boite: Vec<f64> = sol.dual_columns()[..nb].iter().map(|v| -v).collect();
     SolutionLp {
         statut,

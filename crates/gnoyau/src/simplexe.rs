@@ -1,8 +1,8 @@
-//! Vérification des blocs isolants sur simplexes (maillage de Freudenthal du tube), toute dimension n et tout degré.
-//! Portage fidèle de `blocs-automatiques/perf/verif_rs/src/main.rs` (19 déc. 2026, copie : perf/ n'est pas modifié).
-//! Même entrée JSON (préparée par `blocsrapides.verification.entree`), même sortie : `tests/compare_verif_rs.sh` vérifie
-//! que les deux binaires rendent la même sortie, en exact et en intervalles.
-//! Calcul de auto/exact.py : tache_zone (L, M, O), tache_signe (I, Oo), tache_global (orientation, θ̇).
+//! Verification of isolating blocks on simplices (Freudenthal mesh of the tube), any dimension n and any degree.
+//! Faithful port of an earlier verifier (`verif_rs`, 2026-12-19; copy: the original is frozen).
+//! Same JSON input, same output: a comparison script checks
+//! that both binaries return the same output, in exact and interval arithmetic.
+//! Computation of exact.py: tache_zone (L, M, O), tache_signe (I, Oo), tache_global (orientation, θ̇).
 use crate::arith::Iv;
 use rayon::prelude::*;
 use rug::{Integer, Rational};
@@ -10,13 +10,13 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::time::Instant;
 
-/// Arithmétique du noyau des simplexes : celle de `arith`, plus les comparaisons et la sortie JSON de verif_rs.
+/// Arithmetic of the simplex kernel: the one of `arith`, plus the comparisons and JSON output of verif_rs.
 pub trait Num: crate::arith::Num {
-    /// borne inférieure de self < borne inférieure de o
+    /// lower bound of self < lower bound of o
     fn lt_lo(&self, o: &Self) -> bool;
-    /// borne supérieure de |self| (comme valeur)
+    /// upper bound of |self| (as a value)
     fn abs_up(&self) -> Self;
-    /// borne supérieure de self > borne supérieure de o
+    /// upper bound of self > upper bound of o
     fn gt_hi(&self, o: &Self) -> bool;
     fn to_json(&self) -> Value;
 }
@@ -56,7 +56,7 @@ fn assert_finite(v: &Iv) {
     assert!(v.lo.is_finite() && v.hi.is_finite() && v.lo <= v.hi, "intervalle non fini");
 }
 
-// ---------------------------------------------------------------- donnees
+// ---------------------------------------------------------------- data
 fn q(s: &str) -> Rational {
     s.parse::<Rational>().expect("rationnel")
 }
@@ -131,7 +131,7 @@ fn factorial(n: usize) -> Integer {
     f
 }
 
-/// treillis(N, m1) de exact.py : points lam (ordre de itertools.product) et inverse de la matrice de Bernstein
+/// treillis(N, m1) of exact.py: lam points (itertools.product order) and inverse of the Bernstein matrix
 fn treillis(nn: usize, m1: usize) -> (Vec<Vec<Rational>>, Vec<Vec<Rational>>) {
     let mut bs: Vec<Vec<usize>> = vec![];
     let mut cur = vec![0usize; m1];
@@ -139,7 +139,7 @@ fn treillis(nn: usize, m1: usize) -> (Vec<Vec<Rational>>, Vec<Vec<Rational>>) {
         if cur.iter().sum::<usize>() == nn {
             bs.push(cur.clone());
         }
-        // increment lexicographique (dernier indice le plus rapide), base nn+1
+        // lexicographic increment (last index fastest), base nn+1
         let mut i = m1;
         loop {
             if i == 0 {
@@ -187,7 +187,7 @@ fn treillis(nn: usize, m1: usize) -> (Vec<Vec<Rational>>, Vec<Vec<Rational>>) {
     (lam, inv_exact(&cm))
 }
 
-// ---------------------------------------------------------------- calcul generique
+// ---------------------------------------------------------------- generic computation
 struct Tr<T> {
     lam: Vec<Vec<T>>,
     ci: Vec<Vec<T>>,
@@ -284,7 +284,7 @@ fn poly<T: Num>(f: &Face, ft: &FaceT<T>, i: usize, x: &[T], grad: bool, n: usize
     (v, g.iter().map(|gi| gi.mul(&ft.sinv[i])).collect())
 }
 
-/// morceau(f, layer) de exact.py, plus le decalage qui remplace le modulo p (voir verifie_modulo)
+/// morceau(f, layer) of exact.py, plus the shift that replaces the modulo p (see verifie_modulo)
 fn morceau(f: &Face, layer: i64, p: i64) -> (usize, i64, i64, i64) {
     if f.k == 1 {
         return (0, 0, p, 0);
@@ -312,7 +312,7 @@ fn g_et_grad<T: Num>(
     }
     let (s, org, l, shift) = morceau(f, layer, p);
     let inv_l = T::from_q(&Rational::from((1, l as u32)));
-    // tau = ((th - org) mod p) / L ; le modulo vaut th - org + shift (verifie en exact par verifie_modulo)
+    // tau = ((th - org) mod p) / L; the modulo equals th - org + shift (checked exactly by verifie_modulo)
     let tau = th.sub(&T::from_q(&qi(org - shift))).mul(&inv_l);
     let (v0, g0) = poly(f, ft, s, x, grad, n);
     let (v1, g1) = poly(f, ft, (s + 1) % f.k, x, grad, n);
@@ -326,14 +326,14 @@ fn g_et_grad<T: Num>(
     (v, g)
 }
 
-/// En exact : verifie que (th - org) mod p == th - org + shift pour tous les th du simplexe (bornes layer, layer+1)
+/// In exact arithmetic: check that (th - org) mod p == th - org + shift for every th of the simplex (bounds layer, layer+1)
 fn verifie_modulo(f: &Face, layer: i64, p: i64) {
     if f.k == 1 {
         return;
     }
     let (_, org, _, shift) = morceau(f, layer, p);
-    // th parcourt [layer, layer+1] ; si th - org + shift est dans [0, p) aux deux bouts, il l'est partout,
-    // et vaut alors (th - org) mod p (modulo de Python, a valeurs dans [0, p)).
+    // th ranges over [layer, layer+1]; if th - org + shift is in [0, p) at both ends, it is everywhere,
+    // and then equals (th - org) mod p (Python modulo, values in [0, p)).
     for th in [layer, layer + 1] {
         let r = th - org + shift;
         assert!(r >= 0 && r < p && r == (th - org).rem_euclid(p), "modulo");
@@ -354,7 +354,7 @@ impl Ctx {
         }
         out
     }
-    /// geom de exact.py, en rationnels : (Xs, Qs, J, grad theta)
+    /// geom of exact.py, in rationals: (Xs, Qs, J, grad theta)
     fn geom(
         &self,
         simp: &[usize],
@@ -475,7 +475,7 @@ fn cv<T: Num>(m: &[Vec<Rational>]) -> Vec<Vec<T>> {
     m.iter().map(|r| r.iter().map(T::from_q).collect()).collect()
 }
 
-/// (Lmin, Mmin, Omax, defauts) pour un simplexe de la zone
+/// (Lmin, Mmin, Omax, defects) for a simplex of the zone
 fn zone_un<T: Num>(ctx: &Ctx, pr: &Prep<T>, f: &Face, ft: &FaceT<T>, ti: usize) -> (T, T, T, usize) {
     let n = ctx.n;
     let m = n - 1;
@@ -676,7 +676,7 @@ fn run<T: Num>(ctx: &Ctx, faces: &[Face], tasks: &Value, mode: &str) -> Value {
     res
 }
 
-/// Exécute une vérification. `Err` = entrée refusée (le binaire sort alors avec le code 2, comme verif_rs).
+/// Run a verification. `Err` = refused input (the binary then exits with code 2, like verif_rs).
 pub fn executer(data: &Value, mode: &str) -> Result<Value, String> {
     let n = data["n"].as_u64().unwrap() as usize;
     let den = Integer::from_str_radix(data["den"].as_str().unwrap(), 10).unwrap();
@@ -751,8 +751,8 @@ pub fn executer(data: &Value, mode: &str) -> Result<Value, String> {
             }
         })
         .collect();
-    // Controle de forme (meme regle que forme_face de auto/exact.py, plus les indices du maillage) : une entree mal formee
-    // arrete le noyau avec un message (code 2), jamais un acces hors bornes.
+    // Shape check (same rule as forme_face of exact.py, plus the mesh indices): a malformed input
+    // stops the kernel with a message (code 2), never an out-of-bounds access.
     let nv = data["PI"].as_array().unwrap().len();
     let n32 = data["N32"].as_array().unwrap().len();
     let refuse = |m: String| -> Result<Value, String> { Err(m) };
@@ -827,7 +827,7 @@ pub fn executer(data: &Value, mode: &str) -> Result<Value, String> {
         "exact" => run::<Rational>(&ctx, &faces, &data["taches"], mode),
         "intervalle" => {
             let r = run::<Iv>(&ctx, &faces, &data["taches"], mode);
-            // garde : aucune borne non finie
+            // guard: no non-finite bound
             fn walk(v: &Value) {
                 match v {
                     Value::Array(a) if a.len() == 2 && a[0].is_f64() => {

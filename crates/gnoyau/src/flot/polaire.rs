@@ -1,11 +1,11 @@
-//! Premier retour certifié autour d'un foyer d'un champ plan polynomial ẋ = P, ẏ = Q (partie linéaire de rotation
-//! positive). Variables (c, s, r) = (cos θ, sin θ, r), temps θ : c' = −s, s' = c, r' = R / T avec
-//! R = (xP + yQ)/r, T = (xQ − yP)/r² (polynômes en c, s, r). Exige T > 0 sur chaque tube (sinon NonConclu).
-//! Déplacement d(r0) = r(2π; r0) − r0 sur le rayon θ = 0 ; d'(r0) = exp(∫_0^{2π} ∂_r(R/T) dθ) − 1, intégrale
-//! encadrée sur les tubes (équation variationnelle scalaire, résolue explicitement).
-//! `compte` : nombre exact de zéros de d sur [a, b] (cycles qui coupent ce segment du rayon, tous simples), par
-//! découpage : morceau sans zéro (0 ∉ d(J)), ou morceau monotone strict avec Newton par intervalles
-//! (N = m − d(m)/d'(J) ⊂ J : un zéro et un seul ; N ∩ J = ∅ : aucun), ou signes certains aux deux bouts.
+//! Certified first return around a focus of a planar polynomial field ẋ = P, ẏ = Q (linear part a positive
+//! rotation). Variables (c, s, r) = (cos θ, sin θ, r), time θ: c' = −s, s' = c, r' = R / T with
+//! R = (xP + yQ)/r, T = (xQ − yP)/r² (polynomials in c, s, r). Requires T > 0 on each tube (otherwise NonConclu).
+//! Displacement d(r0) = r(2π; r0) − r0 on the ray θ = 0; d'(r0) = exp(∫_0^{2π} ∂_r(R/T) dθ) − 1, integral
+//! enclosed on the tubes (scalar variational equation, solved explicitly).
+//! `compte`: exact number of zeros of d on [a, b] (cycles crossing this segment of the ray, all simple), by
+//! splitting: piece without zero (0 ∉ d(J)), or strictly monotone piece with interval Newton
+//! (N = m − d(m)/d'(J) ⊂ J: exactly one zero; N ∩ J = ∅: none), or certain signs at both ends.
 use super::jet::{depuis, derive, div, eval, pt};
 use super::{deux_pi, integrer_boite, sans_panique, Champ, Regles};
 use crate::arith::{Iv, Num};
@@ -22,22 +22,22 @@ pub struct Retour {
 
 #[derive(Clone, Debug)]
 pub struct Deplacement {
-    /// r(2π) − r0, pour r0 dans l'intervalle de départ
+    /// r(2π) − r0, for r0 in the starting interval
     pub d: Iv,
-    /// ∫ ∂_r(R/T) dθ ; d' = exp(ln_v) − 1
+    /// ∫ ∂_r(R/T) dθ; d' = exp(ln_v) − 1
     pub ln_v: Iv,
 }
 
 #[derive(Clone, Debug)]
 pub struct Compte {
-    /// nombre exact de zéros (None si des morceaux restent non résolus)
+    /// exact number of zeros (None if some pieces remain unresolved)
     pub zeros: Option<usize>,
     pub morceaux: usize,
     pub non_resolus: Vec<(f64, f64)>,
 }
 
 impl Retour {
-    /// p, q : monômes ((i, j), coefficient) de P et Q, i + j ≥ 1 (foyer en 0).
+    /// p, q: monomials ((i, j), coefficient) of P and Q, i + j ≥ 1 (focus at 0).
     pub fn nouveau(p: &[((usize, usize), Iv)], q: &[((usize, usize), Iv)]) -> Result<Self, String> {
         let mut rr = vec![];
         let mut tt = vec![];
@@ -47,7 +47,7 @@ impl Retour {
                     return Err("monôme constant : le foyer doit être en 0".into());
                 }
                 let d = i + j;
-                // x^i y^j = r^{i+j} c^i s^j ; R += r^d c^i s^j (c P_ij | s Q_ij) ; T += r^{d−1} c^i s^j (c Q_ij | −s P_ij)
+                // x^i y^j = r^{i+j} c^i s^j; R += r^d c^i s^j (c P_ij | s Q_ij); T += r^{d−1} c^i s^j (c Q_ij | −s P_ij)
                 if est_p {
                     rr.push((vec![i + 1, j, d], c));
                     tt.push((vec![i, j + 1, d - 1], c.neg()));
@@ -98,7 +98,7 @@ impl Retour {
         }
     }
 
-    /// Nombre exact de zéros de d sur [a, b] (0 < a < b), ou sur ]0, b] si a = 0 (le foyer lui-même exclu).
+    /// Exact number of zeros of d on [a, b] (0 < a < b), or on ]0, b] if a = 0 (the focus itself excluded).
     pub fn compte(&self, a: f64, b: f64) -> Compte {
         let mut pile = vec![(a, b, 0usize)];
         let (mut zeros, mut morceaux, mut reste) = (0usize, 0usize, vec![]);
@@ -106,12 +106,12 @@ impl Retour {
             let mut fait = false;
             if let Some(dp) = self.deplacement(&Iv { lo, hi }) {
                 if lo == 0.0 {
-                    // le foyer : d(0) = 0 ; si d' a un signe strict sur [0, hi], d ≠ 0 sur ]0, hi] (aucun cycle)
+                    // the focus: d(0) = 0; if d' has a strict sign on [0, hi], d ≠ 0 on ]0, hi] (no cycle)
                     fait = dp.ln_v.lo > 0.0 || dp.ln_v.hi < 0.0;
                 } else if dp.d.lo > 0.0 || dp.d.hi < 0.0 {
                     fait = true;
                 } else if (dp.ln_v.lo > 0.0 || dp.ln_v.hi < 0.0) && dp.ln_v.hi < 0.5 {
-                    // d' = e^{ln v} − 1 ∈ [ln.lo, ln.hi / (1 − ln.hi)] (x ≤ e^x − 1 ≤ x/(1 − x) pour x < 1)
+                    // d' = e^{ln v} − 1 ∈ [ln.lo, ln.hi / (1 − ln.hi)] (x ≤ e^x − 1 ≤ x/(1 − x) for x < 1)
                     let dmax = div(&pt(dp.ln_v.hi), &pt(1.0).sub(&pt(dp.ln_v.hi))).map(|x| x.hi);
                     let m = 0.5 * (lo + hi);
                     if let (Some(dmax), Some(dm)) = (dmax, self.deplacement(&pt(m))) {

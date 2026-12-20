@@ -1,5 +1,5 @@
-//! glean_emul : lit un fichier JSON et appelle `gnoyau::api::appeler("lean_emul", …)` (API unique, pistes/harmonisation-g/REGLES-CODE.md).
-//! Usage : glean_emul <entree.json>
+//! glean_emul: reads a JSON file and calls `gnoyau::api::appeler("lean_emul", …)`.
+//! Usage: glean_emul <input.json>
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let d: serde_json::Value = match std::fs::read_to_string(&args[1])

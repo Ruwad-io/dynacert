@@ -1,5 +1,5 @@
-//! gplage : lit un fichier JSON et appelle `gnoyau::api::appeler("plage", …)` (API unique, pistes/harmonisation-g/REGLES-CODE.md).
-//! Usage : gplage <entree.json> [prof]
+//! gplage: reads a JSON file and calls `gnoyau::api::appeler("plage", …)`.
+//! Usage: gplage <input.json> [prof]
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut d: serde_json::Value = match std::fs::read_to_string(&args[1])

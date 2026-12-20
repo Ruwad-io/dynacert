@@ -1,5 +1,5 @@
-//! ggraphe : lit un fichier JSON et appelle `gnoyau::api::appeler("graphe", …)` (API unique, pistes/harmonisation-g/REGLES-CODE.md).
-//! Usage : ggraphe <entree.json> [prof] [prof_exact]
+//! ggraphe: reads a JSON file and calls `gnoyau::api::appeler("graphe", …)`.
+//! Usage: ggraphe <input.json> [prof] [prof_exact]
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut d: serde_json::Value = match std::fs::read_to_string(&args[1])
