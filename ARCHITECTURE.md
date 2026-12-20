@@ -9,7 +9,7 @@
                                        |
  certificates  slice  slice_u  graph  param_range  dulac  degenerate  nonexistence  regimes  analysis
                persistence  *_cones  fourier  mh_flow  pde_thresholds  scale  gluing  witness  lean_emul
-               exclusion  separatrix  toric_dulac
+               exclusion  separatrix  toric_dulac  cad2  lienard  shooting
                                        |
  search        lp (HiGHS by default, Clarabel; lp::conic: exp cones)    flow (validated Taylor integrator)
                walls  orbits  tubes (floating-point orbit and tube search on the f64 jets of flow)
@@ -64,3 +64,8 @@ Keep search, certificate checking and mathematical verdicts in Rust. Record thei
 
 Error messages are part of the interface: external scripts parse the prefix `INPUT REFUSED` (it was
 `ENTREE REFUSEE` before 0.1.0). Do not reword it without updating those scripts in the same change.
+
+## 6. Parametric planar systems
+
+[The Liénard command](LIENARD.md) checks polynomial families affine in the second coordinate.
+It reuses the tensor algebra, partial Bernstein basis conversion, and exact order and deflation in `scale`.

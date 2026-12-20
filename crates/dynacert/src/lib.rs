@@ -32,6 +32,7 @@ pub mod input;
 pub mod lean_emul;
 pub mod learning_cover;
 pub mod legacy;
+pub mod lienard;
 pub mod lp;
 pub mod mh_cells;
 pub mod mh_flow;

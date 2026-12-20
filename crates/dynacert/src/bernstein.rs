@@ -27,6 +27,13 @@ impl<N: Num> Prepare<N> {
     /// Bernstein coefficients of p on box b (same storage as `Poly`).
     pub fn coefficients(&self, b: &BoxDomain) -> Poly<N> {
         assert_eq!(b.len(), self.p.nvars(), "box dimension");
+        self.prefix_coefficients(b)
+    }
+
+    /// Convert just the first axes. Trailing symbolic parameters stay in
+    /// the power basis, including on an unbounded parameter orthant.
+    pub(crate) fn prefix_coefficients(&self, b: &[(Rational, Rational)]) -> Poly<N> {
+        assert!(b.len() <= self.p.nvars(), "too many box axes");
         let mut q = self.p.clone();
         for (axis, (lo, hi)) in b.iter().enumerate() {
             let lo_n = N::from_q(lo);
