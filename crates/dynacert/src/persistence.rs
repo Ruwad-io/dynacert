@@ -10,6 +10,7 @@
 use rug::{Integer, Rational};
 
 pub mod squeeze;
+pub(crate) mod transfer;
 pub mod transition;
 
 fn mobius(mut n: u64) -> i64 {

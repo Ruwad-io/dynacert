@@ -280,7 +280,7 @@ fn binom(n: usize, k: usize) -> i64 {
 }
 
 /// x^a y^b = 2^{-(a+b)} (−i)^b (z + w)^a (z − w)^b: coefficients on z^s w^t (s + t = a + b), indexed by s.
-fn monomial_xy_to_zw<K: Field>(a: usize, b: usize) -> Vec<K> {
+pub(crate) fn monomial_xy_to_zw<K: Field>(a: usize, b: usize) -> Vec<K> {
     let n = a + b;
     let mut c = vec![K::zero(); n + 1];
     for u in 0..=a {

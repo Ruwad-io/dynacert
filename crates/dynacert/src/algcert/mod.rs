@@ -28,11 +28,15 @@ use std::collections::BTreeMap;
 
 pub mod bautin;
 pub mod centre;
+pub(crate) mod chart;
 pub mod chebyshev;
+pub(crate) mod contact_matrix;
 pub mod cycle;
 pub mod fold;
+pub(crate) mod homogeneous;
 pub mod ideal;
 pub mod logpoly;
+pub(crate) mod rings;
 pub mod torus;
 
 /// Internal settings (zero-settings rule).
