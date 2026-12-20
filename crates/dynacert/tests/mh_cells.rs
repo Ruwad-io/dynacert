@@ -31,3 +31,9 @@ fn bad_input_is_refused() {
     e["cells"][0][0] = json!(["1", "0"]);
     assert!(call_json(&e).is_err());
 }
+
+#[test]
+fn api_command_matches_direct_call() {
+    let via_api = dynacert::api::call("mh_cells", &input("4")).unwrap();
+    assert_eq!(via_api["cells"], call_json(&input("4")).unwrap()["cells"], "{via_api}");
+}
