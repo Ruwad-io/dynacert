@@ -92,6 +92,66 @@ impl Iv {
         };
         finite(Iv { lo: e(self.lo, Round::Down), hi: e(self.hi, Round::Up) })
     }
+    /// Outward-rounded enclosure of sin on the interval (MPFR endpoint values rounded down / up, extrema ±1 added
+    /// whenever a point π/2 + kπ may lie in the interval, π itself enclosed by MPFR). Added on 2026-12-20 for the
+    /// power-network certificates (`grid_transient`).
+    pub fn sin(&self) -> Iv {
+        self.trig(true)
+    }
+    /// Outward-rounded enclosure of cos on the interval (same method as `sin`, extrema at kπ).
+    pub fn cos(&self) -> Iv {
+        self.trig(false)
+    }
+    /// Enclosure of π (MPFR, rounded down / up to 53 bits).
+    pub fn pi() -> Iv {
+        use rug::float::{Constant, Round};
+        use rug::Float;
+        let p = |r: Round| Float::with_val_round(53, Constant::Pi, r).0.to_f64_round(r);
+        Iv { lo: p(Round::Down), hi: p(Round::Up) }
+    }
+    /// Enclosure of the square root of an interval with lo ≥ 0 (panics otherwise: callers check).
+    pub fn sqrt(&self) -> Iv {
+        use rug::float::Round;
+        use rug::Float;
+        assert!(self.lo >= 0.0, "sqrt: negative lower bound");
+        let e = |x: f64, r: Round| Float::with_val_round(53, Float::with_val(53, x).sqrt_ref(), r).0.to_f64_round(r);
+        finite(Iv { lo: e(self.lo, Round::Down), hi: e(self.hi, Round::Up) })
+    }
+    fn trig(&self, sine: bool) -> Iv {
+        use rug::float::Round;
+        use rug::Float;
+        let v = finite(*self);
+        if v.hi - v.lo >= 6.0 {
+            return Iv { lo: -1.0, hi: 1.0 };
+        }
+        let e = |x: f64, r: Round| -> f64 {
+            let f = Float::with_val(53, x);
+            let (y, _) = if sine {
+                Float::with_val_round(53, f.sin_ref(), r)
+            } else {
+                Float::with_val_round(53, f.cos_ref(), r)
+            };
+            y.to_f64_round(r)
+        };
+        let mut lo = e(v.lo, Round::Down).min(e(v.hi, Round::Down));
+        let mut hi = e(v.lo, Round::Up).max(e(v.hi, Round::Up));
+        // extrema: sin at π/2 + kπ, cos at kπ; value +1 for even k, −1 for odd k
+        let pi = Iv::pi();
+        let off = if sine { 0.5 } else { 0.0 };
+        let k0 = (v.lo / std::f64::consts::PI).floor() as i64 - 2;
+        let k1 = (v.hi / std::f64::consts::PI).ceil() as i64 + 2;
+        for k in k0..=k1 {
+            let t = Iv::point(k as f64 + off).mul(&pi);
+            if t.hi >= v.lo && t.lo <= v.hi {
+                if k.rem_euclid(2) == 0 {
+                    hi = 1.0;
+                } else {
+                    lo = -1.0;
+                }
+            }
+        }
+        Iv { lo: lo.max(-1.0), hi: hi.min(1.0) }
+    }
     /// Quotient for a divisor that is certainly > 0 (panics otherwise: callers check).
     pub fn div_pos(&self, d: &Iv) -> Iv {
         assert!(d.lo > 0.0, "div_pos: divisor not certainly positive");

@@ -49,7 +49,10 @@ pub const COMMANDS: &[&str] = &[
     "orbits",
     "tubes",
     "passage_tube",
+    "return_cover",
     "ellipsoid_trap",
+    "grid_transient",
+    "grid_from_matpower",
     "chebyshev",
     "chebyshev_abelian",
     "chebyshev_log",
@@ -94,6 +97,8 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         "twist_cones" => crate::twist_cones::call_json(d),
         // certified topological chaos of multiplicative weights in finite games (THEORIE-CHAOS-JEUX)
         "learning_cover" => crate::learning_cover::call_json(d),
+        // certified topological chaos of a natural Hamiltonian flow on an energy level (THEORIE-YM, theorem YM-C)
+        "return_cover" => crate::return_cover::call_json(d),
         // certified exclusion of periodic orbits away from holes and at infinity, any dimension (THEORIE-EX)
         "exclusion" => crate::exclusion::call_json(d),
         "exclusion_judge" => crate::exclusion::judge_json(d),
@@ -102,6 +107,10 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         "passage_tube" => crate::passage::call_json(d),
         // exact invariant ellipsoid around an attracting equilibrium of a quadratic field (THEORIE-PONT §8)
         "ellipsoid_trap" => crate::ellipsoid::call_json(d),
+        // certified transient stability of lossless power networks (THEORIE-RESEAUX-ELECTRIQUES, GR-1 to GR-4)
+        "grid_transient" => crate::grid_transient::call_json(d),
+        // classical Kron-reduced model of a MATPOWER case, input of grid_transient
+        "grid_from_matpower" => crate::grid_matpower::call_json(d),
         // algebraic certificates (THEORIE-CERTIFICATS-ALGEBRIQUES): Chebyshev systems by exact Wronskians, centres
         // (Darboux, reversibility, composition), exact focal values, ideal cofactors, closed Bautin ideal (CA-*)
         "chebyshev" => crate::algcert::chebyshev::call_json(d),
