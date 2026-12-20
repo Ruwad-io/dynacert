@@ -6,6 +6,9 @@
 use super::{array, call, discover, enclose, polynomial, vector, Cell, Term, Q};
 use serde_json::{json, Value};
 
+#[path = "graph/metric.rs"]
+mod metric;
+
 fn grid(d: &Value, dim: usize, active: usize) -> Result<Vec<Cell>, String> {
     let domain = array(&d["domain"])?;
     let shape = array(&d["shape"])?;
@@ -137,11 +140,12 @@ fn strings(v: &[Q]) -> Vec<String> {
 }
 
 pub(super) fn run(d: &Value) -> Result<Value, String> {
-    if d.as_object()
-        .ok_or("object expected")?
-        .keys()
-        .any(|k| !matches!(k.as_str(), "active" | "weights" | "map" | "domain" | "shape" | "witness"))
-    {
+    if d.as_object().ok_or("object expected")?.keys().any(|k| {
+        !matches!(
+            k.as_str(),
+            "active" | "weights" | "map" | "domain" | "shape" | "witness" | "inner_caps" | "outer_metric"
+        )
+    }) {
         return Err("unsupported transfer_graph field".into());
     }
     let map = array(&d["map"])?;
@@ -156,6 +160,12 @@ pub(super) fn run(d: &Value) -> Result<Value, String> {
     }
     let polys = map.iter().map(|p| polynomial(p, dim)).collect::<Result<Vec<_>, _>>()?;
     let cells = grid(d, dim, active)?;
+    // One optional vector of local caps chosen before the LP, on the same
+    // centres. The envelope and outer Jacobians always use the whole grid.
+    let inner = d.get("inner_caps").map(|v| vector(v, dim)).transpose()?;
+    if inner.as_ref().is_some_and(|r| r.iter().zip(&cells[0].radius).any(|(x, y)| *x <= 0 || x > y)) {
+        return Err("inner caps must be positive and within grid radii".into());
+    }
     let (adj, gap) = envelope(&cells, &polys, active);
     let (ids, rounds) = prune(&adj);
     let mut edges = vec![];
@@ -170,8 +180,8 @@ pub(super) fn run(d: &Value) -> Result<Value, String> {
         "grid_cells":cells.len(),"retained":ids,"edges":edges,"pruning_rounds":rounds,
         "exclusion_gap":gap.map(|v| v.to_string()),"subdivisions":0});
     if ids.is_empty() {
-        if d.get("witness").is_some() {
-            return Err("empty graph needs no local witness".into());
+        if d.get("witness").is_some() || d.get("outer_metric").is_some() {
+            return Err("empty graph needs no local witness or metric".into());
         }
         out["outcome"] = json!("proved");
         out["empty"] = json!(true);
@@ -179,7 +189,7 @@ pub(super) fn run(d: &Value) -> Result<Value, String> {
         return Ok(out);
     }
     let centers: Vec<_> = ids.iter().map(|&i| strings(&cells[i].center)).collect();
-    let caps: Vec<_> = ids.iter().map(|&i| strings(&cells[i].radius)).collect();
+    let caps: Vec<_> = ids.iter().map(|&i| strings(inner.as_ref().unwrap_or(&cells[i].radius))).collect();
     let request = json!({"active":active,"map":d["map"],"weights":d["weights"],
         "centers":centers,"caps":caps,"edges":edges});
     let witness = if let Some(w) = d.get("witness") {
@@ -219,8 +229,10 @@ pub(super) fn run(d: &Value) -> Result<Value, String> {
     for (&id, b) in ids.iter().zip(boxes) {
         let cap = &cells[id];
         let r = vector(&b["radius"], dim)?;
-        if vector(&b["center"], dim)? != cap.center || r.iter().zip(&cap.radius).any(|(x, y)| x > y) {
-            return Err("witness must use retained centers and radii within grid cells".into());
+        if vector(&b["center"], dim)? != cap.center
+            || r.iter().zip(inner.as_ref().unwrap_or(&cap.radius)).any(|(x, y)| x > y)
+        {
+            return Err("witness must use retained centers and radii within local caps".into());
         }
         let u = array(&b["backward"])?.len();
         outer.push(Cell {
@@ -235,7 +247,30 @@ pub(super) fn run(d: &Value) -> Result<Value, String> {
         cell.error.clone_from(&cell.radius);
     }
     let large = contraction(&outer, &polys, &edges);
-    let (ratio, metric) = if small <= large { (small, "witness") } else { (large, "grid") };
+    let (ratio, metric) = if let Some(input) = d.get("outer_metric") {
+        out["witness_ratio"] = json!(small.to_string());
+        out["grid_ratio"] = json!(large.to_string());
+        out["witness"] = witness.clone();
+        match metric::evaluate(input, &mut outer, &polys, &edges)? {
+            metric::ResultMetric::Weights(q, table) => {
+                out["outer_metric"] = table;
+                (q, "independent")
+            }
+            metric::ResultMetric::Obstruction(dual) => {
+                out["outer_metric"] = dual;
+                out["reason"] = json!("no strict diagonal metric for these rows");
+                return Ok(out);
+            }
+            metric::ResultMetric::Unknown => {
+                out["reason"] = json!("no verified metric proposal");
+                return Ok(out);
+            }
+        }
+    } else if small <= large {
+        (small, "witness")
+    } else {
+        (large, "grid")
+    };
     out["outer_ratio"] = json!(ratio.to_string());
     out["metric"] = json!(metric);
     if ratio >= 1 {

@@ -38,7 +38,9 @@ pub(crate) mod homogeneous;
 pub mod ideal;
 pub mod logpoly;
 pub(crate) mod polycycle;
+pub(crate) mod polycycle_blocks;
 pub(crate) mod polycycle_split;
+pub(crate) mod polycycle_upper;
 pub(crate) mod rings;
 pub mod torus;
 

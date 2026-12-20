@@ -56,17 +56,26 @@ For x' = x(1−x)P and y' = y(1−y)Q on the invariant unit square, take P = A +
 ## dulac_chain
 
 Use intervals nodes for real exponents in Newton divided differences of x^α, allowing repeated or crossing nodes. For N+1 nodes, supply a positive lower bound leading_lower for the absolute last coefficient and N+1 nonnegative euler_bounds for the remainder and its Euler derivatives, after removing x^(α_N+sigma) from each bound. Require 0 < eta ≤ 1 and sigma > 0. The output bounds zeros with multiplicity on (0,eta] conditional on these analytic hypotheses. See h3-dulac-g for the exact expansion and the boundary equality counterexample. There is no inference of an expansion from a planar field.
+
 ## transfer_graph
 
 Supply map, active and weights as for transfer_bound, plus domain (one rational interval per variable) and shape (one fixed positive grid size per active variable). The command derives a finite graph by enclosure and pruning. With empty true and outcome proved it certifies escape in a bounded number of steps. Otherwise a successful result identifies all two-sided trajectories remaining in the supplied domain, using a local witness and a uniform contraction estimate on the retained cells. Pass the output witness as an extra field to recheck the full transfer without an LP. A local witness alone cannot establish domain coverage. See g-transfert-graphe.
+
+Optional inner_caps constrain the local witness. Use outer_metric = "search" to fit independent positive weights for each retained cell and coordinate on the full grid cells. A successful strict bound still requires a valid local witness. A verified dual rules out strict diagonal contraction for the computed rows only. Replay both witness and outer_metric to bypass discovery. See g-transfert-metrique.
 
 ## contact_basis
 
 Supply vars, f, inequalities and equalities. Optionally add parameters and polynomial charts. The command chooses candidate generators from coordinate supports or an exact kernel of substitutions, constructs a dictionary of squares and invokes contact_discover. Only a certificate accepted by contact_matrix proves the contact statement. Recheck the returned certificate directly with that command. Incomplete charts and finite degree budgets can prevent discovery. See g-contact-base.
 
+## contact_auto
+
+Supply vars, f, inequalities and equalities with rational polynomials as for contact_basis. This command discovers candidate signed monomial families by collisions of exponents, then derives relations and seeks a certificate. Only acceptance by contact_matrix proves the sign and zero set. Replay the certificate directly through that command. See g-contact-auto.
+
 ## cubic_frame
 
 Use the cubic_chart fields and add frame. The nominal coefficients must agree exactly after the fixed transformation. Use "search" to fit a linear correction to the frame and clock depending on the equilibrium, or ten rational numbers to replay it. For each of the two displacement coordinates give the four matrix entries in row order followed by the clock coefficient. worst is the translation-only bound. frame_worst includes the inverse and the full exact polynomial defect. Only proved certifies inclusion. See h3-repere-mobile for the proof, larger q03 boxes and the latest cubic_two normalization.
+
+With frame = "weighted", the first-order objective also pays the coefficient noise budget. With source_box, a subinterval of target.box, allow a parameter shift linear in the equilibrium displacement. In this case append the two shift coefficients to the ten frame entries for replay. Check box (the physical interval), target_box, parameter_error and proved. The inclusion transfers pointwise results without differentiating the parameter shift. See h3-rayons-adaptes.
 
 ## polycycle_split and polycycle_cone
 
@@ -78,3 +87,11 @@ Use the invariant square parametrization from polycycle_bound.
 ## polycycle_breaks
 
 Supply a single list speeds = [A,B,D,U,V,W] of rational base values. The one-break result concerns the six-parameter square plus the single term a x(1−x)(1−y) in the second component. The separate lower bound concerns nearby cubic fields with all four connections broken. The witness records prefix products and signs or a resonant approach at zero traces. It gives no perturbation coefficients, collar width or general upper bound. See h3-ruptures-mixtes/README.md and PASSAGES.md.
+
+## polycycle_blocks
+
+Supply speeds as for polycycle_breaks and free, a list of two or three distinct sides from bottom, right, top and left. The six speeds and one normal opening per selected side can vary. A successful result gives exact local cyclicity within that family. See h3-ruptures-blocs for the normal terms and the partly resonant cases left open.
+
+## polycycle_upper
+
+Supply speeds alone. The local upper bound applies to all nearby cubic fields when proved is true. The lower bound, when lower_proved is true, comes from simple cycles with four connections broken. Only cyclicity asserts equality. The ten_parameter_upper field is restricted to the six speeds and four normal openings. No width or global count follows. Mask bit zero denotes the first corner in the indicated orientation. Reverse time by reversing the list and taking reciprocals before rotating by offset. See h3-quatre-libres for the analytic hypotheses, geometric proofs and scope of the exact rational tests.

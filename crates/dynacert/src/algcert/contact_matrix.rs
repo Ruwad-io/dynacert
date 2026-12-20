@@ -9,6 +9,10 @@ use serde_json::{json, Value};
 mod basis;
 mod discover;
 
+pub(crate) fn auto(d: &Value) -> Result<Value, String> {
+    basis::auto::run(d)
+}
+
 pub(crate) fn basis(d: &Value) -> Result<Value, String> {
     basis::run(d)
 }

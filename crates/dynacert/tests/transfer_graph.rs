@@ -126,3 +126,101 @@ fn reject_invalid_domains_or_unsupported_options() {
         assert!(call("transfer_graph", &d).is_err(), "{d}");
     }
 }
+
+fn square(c: &str) -> Value {
+    json!({"active":2,"map":[[[1,[1,1]]],[[c,[0]]]],"weights":[1,1],
+        "domain":[[-1,1],[-1,1]],"shape":[1,1],"inner_caps":["1/4","1/4"],"outer_metric":"search"})
+}
+
+fn feedback() -> Value {
+    json!({"active":2,"weights":[1,1,0],"shape":[5,3],
+        "domain":[["-5/4","5/4"],["-3/2","3/2"],[-1,1]],
+        "map":[[[-4,[]],[4,[0,0]],["1/1000",[2]]],[[1,[0]]],
+               [["1/100",[]],["7/20",[2]],["9/25",[0,2]],["-9/25",[1,2]]]],
+        "inner_caps":["1/5","21/100",1],"outer_metric":"search"})
+}
+
+fn metric_replay(d: &mut Value) -> Value {
+    let out = call("transfer_graph", d).unwrap();
+    assert!(out.get("witness").is_some() && out.get("outer_metric").is_some(), "{out}");
+    for k in ["witness", "outer_metric"] {
+        d[k] = out[k].clone();
+    }
+    assert_eq!(call("transfer_graph", d).unwrap(), out);
+    assert_eq!(out["subdivisions"], 0);
+    out
+}
+
+#[test]
+fn norm_weights_are_not_local_radii_or_cost_weights() {
+    let mut d = square("1/10");
+    let out = metric_replay(&mut d);
+    assert_eq!(out["outcome"], "proved");
+    assert_eq!(out["metric"], "independent");
+    assert_eq!(out["grid_ratio"], "2");
+    assert!(q(&out["witness_ratio"]).unwrap() > 1);
+    d["outer_metric"] = json!([[4, 1]]);
+    assert_eq!(call("transfer_graph", &d).unwrap()["outer_ratio"], "1/2");
+    d["outer_metric"] = json!([[2, 1]]);
+    let out = call("transfer_graph", &d).unwrap();
+    assert_eq!(out["outer_ratio"], "1");
+    assert_eq!(out["outcome"], "not_concluded");
+    assert!(out.get("report").is_none());
+    d.as_object_mut().unwrap().remove("outer_metric");
+    assert_eq!(call("transfer_graph", &d).unwrap()["outcome"], "not_concluded");
+}
+
+#[test]
+fn memory_requires_different_weights_at_different_vertices() {
+    let mut d = feedback();
+    let out = metric_replay(&mut d);
+    assert_eq!(out["outcome"], "proved", "{out}");
+    assert_eq!(out["retained"], json!([0, 2, 12, 14]));
+    assert!(q(&out["grid_ratio"]).unwrap() > 1 && q(&out["witness_ratio"]).unwrap() > 1);
+    let r = &out["outer_metric"];
+    // Edge (1,-1) -> (-1,1) forces a strictly larger third weight.
+    assert!(q(&r[1][2]).unwrap() > q(&r[2][2]).unwrap());
+    d["outer_metric"] =
+        json!([["1/100", "1/50", "17/25"], ["1/100", "1/50", 1], ["1/100", "1/50", "17/25"], ["1/100", "1/50", 1]]);
+    let exact = call("transfer_graph", &d).unwrap();
+    assert_eq!(exact["outcome"], "proved");
+    assert_eq!(exact["outer_ratio"], "1627/1700");
+    d["outer_metric"] = json!(vec![json!(["1/100", "1/50", 1]); 4]);
+    assert_eq!(call("transfer_graph", &d).unwrap()["outcome"], "not_concluded");
+}
+
+#[test]
+fn rational_obstruction_is_distinct_from_nonexistence_of_the_dynamics() {
+    let mut d = square("1/2");
+    let out = metric_replay(&mut d);
+    assert_eq!(out["outcome"], "not_concluded");
+    assert_eq!(out["reason"], "no strict diagonal metric for these rows");
+    assert_eq!(call("transfer_bound", &d["witness"]).unwrap()["outcome"], "proved");
+    assert!(out["outer_metric"]["dual"].is_array());
+    d["outer_metric"] = json!({"dual":[0,0,1,1]});
+    assert_eq!(call("transfer_graph", &d).unwrap()["reason"], out["reason"]);
+    for y in [json!([0, 0, 0, 0]), json!([0, 0, 1, 2]), json!([0, 0, -1, -1]), json!([0, 0, 1])] {
+        d["outer_metric"] = json!({"dual":y});
+        assert!(call("transfer_graph", &d).is_err());
+    }
+}
+
+#[test]
+fn check_metric_and_caps_including_on_replay() {
+    let mut d = square("1/10");
+    metric_replay(&mut d);
+    for (field, v) in [
+        ("inner_caps", json!([2, 1])),
+        ("inner_caps", json!([1, 0])),
+        ("inner_caps", json!(["1/10000", "1/10000"])),
+        ("outer_metric", json!([[1, 0]])),
+        ("outer_metric", json!([[1]])),
+        ("outer_metric", json!([[1, 1], [1, 1]])),
+        ("outer_metric", json!("invalid")),
+        ("outer_metric", json!({"dual":[0,0,1,1]})),
+    ] {
+        let mut bad = d.clone();
+        bad[field] = v;
+        assert!(call("transfer_graph", &bad).is_err(), "{bad}");
+    }
+}

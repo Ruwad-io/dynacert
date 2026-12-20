@@ -33,3 +33,24 @@ def test_empty_domain_and_neutral_contact():
     assert out["subdivisions"] == 0 and len(out["edges"]) == 4
     with pytest.raises(ValueError):
         dynacert.call("transfer_graph", dict(data, shape=[0]))
+
+
+@pytest.mark.parametrize("factor, expected", [("1/10", "proved"), ("1/2", "not_concluded")])
+def test_search_and_replay_independent_metric(factor, expected):
+    d = dict(active=2, weights=[1, 1], map=[[[1, [1, 1]]], [[factor, [0]]]],
+             shape=[1, 1], domain=[[-1, 1], [-1, 1]],
+             inner_caps=["1/4", "1/4"], outer_metric="search")
+    out = dynacert.call("transfer_graph", d)
+    assert out["outcome"] == expected
+    d.update(witness=out["witness"], outer_metric=out["outer_metric"])
+    assert json.loads(dynacert.call("transfer_graph", json.dumps(d))) == out
+    if expected == "proved":
+        assert out["metric"] == "independent"
+        assert out["grid_ratio"] == "2"
+        d["outer_metric"] = [[2, 1]]
+        assert dynacert.call("transfer_graph", d)["outcome"] == "not_concluded"
+    else:
+        assert "dual" in out["outer_metric"]
+        d["outer_metric"] = {"dual": [0, 0, 0, 0]}
+        with pytest.raises(ValueError):
+            dynacert.call("transfer_graph", d)

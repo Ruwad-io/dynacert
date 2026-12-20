@@ -1,16 +1,17 @@
 //! The change of frame and time is affine in the unknown equilibrium.
 //! A minimax LP fits its first jet. Verification retains every power of h.
-use super::{coeff, monomials, q, Poly, R};
+use super::{coeff, monomials, q, rational_box, table, Poly, R};
 use crate::lp::{self, Engine, Form, LpProblem, Rules, Status};
 use rug::ops::Pow;
 use serde_json::{json, Value};
 
 type Field = [Poly; 2];
-type Frame = [R; 10];
+type Frame = Vec<R>;
 
-fn propose(out: &mut Value, f: &Field, l: &(R, R)) -> Result<Frame, String> {
+fn propose(out: &mut Value, f: &Field, l: &(R, R), noise: Option<(&Field, &R)>, shift: bool) -> Result<Frame, String> {
     // Two 2x2 matrices in row order, each followed by a clock coefficient.
-    let mut pb = LpProblem { n_rows: 0, n_base: 10, psi: vec![], l: vec![], c: 0., form: Form::Margin };
+    let mut pb =
+        LpProblem { n_rows: 0, n_base: if shift { 12 } else { 10 }, psi: vec![], l: vec![], c: 0., form: Form::Margin };
     for k in 0..2 {
         let cols: Vec<Poly> = (0..4)
             .map(|p| {
@@ -27,8 +28,19 @@ fn propose(out: &mut Value, f: &Field, l: &(R, R)) -> Result<Frame, String> {
             for t in [&l.0, &l.1] {
                 for (x, y) in [(1i32, 1i32), (1, -1), (-1, 1), (-1, -1)] {
                     let psi = coeff(&f[k].deriv(0), i, j, t) * x + coeff(&f[k].deriv(1), i, j, t) * y;
-                    pb.psi.push(psi.to_f64());
+                    let budget = if let Some((e, r)) = noise.filter(|(_, r)| **r != 0) {
+                        table(&e[k], i, j, 0) / r
+                    } else {
+                        R::new()
+                    };
+                    pb.psi.push((psi - budget).to_f64());
                     for (a, sgn) in [x, y].into_iter().enumerate() {
+                        if shift {
+                            let v = -super::table(&f[k], i, j, 1) * sgn;
+                            if v != 0 {
+                                pb.l.push((pb.n_rows, 10 + a, v.to_f64()));
+                            }
+                        }
                         for (b, col) in cols.iter().enumerate() {
                             let v = coeff(col, i, j, t) * sgn;
                             if v != 0 {
@@ -45,11 +57,11 @@ fn propose(out: &mut Value, f: &Field, l: &(R, R)) -> Result<Frame, String> {
         return Err("nonfinite LP data".into());
     }
     let s = lp::solve_with(&pb, Engine::Auto, &Rules { bound_a: 4., max_doublings: 0, ..Rules::standard() });
-    out["lp"] = json!({"engine":s.engine,"fallback":s.fallback,"rows":pb.n_rows,"variables":10});
-    if s.status != Status::Optimal || s.primal.len() != 10 || s.primal.iter().any(|x| !x.is_finite()) {
+    out["lp"] = json!({"engine":s.engine,"fallback":s.fallback,"rows":pb.n_rows,"variables":pb.n_base});
+    if s.status != Status::Optimal || s.primal.len() != pb.n_base || s.primal.iter().any(|x| !x.is_finite()) {
         return Err("no moving frame proposal".into());
     }
-    Ok(std::array::from_fn(|i| R::from(((s.primal[i] * 1e7).round() as i64, 10_000_000))))
+    Ok(s.primal.iter().map(|x| R::from(((x * 1e7).round() as i64, 10_000_000))).collect())
 }
 
 // Expand in x, y, lambda, h_x, h_y. For independent errors keep
@@ -82,27 +94,41 @@ fn estimate(p: &Poly, i: u32, j: u32, r: &R, l: &(R, R)) -> R {
 
 pub(super) fn verify(
     out: &mut Value,
-    input: &Value,
+    d: &Value,
     f: &Field,
     noise: &Field,
     l: &(R, R),
     r: &R,
     tol: &R,
 ) -> Result<(), String> {
-    let a: Frame = if input == "search" {
-        propose(out, f, l)?
+    let input = &d["frame"];
+    let shift = d.get("source_box").is_some();
+    let src = if shift { rational_box(&d["source_box"], 1)?.remove(0) } else { l.clone() };
+    if src.0 < l.0 || src.1 > l.1 {
+        return Err("source_box must lie inside target box".into());
+    }
+    let a: Frame = if input == "search" || input == "weighted" {
+        propose(out, f, &src, if input == "weighted" { Some((noise, r)) } else { None }, shift)?
     } else {
         input
             .as_array()
-            .filter(|v| v.len() == 10)
-            .ok_or("frame must be search or ten rational coefficients")?
+            .filter(|v| v.len() == if shift { 12 } else { 10 })
+            .ok_or("frame requires 10 entries, or 12 with source_box")?
             .iter()
             .map(q)
-            .collect::<Result<Vec<_>, _>>()?
-            .try_into()
-            .unwrap()
+            .collect::<Result<_, _>>()?
     };
     out["frame"] = json!(a.iter().map(ToString::to_string).collect::<Vec<_>>());
+    if shift {
+        let span = (a[10].clone().abs() + a[11].clone().abs()) * r;
+        out["target_box"] = out["box"].clone();
+        out["box"] = d["source_box"].clone();
+        out["parameter_error"] = json!(span.to_string());
+        if src.0.clone() - &span < l.0 || src.1.clone() + &span > l.1 {
+            out["reason"] = json!("parameter image leaves target box");
+            return Ok(());
+        }
+    }
     let size = |b: usize| (a[b].clone().abs() + a[5 + b].clone().abs()) * r;
     let norm = (size(0) + size(1)).max(size(2) + size(3));
     let clock_err = size(4);
@@ -118,7 +144,9 @@ pub(super) fn verify(
     let x = [Poly::var(5, 0), Poly::var(5, 1)];
     let axes = std::array::from_fn(|k| apply(k, &x).add(&h[k]));
     let clock = Poly::one(5).add(&mat(4));
-    let lift = std::array::from_fn(|k| expand(&f[k], &x, &Poly::one(5), false));
+    let lambda =
+        if shift { Poly::var(5, 2).add(&h[0].scale(&a[10])).add(&h[1].scale(&a[11])) } else { Poly::var(5, 2) };
+    let lift = std::array::from_fn(|k| expand(&f[k], &x, &Poly::one(5), false).compose(2, &lambda));
     let mut worst = R::new();
     let mut rows = vec![];
     let gain = (R::from(1) - norm).recip();
@@ -126,7 +154,7 @@ pub(super) fn verify(
         let defect = expand(&f[k], &axes, &clock, false).sub(&apply(k, &lift));
         let err = expand(&noise[k], &axes, &clock, true);
         for (i, j) in monomials().filter(|(i, j)| i + j > 0) {
-            let v = estimate(&defect, i, j, r, l) + estimate(&err, i, j, r, l);
+            let v = estimate(&defect, i, j, r, &src) + estimate(&err, i, j, r, &src);
             worst = worst.max(v.clone());
             rows.push(json!([k, i, j, v.to_string()]));
         }

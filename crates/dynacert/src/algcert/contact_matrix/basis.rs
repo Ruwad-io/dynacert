@@ -7,6 +7,8 @@ use rug::Rational as R;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+pub(super) mod auto;
+
 // Both affine eliminations work on dense rational matrices. These are
 // proposal budgets only. Exhaustion gives no mathematical obstruction.
 const MAX_COLUMNS: usize = 512;
@@ -46,21 +48,11 @@ fn image(e: &[u32], chart: &[SPoly], np: usize) -> SPoly {
     p
 }
 
-// Graded lexicographic elimination of all parameter coefficients. A
-// nonpivot column is the leading monomial of a relation. Earlier leading
-// monomials divide every redundant leading term, so a generating subset
-// suffices for all relations up to this degree, even for several charts.
-fn chart_kernel(d: &Value, f: &SPoly, log: &mut Value) -> Result<Vec<SPoly>, String> {
-    let params = identifiers(d, "parameters")?;
-    let charts =
-        array(&d["charts"], "charts")?.iter().map(|v| list(v, &params, "chart")).collect::<Result<Vec<_>, _>>()?;
-    if charts.is_empty() || charts.iter().any(|c| c.len() != f.nv) {
-        return Err("charts: expected nonempty list of maps with one entry per variable".into());
-    }
+fn monomials(f: &SPoly, log: &mut Value) -> Option<Vec<Vec<u32>>> {
     let degree = f.t.keys().map(|e| e.iter().map(|&k| u64::from(k)).sum::<u64>()).max().unwrap_or(0) / 2;
     log["degree"] = json!(degree);
     if degree == 0 || f.nv == 0 {
-        return Ok(vec![]);
+        return None;
     }
     // C(n+D,D) grows monotonically with n. Check it before enumeration.
     let mut count = 1_u128;
@@ -68,13 +60,24 @@ fn chart_kernel(d: &Value, f: &SPoly, log: &mut Value) -> Result<Vec<SPoly>, Str
         count = count * (u128::from(degree) + i as u128) / i as u128;
         if count > MAX_COLUMNS as u128 {
             log["reason"] = json!("chart monomial budget");
-            return Ok(vec![]);
+            return None;
         }
     }
     let mut mon: Vec<Vec<u32>> =
         exponents(f.nv, degree as usize).into_iter().map(|e| e.into_iter().map(|k| k as u32).collect()).collect();
     // exponents is lexicographic, sort_by_key is stable.
     mon.sort_by_key(|e| e.iter().sum::<u32>());
+    Some(mon)
+}
+
+fn chart_kernel(d: &Value, f: &SPoly, log: &mut Value) -> Result<Vec<SPoly>, String> {
+    let params = identifiers(d, "parameters")?;
+    let charts =
+        array(&d["charts"], "charts")?.iter().map(|v| list(v, &params, "chart")).collect::<Result<Vec<_>, _>>()?;
+    if charts.is_empty() || charts.iter().any(|c| c.len() != f.nv) {
+        return Err("charts: expected nonempty list of maps with one entry per variable".into());
+    }
+    let Some(mon) = monomials(f, log) else { return Ok(vec![]) };
     let mut rows = BTreeMap::new();
     for (i, c) in charts.iter().enumerate() {
         let residual =
@@ -92,7 +95,15 @@ fn chart_kernel(d: &Value, f: &SPoly, log: &mut Value) -> Result<Vec<SPoly>, Str
         }
     }
     let rows: Vec<_> = rows.into_values().collect();
-    let (a, _) = independent_rows(&rows, &vec![R::new(); rows.len()]).ok_or("homogeneous elimination failed")?;
+    relations(&mon, &rows, log)
+}
+
+// Graded lexicographic elimination of all parameter coefficients. A
+// nonpivot column is the leading monomial of a relation. Earlier leading
+// monomials divide every redundant leading term, so a generating subset
+// suffices for all relations up to this degree, even for several charts.
+fn relations(mon: &[Vec<u32>], rows: &[Vec<R>], log: &mut Value) -> Result<Vec<SPoly>, String> {
+    let (a, _) = independent_rows(rows, &vec![R::new(); rows.len()]).ok_or("homogeneous elimination failed")?;
     let pivots: Vec<_> = a.iter().map(|r| r.iter().position(|v| v != &0).expect("independent row")).collect();
     log["monomials"] = json!(mon.len());
     log["rank"] = json!(pivots.len());
@@ -164,6 +175,10 @@ pub(super) fn run(d: &Value) -> Result<Value, String> {
     }
     let mut log = json!({"method":if charts {"polynomial_charts"} else {"coordinate_subspaces"}});
     let h = if charts { chart_kernel(d, &f, &mut log)? } else { coordinate(&f) };
+    certify(d, &domain, &h, log)
+}
+
+fn certify(d: &Value, domain: &Domain, h: &[SPoly], log: Value) -> Result<Value, String> {
     let hs: Vec<_> = h.iter().map(|p| p.to_json(&domain.vars)).collect();
     let m = h.len();
     let mut out = json!({"outcome":"not_concluded","extraction":log,"h":hs,"subdivisions":0});
@@ -190,7 +205,7 @@ pub(super) fn run(d: &Value) -> Result<Value, String> {
                 out["reason"] = json!("lifted dictionary budget");
                 break;
             }
-            request["vectors"] = json!(lifted(&domain, m, &mut base));
+            request["vectors"] = json!(lifted(domain, m, &mut base));
         } else if stage == "free_multiplier" {
             request.as_object_mut().unwrap().remove("multiplier");
         }

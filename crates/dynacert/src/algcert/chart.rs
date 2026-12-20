@@ -79,7 +79,7 @@ pub(crate) fn frame(d: &Value) -> Result<Value, String> {
 }
 
 fn evaluate(d: &Value, moving: bool) -> Result<Value, String> {
-    if !moving && d.get("frame").is_some() {
+    if !moving && (d.get("frame").is_some() || d.get("source_box").is_some()) {
         return Err("use cubic_frame for a moving frame".into());
     }
     let target = &d["target"];
@@ -187,7 +187,7 @@ fn evaluate(d: &Value, moving: bool) -> Result<Value, String> {
             if field.iter().zip(&canonical).any(|(a, b)| !a.sub(b).is_zero()) {
                 return Err("moving frame requires matching nominal polynomials".into());
             }
-            moving::verify(&mut out, &d["frame"], &canonical, &noise, &l, &displacement, &tol)?;
+            moving::verify(&mut out, d, &canonical, &noise, &l, &displacement, &tol)?;
         }
     }
     Ok(out)
