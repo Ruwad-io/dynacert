@@ -32,10 +32,16 @@ fn search(samples: &[Sample], slope: &Q) -> Result<Value, String> {
             edges.push((i, j, -weight(a, b, slope)));
         }
     }
-    let (neg, d) = super::karp(n, &edges).ok_or("complete graph missing cycle")?;
-    let reduced = |k: usize, j: usize| Q::from(&neg * k) - d[k][j].as_ref().expect("complete graph");
-    let p: Vec<Q> = (0..n).map(|j| (0..n).map(|k| reduced(k, j)).min().expect("nonempty")).collect();
-    let mut j = (0..n).find(|&j| reduced(n, j) == p[j]).ok_or("missing tight vertex")?;
+    cycle_certificate(n, &edges)
+}
+
+// Shared by the complete Lipschitz graph and sparse absorbing covers.
+// Edges carry NEGATED costs, in deterministic row-major order.
+pub(super) fn cycle_certificate(n: usize, edges: &[(usize, usize, Q)]) -> Result<Value, String> {
+    let (neg, d) = super::karp(n, edges).ok_or("graph missing cycle")?;
+    let reduced = |k: usize, j: usize| d[k][j].as_ref().map(|x| Q::from(&neg * k) - x);
+    let p: Vec<Q> = (0..n).map(|j| (0..n).filter_map(|k| reduced(k, j)).min().expect("nonempty")).collect();
+    let mut j = (0..n).find(|&j| reduced(n, j).as_ref() == Some(&p[j])).ok_or("missing tight vertex")?;
     let mut seen = vec![None; n];
     let mut path = vec![];
     for k in (0..=n).rev() {
@@ -51,15 +57,24 @@ fn search(samples: &[Sample], slope: &Q) -> Result<Value, String> {
         if k == 0 {
             break;
         }
-        j = (0..n)
-            .find(|&i| reduced(k - 1, i) - &edges[i * n + j].2 + &neg == p[j])
+        j = edges
+            .iter()
+            .find_map(|(i, end, w)| {
+                if *end != j {
+                    return None;
+                }
+                (reduced(k - 1, *i)? - w + &neg == p[j]).then_some(*i)
+            })
             .ok_or("missing tight predecessor")?;
     }
     Err("missing tight cycle".into())
 }
 
 fn check(samples: &[Sample], slope: &Q, cert: &Value) -> Result<Q, String> {
-    let n = samples.len();
+    check_graph(samples.len(), cert, |i, j| Some(weight(&samples[i], &samples[j], slope)))
+}
+
+pub(super) fn check_graph(n: usize, cert: &Value, edge: impl Fn(usize, usize) -> Option<Q>) -> Result<Q, String> {
     let value = q(&cert["value"])?;
     let p = vector(&cert["potential"])?;
     if p.len() != n {
@@ -73,16 +88,20 @@ fn check(samples: &[Sample], slope: &Q, cert: &Value) -> Result<Q, String> {
         .iter()
         .map(|x| x.as_u64().and_then(|i| usize::try_from(i).ok()).filter(|&i| i < n).ok_or("invalid cycle index"))
         .collect::<Result<_, _>>()?;
+    let mut seen = vec![false; n];
     let mut sum = Q::new();
     for (k, &i) in cycle.iter().enumerate() {
-        sum += weight(&samples[i], &samples[cycle[(k + 1) % cycle.len()]], slope);
+        if std::mem::replace(&mut seen[i], true) {
+            return Err("cycle must be simple".into());
+        }
+        sum += edge(i, cycle[(k + 1) % cycle.len()]).ok_or("missing cycle edge")?;
     }
     if sum != Q::from(&value * cycle.len()) {
         return Err("cycle mean disagrees with value".into());
     }
-    for (i, a) in samples.iter().enumerate() {
-        for (j, b) in samples.iter().enumerate() {
-            if weight(a, b, slope) + &p[i] - &p[j] < value {
+    for i in 0..n {
+        for j in 0..n {
+            if edge(i, j).is_some_and(|w| w + &p[i] - &p[j] < value) {
                 return Err(format!("potential fails on {i}->{j}"));
             }
         }

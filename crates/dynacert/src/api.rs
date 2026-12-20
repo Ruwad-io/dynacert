@@ -23,6 +23,7 @@ use std::collections::BTreeMap;
 
 /// List of commands, for the bindings and the error messages.
 pub const COMMANDS: &[&str] = &[
+    "squeeze_bound",
     "transition_bound",
     "min",
     "verify",
@@ -82,6 +83,7 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
     let name = crate::legacy::command(name);
     let d = &crate::legacy::normalize(d);
     match name {
+        "squeeze_bound" => crate::persistence::squeeze::call_json(d),
         "transition_bound" => crate::persistence::transition::call_json(d),
         "verify" => {
             let mode = d["mode"].as_str().ok_or("verify: field \"mode\" (exact | interval) missing")?;

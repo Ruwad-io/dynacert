@@ -9,6 +9,7 @@
 //! Status: statements of PLUS-LOIN (AI-written proofs, AI review in progress, no human review); this module computes.
 use rug::{Integer, Rational};
 
+pub mod squeeze;
 pub mod transition;
 
 fn mobius(mut n: u64) -> i64 {
