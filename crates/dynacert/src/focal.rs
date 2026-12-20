@@ -432,6 +432,8 @@ pub struct Report {
     pub independent: usize,
     /// first k with V_k(λ₀) ≠ 0 mod p (order of the weak focus, certified), if any
     pub first_nonzero: Option<usize>,
+    /// W_k(λ₀) mod p, where V_k = i·W_k: lets an independent program compare its own V_k at the same point
+    pub w_mod_p: Vec<u64>,
 }
 
 pub fn report_from_coef(coef: &[Vec<Dual<Fp2>>], m: usize, kmax: usize) -> Option<Report> {
@@ -439,6 +441,7 @@ pub fn report_from_coef(coef: &[Vec<Dual<Fp2>>], m: usize, kmax: usize) -> Optio
     let mut re_zero = true;
     let mut rows = Vec::new();
     let mut v_zero = Vec::new();
+    let w_mod_p: Vec<u64> = v.iter().map(|vk| vk.v.im).collect();
     for vk in &v {
         if vk.v.re != 0 || vk.g.iter().any(|x| x.re != 0) {
             re_zero = false;
@@ -449,7 +452,7 @@ pub fn report_from_coef(coef: &[Vec<Dual<Fp2>>], m: usize, kmax: usize) -> Optio
     let ranks = successive_ranks(&rows);
     let independent = ranks.iter().enumerate().take_while(|(k, &r)| r == k + 1).count();
     let first_nonzero = v_zero.iter().position(|&z| !z).map(|i| i + 1);
-    Some(Report { v_zero, re_zero, ranks, independent, first_nonzero })
+    Some(Report { v_zero, re_zero, ranks, independent, first_nonzero, w_mod_p })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -664,6 +667,7 @@ fn terms_json(v: &Value, key: &str) -> Result<Vec<Term>, String> {
 fn report_json(r: &Report) -> Value {
     json!({"ranks": r.ranks, "independent": r.independent, "re_zero": r.re_zero,
            "v_zero_mod_p": r.v_zero, "first_nonzero": r.first_nonzero,
+           "w_mod_p": r.w_mod_p.iter().map(|w| w.to_string()).collect::<Vec<_>>(), "p": P61.to_string(),
            "statement": "rank mod p ≤ rank over Q(ω) (MIN-3); at a centre, independent linear parts of V_1..V_r \
                          give r small limit cycles with the trace (MIN-2, Christopher 2005 th. 2.1); \
                          V_k ≡ 0 mod p is only a check"})
