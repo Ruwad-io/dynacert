@@ -71,3 +71,25 @@ fn constraint_set_outside_the_box_is_refused() {
     e["box"] = json!([["-1/2", "1/2"], ["-2", "2"], ["-2", "2"]]);
     assert!(call_json(&e).is_err());
 }
+
+/// Non-regression on Lorenz (σ = 10, β = 8/3, r = 28) in the classical absorbing ball x² + y² + (z − 38)² ≤ 1800:
+/// the time-τ graph with Lohner sheets removes most cells and keeps the cells of the three equilibria.
+#[test]
+fn lorenz_cover_shrinks_and_keeps_equilibria() {
+    let d = json!({
+        "field": [[[[0, 1, 0], "10"], [[1, 0, 0], "-10"]],
+                  [[[1, 0, 0], "28"], [[0, 1, 0], "-1"], [[1, 0, 1], "-1"]],
+                  [[[1, 1, 0], "1"], [[0, 0, 1], "-8/3"]]],
+        "constraints": [[[[2, 0, 0], "1"], [[0, 2, 0], "1"], [[0, 0, 2], "1"], [[0, 0, 1], "-76"], [[0, 0, 0], "-356"]]],
+        "box": [["-44", "44"], ["-44", "44"], ["-6", "82"]], "h0": "2", "levels": 0, "tau": "1/10"
+    });
+    let s = call_json(&d).unwrap();
+    let l = &s["levels"][0];
+    assert_eq!(l["failed_enclosures"], 0, "{l}");
+    assert!(l["kept"].as_u64().unwrap() * 2 < l["candidates"].as_u64().unwrap(), "{l}");
+    let cells = s["cells"].as_array().unwrap();
+    // grid lo = (−44, −44, −6), h = 2: origin → (22, 22, 3); C± ≈ (±8.49, ±8.49, 27) → (26, 26, 16), (17, 17, 16)
+    for c in [[22, 22, 3], [26, 26, 16], [17, 17, 16]] {
+        assert!(cells.contains(&json!(c)), "{c:?} missing");
+    }
+}

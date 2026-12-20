@@ -177,6 +177,19 @@ pub fn parse_field(v: &Value) -> Result<Vec<P>, String> {
     v.as_array().ok_or("field missing")?.iter().map(|c| monomials(c).map(|m| poly3(&m))).collect()
 }
 
+/// Floating-point inverse of a 3×3 matrix (adjugate); None if nearly singular. Only a preconditioner.
+fn approx_inverse3(b: &[Vec<f64>]) -> Option<Vec<Vec<f64>>> {
+    let c = |i: usize, j: usize| {
+        let (i1, i2, j1, j2) = ((i + 1) % 3, (i + 2) % 3, (j + 1) % 3, (j + 2) % 3);
+        b[i1][j1] * b[i2][j2] - b[i1][j2] * b[i2][j1]
+    };
+    let det: f64 = (0..3).map(|j| b[0][j] * c(0, j)).sum();
+    if !det.is_finite() || det.abs() < 1e-300 {
+        return None;
+    }
+    Some((0..3).map(|i| (0..3).map(|j| c(j, i) / det).collect()).collect())
+}
+
 /// Time-τ graph (Lemma SH-N′): edge i → j when the validated enclosure of φ_τ(C_i) meets C_j (cells assigned by the
 /// floor convention, ranges widened by 1e-9 of a cell). A cell whose enclosure fails gets an edge to every cell
 /// (conservative) and is counted. Loop when the enclosure meets C_i itself.
@@ -189,20 +202,45 @@ pub fn build_graph_tau(grid: &Grid, cells: Vec<Cell>, field: &[P], tau: &Rationa
     let g0: Vec<f64> = grid.lo.iter().map(|q| q.to_f64()).collect();
     let h = grid.h.to_f64();
     // enclosure of φ_τ(box) as a range of cell indices; one split into 8 if the whole box fails
-    let range = |x0: Vec<Iv>| -> Option<Vec<(i64, i64)>> {
+    // image = hull ranges of cell indices, and the Lohner set (c, B⁻¹, r) to test each candidate cell
+    type Sheet = (Vec<Iv>, Vec<Vec<Iv>>, Vec<Iv>);
+    let range = |x0: Vec<Iv>| -> Option<(Vec<(i64, i64)>, Option<Sheet>)> {
         // Lohner set c + I·r (wrapping control of flow::lohner)
         let center: Vec<Iv> = x0.iter().map(|v| Iv { lo: 0.5 * (v.lo + v.hi), hi: 0.5 * (v.lo + v.hi) }).collect();
         let rad: Vec<Iv> = x0.iter().zip(&center).map(|(v, c)| v.sub(c)).collect();
         let eye: Vec<Vec<f64>> = (0..3).map(|i| (0..3).map(|j| if i == j { 1.0 } else { 0.0 }).collect()).collect();
         match integrate_(&f, &Set::Doubleton { center, b: eye, r: rad }, &dur, false) {
             FIssue::Proved(e) => {
-                let u: Vec<Iv> = match e.end_ {
-                    Set::BoxDomain(u) => u,
-                    Set::Doubleton { center, b, r } => (0..3)
-                        .map(|k| (0..3).fold(center[k], |acc, j| acc.add(&Iv { lo: b[k][j], hi: b[k][j] }.mul(&r[j]))))
-                        .collect(),
+                let (u, sheet): (Vec<Iv>, Option<Sheet>) = match e.end_ {
+                    Set::BoxDomain(u) => (u, None),
+                    Set::Doubleton { center, b, r } => {
+                        let u = (0..3)
+                            .map(|k| {
+                                (0..3).fold(center[k], |acc, j| acc.add(&Iv { lo: b[k][j], hi: b[k][j] }.mul(&r[j])))
+                            })
+                            .collect();
+                        // M ≈ B⁻¹ in floating point; rigorous test with any M: M(p − c) ∈ M(C_j − c) ∩ (MB)r
+                        let sheet = approx_inverse3(&b).map(|m| {
+                            let mi: Vec<Vec<Iv>> =
+                                m.iter().map(|row| row.iter().map(|&v| Iv { lo: v, hi: v }).collect()).collect();
+                            let mbr: Vec<Iv> = (0..3)
+                                .map(|k| {
+                                    let row: Vec<Iv> = (0..3)
+                                        .map(|j| {
+                                            (0..3).fold(Iv { lo: 0.0, hi: 0.0 }, |acc, l| {
+                                                acc.add(&mi[k][l].mul(&Iv { lo: b[l][j], hi: b[l][j] }))
+                                            })
+                                        })
+                                        .collect();
+                                    (0..3).fold(Iv { lo: 0.0, hi: 0.0 }, |acc, j| acc.add(&row[j].mul(&r[j])))
+                                })
+                                .collect();
+                            (center, mi, mbr)
+                        });
+                        (u, sheet)
+                    }
                 };
-                Some(
+                Some((
                     (0..3)
                         .map(|k| {
                             (
@@ -211,7 +249,8 @@ pub fn build_graph_tau(grid: &Grid, cells: Vec<Cell>, field: &[P], tau: &Rationa
                             )
                         })
                         .collect(),
-                )
+                    sheet,
+                ))
             }
             FIssue::NotConcluded(_) => None,
         }
@@ -242,12 +281,30 @@ pub fn build_graph_tau(grid: &Grid, cells: Vec<Cell>, field: &[P], tau: &Rationa
                 }
             };
             let mut s = vec![];
-            for r in ranges {
+            // C_j meets c + B·r ⇒ M(C_j − c) ∩ (MB)r ≠ ∅ (interval test, M ≈ B⁻¹)
+            let meets = |cell: &Cell, sheet: &Option<Sheet>| -> bool {
+                let Some((c, bi, r)) = sheet else { return true };
+                let d: Vec<Iv> = (0..3)
+                    .map(|k| {
+                        let lo = g0[k] + h * cell[k] as f64;
+                        let hi = g0[k] + h * (cell[k] + 1) as f64;
+                        let w = 1e-12 * (1.0 + lo.abs().max(hi.abs()));
+                        Iv { lo: lo - w, hi: hi + w }.sub(&c[k])
+                    })
+                    .collect();
+                (0..3).all(|k| {
+                    let y = (1..3).fold(bi[k][0].mul(&d[0]), |acc, j| acc.add(&bi[k][j].mul(&d[j])));
+                    y.lo <= r[k].hi && r[k].lo <= y.hi
+                })
+            };
+            for (r, sheet) in ranges {
                 for i in r[0].0..=r[0].1 {
                     for j in r[1].0..=r[1].1 {
                         for k in r[2].0..=r[2].1 {
                             if let Some(&t) = index.get(&[i, j, k]) {
-                                s.push(t);
+                                if meets(&[i, j, k], &sheet) {
+                                    s.push(t);
+                                }
                             }
                         }
                     }
@@ -462,10 +519,18 @@ pub fn cover(
             None => (build_graph(&grid, cells, &t), 0),
         };
         let keep = invariant_part(&g);
+        let (comp, sizes) = scc(&g.succ);
+        let largest = sizes.iter().max().copied().unwrap_or(0);
+        let mut indeg = vec![0usize; g.succ.len()];
+        g.succ.iter().flatten().for_each(|&j| indeg[j] += 1);
+        let sources = indeg.iter().filter(|&&d| d == 0).count();
+        let edges: usize = g.succ.iter().map(|v| v.len()).sum();
+        let _ = comp;
         let loops = keep.iter().filter(|&&i| g.has_loop[i]).count();
         cells = keep.iter().map(|&i| g.cells[i]).collect();
         log.push(json!({"level": level, "h": grid.h.to_string(), "candidates": candidates, "kept": cells.len(),
-                        "kept_with_loop": loops, "failed_enclosures": failed, "seconds": t0.elapsed().as_secs_f64()}));
+                        "kept_with_loop": loops, "failed_enclosures": failed,
+                        "largest_scc": largest, "sources": sources, "edges": edges, "seconds": t0.elapsed().as_secs_f64()}));
     }
     (grid, cells, log)
 }
