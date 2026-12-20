@@ -353,11 +353,9 @@ pub fn focal_values<K: Field>(coef: &[Vec<Dual<K>>], m: usize, kmax: usize) -> O
     let mut v = Vec::new();
     for n in 3..=nmax {
         let mut s: Vec<Dual<K>> = vec![Dual::constant(K::zero(), m); n + 1];
-        for d in 2..=deg {
+        // Only 2 ≤ mp < n contributes. Restrict d before subtracting to avoid unsigned underflow.
+        for d in 2..=deg.min(n - 1) {
             let mp = n + 1 - d; // degree of the F term: (mp − 1) + d = n
-            if mp < 2 || mp >= n {
-                continue;
-            }
             for p in 0..=mp {
                 let q = mp - p;
                 if f[mp][p].is_zero() {
