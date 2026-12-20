@@ -69,3 +69,5 @@ Error messages are part of the interface: external scripts parse the prefix `INP
 
 [The Liénard command](LIENARD.md) checks polynomial families affine in the second coordinate.
 It reuses the tensor algebra, partial Bernstein basis conversion, and exact order and deflation in `scale`.
+
+[Scalar shooting](SHOOTING.md) combines rational root comparisons, exact polynomial residuals and the shared LP for barrier discovery.

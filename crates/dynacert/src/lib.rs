@@ -49,6 +49,7 @@ pub mod scale;
 pub mod separatrix;
 pub mod sh_cells;
 pub mod sh_cones;
+pub mod shooting;
 pub mod simplex;
 pub mod slice;
 pub mod slice_u;

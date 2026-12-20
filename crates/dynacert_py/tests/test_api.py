@@ -41,3 +41,15 @@ def test_old_french_names_still_accepted():
     old = {"n_lignes": 3, "n_base": 2, "l": LP["l"], "psi": LP["psi"], "c": 0.0, "forme": "marge"}
     r = json.loads(dynacert.call("lp", json.dumps(old)))
     assert len(r["dual"]) == 3
+
+
+def test_shooting_barrier_replay():
+    for mu, n in [("15241877/100000000", 0), ("15241878/100000000", 1)]:
+        data = {"family": "shifted", "a": "3/5", "b": "5/4", "mu": mu}
+        r = json.loads(dynacert.call("shooting", json.dumps(data)))
+        assert r["cycles"] == n
+        data["proof"] = r["proof"]
+        replay = json.loads(dynacert.call("shooting", json.dumps(data)))
+        assert replay["proof"] == r["proof"] and replay["cycles"] == n
+        data["proof"]["controls"][0] = 0
+        assert json.loads(dynacert.call("shooting", json.dumps(data)))["status"] == "not_concluded"

@@ -32,6 +32,8 @@ Design rules (see [ARCHITECTURE.md](ARCHITECTURE.md)): one place per function; n
 internal parameter follows a fixed rule and is reported); existing solvers are wrapped, never re-implemented; a
 module replaces an older one only after an identical-output comparison.
 
+See [scalar barriers and cycle thresholds](SHOOTING.md) for a complete search and replay example.
+
 ## Quick start
 
 Rust (`Cargo.toml`: `dynacert = { git = "https://github.com/Ruwad-io/dynacert", tag = "v0.1.0" }`):

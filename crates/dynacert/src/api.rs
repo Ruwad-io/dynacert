@@ -131,6 +131,7 @@ pub const COMMANDS: &[&str] = &[
     "toric_dulac",
     "cad2",
     "lienard",
+    "shooting",
 ];
 
 /// Single entry point. Old French command names, keys and values are accepted (see `legacy`).
@@ -288,6 +289,7 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         // exact CAD sign certificate of H(x, λ) on {λ > 0, condition, x > a(λ)} (THEORIE-CHERKAS §10–§11)
         "cad2" => crate::cad2::call_json(d, &crate::cad2::Rules::standard()),
         "lienard" => crate::lienard::call_json(d, &crate::lienard::Rules::standard()),
+        "shooting" => crate::shooting::call_json(d, &crate::shooting::Rules::standard()),
         _ => Err(format!("unknown command \"{name}\"; commands: {}", COMMANDS.join(", "))),
     }
 }
