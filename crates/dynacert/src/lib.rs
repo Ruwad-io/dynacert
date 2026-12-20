@@ -33,6 +33,7 @@ pub mod mh_flow;
 pub mod nonexistence;
 pub mod orbits;
 pub mod param_range;
+pub mod passage;
 pub mod pde_thresholds;
 pub mod persistence;
 pub mod poly;
