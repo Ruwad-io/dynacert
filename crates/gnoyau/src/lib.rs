@@ -22,6 +22,7 @@ pub mod cones_torsion;
 pub mod entree;
 pub mod fourier;
 pub mod graphe;
+pub mod lean_emul;
 pub mod lp;
 pub mod mh_flot;
 pub mod nonexistence;

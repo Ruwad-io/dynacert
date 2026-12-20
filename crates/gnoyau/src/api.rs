@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 /// Liste des commandes, pour la façade et les messages d'erreur.
-pub const COMMANDES: &[&str] = &["min", "verif", "tranche", "graphe", "plage", "dulac", "escalier", "degenere", "lp", "echelle", "recollement", "temoin", "retour"];
+pub const COMMANDES: &[&str] = &["min", "verif", "tranche", "graphe", "plage", "dulac", "escalier", "degenere", "lp", "echelle", "recollement", "temoin", "retour", "lean_emul"];
 
 /// Point d'entrée unique.
 pub fn appeler(nom: &str, d: &Value) -> Result<Value, String> {
@@ -44,6 +44,7 @@ pub fn appeler(nom: &str, d: &Value) -> Result<Value, String> {
         "temoin" => crate::temoin::appeler_json(d, &crate::temoin::Regles::defaut()),
         // premier retour certifié autour d'un foyer (gnoyau::flot::polaire)
         "retour" => retour(d),
+        "lean_emul" => crate::lean_emul::appeler_json(d, &crate::lean_emul::Regles::defaut()),
         _ => Err(format!("commande inconnue « {nom} » ; commandes : {}", COMMANDES.join(", "))),
     }
 }
