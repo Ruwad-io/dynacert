@@ -29,3 +29,6 @@
   "highs" or "clarabel". `Engine::Defect` is the old name of `Auto`, kept for callers. Case: division V6 of H(3).
 - `focal_rank` command (`focal` module): exact rank mod p of the linear parts of the focal values of a planar
   polynomial field (general equilibrium or affine complex family); lower bounds on small limit cycles.
+- `focal_curve` command: exact focal values (Gaussian rationals, truncated series in ε) along a rational curve of
+  parameters, lower Newton polygon and Sturm count of simple positive roots; certified small limit cycles beyond
+  the first-order rank bound.

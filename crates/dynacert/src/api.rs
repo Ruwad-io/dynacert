@@ -43,6 +43,7 @@ pub const COMMANDS: &[&str] = &[
     "exclusion_judge",
     "mh_cells",
     "focal_rank",
+    "focal_curve",
     "walls",
     "orbits",
     "tubes",
@@ -83,6 +84,8 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         "mh_cells" => crate::mh_cells::call_json(d),
         // exact rank mod p of the linear parts of focal values: lower bounds on small cycles (THEORIE-MINORATION)
         "focal_rank" => crate::focal::call_json(d, &crate::focal::Rules::standard()),
+        // exact focal values along a rational curve, Newton polygon, certified small cycles (MIN-8)
+        "focal_curve" => crate::focal::curve_json(d),
         // floating-point wall margins of a tube in dimension n (search layer, not a proof)
         "walls" => crate::walls::call_json(d),
         // floating-point orbit search: Poincaré returns, saddle periodic orbits, homoclinic points (not a proof)

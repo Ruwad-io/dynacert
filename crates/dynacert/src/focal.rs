@@ -84,14 +84,14 @@ pub fn rat_mod(q: &Rational) -> Option<u64> {
 }
 
 /// Minimal interface of a field containing i, with conjugation.
-pub trait Field: Copy + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self> + Neg<Output = Self> {
+pub trait Field: Clone + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self> + Neg<Output = Self> {
     fn zero() -> Self;
     fn one() -> Self;
     fn i() -> Self;
-    fn conj(self) -> Self;
-    fn inv(self) -> Option<Self>;
+    fn conj(&self) -> Self;
+    fn inv(&self) -> Option<Self>;
     fn from_rat(q: &Rational) -> Option<Self>;
-    fn is_zero(self) -> bool;
+    fn is_zero(&self) -> bool;
     fn from_int(n: i64) -> Self;
 }
 
@@ -135,10 +135,10 @@ impl Field for Fp2 {
     fn i() -> Self {
         Fp2 { re: 0, im: 1 }
     }
-    fn conj(self) -> Self {
+    fn conj(&self) -> Self {
         Fp2 { re: self.re, im: subm(0, self.im) }
     }
-    fn inv(self) -> Option<Self> {
+    fn inv(&self) -> Option<Self> {
         // 1/(a + bi) = (a − bi)/(a² + b²); a² + b² ≠ 0 for (a, b) ≠ 0 since −1 is not a square.
         let n = addm(mulm(self.re, self.re), mulm(self.im, self.im));
         invm(n).map(|ni| Fp2 { re: mulm(self.re, ni), im: mulm(subm(0, self.im), ni) })
@@ -146,7 +146,7 @@ impl Field for Fp2 {
     fn from_rat(q: &Rational) -> Option<Self> {
         rat_mod(q).map(|r| Fp2 { re: r, im: 0 })
     }
-    fn is_zero(self) -> bool {
+    fn is_zero(&self) -> bool {
         self.re == 0 && self.im == 0
     }
     fn from_int(n: i64) -> Self {
@@ -195,10 +195,10 @@ impl Field for C64 {
     fn i() -> Self {
         C64 { re: 0.0, im: 1.0 }
     }
-    fn conj(self) -> Self {
+    fn conj(&self) -> Self {
         C64 { re: self.re, im: -self.im }
     }
-    fn inv(self) -> Option<Self> {
+    fn inv(&self) -> Option<Self> {
         let n = self.re * self.re + self.im * self.im;
         if n == 0.0 {
             None
@@ -209,7 +209,7 @@ impl Field for C64 {
     fn from_rat(q: &Rational) -> Option<Self> {
         Some(C64 { re: q.to_f64(), im: 0.0 })
     }
-    fn is_zero(self) -> bool {
+    fn is_zero(&self) -> bool {
         self.re == 0.0 && self.im == 0.0
     }
     fn from_int(n: i64) -> Self {
@@ -232,15 +232,18 @@ impl<K: Field> Dual<K> {
     }
     /// self += c · a · b (first-order product of duals)
     fn add_product(&mut self, c: K, a: &Dual<K>, b: &Dual<K>) {
-        self.v = self.v + c * a.v * b.v;
-        let cav = c * a.v;
-        let cbv = c * b.v;
+        self.v = self.v.clone() + c.clone() * a.v.clone() * b.v.clone();
+        if self.g.is_empty() {
+            return;
+        }
+        let cav = c.clone() * a.v.clone();
+        let cbv = c * b.v.clone();
         for j in 0..self.g.len() {
-            self.g[j] = self.g[j] + cav * b.g[j] + cbv * a.g[j];
+            self.g[j] = self.g[j].clone() + cav.clone() * b.g[j].clone() + cbv.clone() * a.g[j].clone();
         }
     }
     fn scale(&self, c: K) -> Self {
-        Dual { v: c * self.v, g: self.g.iter().map(|&x| c * x).collect() }
+        Dual { v: c.clone() * self.v.clone(), g: self.g.iter().map(|x| c.clone() * x.clone()).collect() }
     }
     fn conj(&self) -> Self {
         Dual { v: self.v.conj(), g: self.g.iter().map(|x| x.conj()).collect() }
@@ -283,18 +286,18 @@ fn monomial_xy_to_zw<K: Field>(a: usize, b: usize) -> Vec<K> {
     for u in 0..=a {
         for v in 0..=b {
             let sign = if (b - v) % 2 == 0 { 1 } else { -1 };
-            c[u + v] = c[u + v] + K::from_int(sign * binom(a, u) * binom(b, v));
+            c[u + v] = c[u + v].clone() + K::from_int(sign * binom(a, u) * binom(b, v));
         }
     }
     let half = K::from_int(2).inv().expect("2 invertible");
     let mut f = K::one();
     for _ in 0..n {
-        f = f * half;
+        f = f * half.clone();
     }
     for _ in 0..b {
         f = f * (-K::i());
     }
-    c.into_iter().map(|x| x * f).collect()
+    c.into_iter().map(|x| x * f.clone()).collect()
 }
 
 /// Complex coefficients a_st (z^s w^t) of ż = i z + Σ a_st z^s w^t, as duals, for the real field
@@ -308,25 +311,25 @@ pub fn complex_form<K: Field>(
     let deg = p.iter().chain(q.iter()).map(|t| t.0 + t.1).chain(perts.iter().map(|t| t.0 + t.1)).max()?;
     let mut tab: Vec<Vec<Dual<K>>> = (0..=deg).map(|d| vec![Dual::constant(K::zero(), m); d + 1]).collect();
     let add = |tab: &mut Vec<Vec<Dual<K>>>, a: usize, b: usize, coef: K, grad: Option<usize>| {
-        for (s, &cz) in monomial_xy_to_zw::<K>(a, b).iter().enumerate() {
+        for (s, cz) in monomial_xy_to_zw::<K>(a, b).into_iter().enumerate() {
             let d = &mut tab[a + b][s];
             match grad {
-                None => d.v = d.v + coef * cz,
-                Some(j) => d.g[j] = d.g[j] + coef * cz,
+                None => d.v = d.v.clone() + coef.clone() * cz,
+                Some(j) => d.g[j] = d.g[j].clone() + coef.clone() * cz,
             }
         }
     };
-    for &(a, b, c) in p {
+    for (a, b, c) in p {
         if a + b < 2 {
             return None;
         }
-        add(&mut tab, a, b, c, None);
+        add(&mut tab, *a, *b, c.clone(), None);
     }
-    for &(a, b, c) in q {
+    for (a, b, c) in q {
         if a + b < 2 {
             return None;
         }
-        add(&mut tab, a, b, c * K::i(), None);
+        add(&mut tab, *a, *b, c.clone() * K::i(), None);
     }
     for (j, &(a, b, second)) in perts.iter().enumerate() {
         if a + b < 2 {
@@ -342,8 +345,8 @@ pub fn complex_form<K: Field>(
 pub fn focal_values<K: Field>(coef: &[Vec<Dual<K>>], m: usize, kmax: usize) -> Option<Vec<Dual<K>>> {
     let mi = -K::i();
     let deg = coef.len() - 1;
-    let a: Vec<Vec<Dual<K>>> = coef.iter().map(|r| r.iter().map(|x| x.scale(mi)).collect()).collect();
-    let b: Vec<Vec<Dual<K>>> = coef.iter().map(|r| r.iter().map(|x| x.conj().scale(mi)).collect()).collect();
+    let a: Vec<Vec<Dual<K>>> = coef.iter().map(|r| r.iter().map(|x| x.scale(mi.clone())).collect()).collect();
+    let b: Vec<Vec<Dual<K>>> = coef.iter().map(|r| r.iter().map(|x| x.conj().scale(mi.clone())).collect()).collect();
     let nmax = 2 * kmax + 2;
     let mut f: Vec<Vec<Dual<K>>> = (0..=nmax).map(|n| vec![Dual::constant(K::zero(), m); n + 1]).collect();
     f[2][1] = Dual::constant(K::one(), m);
@@ -707,4 +710,387 @@ pub fn call_json(d: &Value, _rules: &Rules) -> Result<Value, String> {
     out["det"] = json!(n.det.to_string());
     out["degree"] = json!(n.degree);
     Ok(out)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Exact judge along a curve (THEORIE-MINORATION MIN-8): Gaussian rationals and truncated series in ε.
+// ---------------------------------------------------------------------------------------------
+
+/// a + b i with a, b exact rationals.
+#[derive(Clone, Debug, PartialEq)]
+pub struct QI {
+    pub re: Rational,
+    pub im: Rational,
+}
+impl Add for QI {
+    type Output = QI;
+    fn add(self, o: QI) -> QI {
+        QI { re: self.re + o.re, im: self.im + o.im }
+    }
+}
+impl Sub for QI {
+    type Output = QI;
+    fn sub(self, o: QI) -> QI {
+        QI { re: self.re - o.re, im: self.im - o.im }
+    }
+}
+impl Neg for QI {
+    type Output = QI;
+    fn neg(self) -> QI {
+        QI { re: -self.re, im: -self.im }
+    }
+}
+impl Mul for QI {
+    type Output = QI;
+    fn mul(self, o: QI) -> QI {
+        let re = Rational::from(&self.re * &o.re) - Rational::from(&self.im * &o.im);
+        let im = Rational::from(&self.re * &o.im) + Rational::from(&self.im * &o.re);
+        QI { re, im }
+    }
+}
+impl Field for QI {
+    fn zero() -> Self {
+        QI { re: Rational::new(), im: Rational::new() }
+    }
+    fn one() -> Self {
+        QI { re: Rational::from(1), im: Rational::new() }
+    }
+    fn i() -> Self {
+        QI { re: Rational::new(), im: Rational::from(1) }
+    }
+    fn conj(&self) -> Self {
+        QI { re: self.re.clone(), im: Rational::from(-&self.im) }
+    }
+    fn inv(&self) -> Option<Self> {
+        let n = Rational::from(&self.re * &self.re) + Rational::from(&self.im * &self.im);
+        if n == 0 {
+            return None;
+        }
+        Some(QI { re: Rational::from(&self.re / &n), im: Rational::from(-&self.im) / &n })
+    }
+    fn from_rat(q: &Rational) -> Option<Self> {
+        Some(QI { re: q.clone(), im: Rational::new() })
+    }
+    fn is_zero(&self) -> bool {
+        self.re == 0 && self.im == 0
+    }
+    fn from_int(n: i64) -> Self {
+        QI { re: Rational::from(n), im: Rational::new() }
+    }
+}
+
+/// Truncated power series c_0 + c_1 ε + … + c_{N−1} ε^{N−1} (ε real, so conjugation acts on coefficients).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Jet<K: Field, const N: usize>(pub Vec<K>);
+impl<K: Field, const N: usize> Jet<K, N> {
+    pub fn constant(c: K) -> Self {
+        let mut v = vec![K::zero(); N];
+        v[0] = c;
+        Jet(v)
+    }
+}
+impl<K: Field, const N: usize> Add for Jet<K, N> {
+    type Output = Self;
+    fn add(self, o: Self) -> Self {
+        Jet(self.0.into_iter().zip(o.0).map(|(a, b)| a + b).collect())
+    }
+}
+impl<K: Field, const N: usize> Sub for Jet<K, N> {
+    type Output = Self;
+    fn sub(self, o: Self) -> Self {
+        Jet(self.0.into_iter().zip(o.0).map(|(a, b)| a - b).collect())
+    }
+}
+impl<K: Field, const N: usize> Neg for Jet<K, N> {
+    type Output = Self;
+    fn neg(self) -> Self {
+        Jet(self.0.into_iter().map(|a| -a).collect())
+    }
+}
+impl<K: Field, const N: usize> Mul for Jet<K, N> {
+    type Output = Self;
+    fn mul(self, o: Self) -> Self {
+        let mut r = vec![K::zero(); N];
+        for (i, a) in self.0.iter().enumerate() {
+            if a.is_zero() {
+                continue;
+            }
+            for (j, b) in o.0.iter().enumerate().take(N - i) {
+                if !b.is_zero() {
+                    r[i + j] = r[i + j].clone() + a.clone() * b.clone();
+                }
+            }
+        }
+        Jet(r)
+    }
+}
+impl<K: Field, const N: usize> Field for Jet<K, N> {
+    fn zero() -> Self {
+        Jet(vec![K::zero(); N])
+    }
+    fn one() -> Self {
+        Self::constant(K::one())
+    }
+    fn i() -> Self {
+        Self::constant(K::i())
+    }
+    fn conj(&self) -> Self {
+        Jet(self.0.iter().map(|a| a.conj()).collect())
+    }
+    /// Series inverse; exists when the constant term is invertible (only integer constants are inverted here).
+    fn inv(&self) -> Option<Self> {
+        let i0 = self.0[0].inv()?;
+        let mut r = vec![K::zero(); N];
+        r[0] = i0.clone();
+        for n in 1..N {
+            let mut s = K::zero();
+            for k in 1..=n {
+                s = s + self.0[k].clone() * r[n - k].clone();
+            }
+            r[n] = -(i0.clone() * s);
+        }
+        Some(Jet(r))
+    }
+    fn from_rat(q: &Rational) -> Option<Self> {
+        K::from_rat(q).map(Self::constant)
+    }
+    fn is_zero(&self) -> bool {
+        self.0.iter().all(|a| a.is_zero())
+    }
+    fn from_int(n: i64) -> Self {
+        Self::constant(K::from_int(n))
+    }
+}
+
+/// Number of distinct real roots of a squarefree polynomial (coefficients by increasing degree) in (0, ∞), by Sturm.
+/// Returns None if the polynomial is not squarefree (a multiple root is not certified as simple).
+pub fn positive_simple_roots(p: &[Rational]) -> Option<usize> {
+    let trim = |mut v: Vec<Rational>| {
+        while v.len() > 1 && *v.last().unwrap() == 0 {
+            v.pop();
+        }
+        v
+    };
+    let rem = |a: &[Rational], b: &[Rational]| -> Vec<Rational> {
+        let mut r = a.to_vec();
+        let db = b.len() - 1;
+        while r.len() > db && !(r.len() == 1 && r[0] == 0) {
+            let c = Rational::from(r.last().unwrap() / b.last().unwrap());
+            let sh = r.len() - 1 - db;
+            for (k, bk) in b.iter().enumerate() {
+                r[sh + k] -= Rational::from(&c * bk);
+            }
+            r.pop();
+            if r.is_empty() {
+                r.push(Rational::new());
+            }
+        }
+        trim(r)
+    };
+    let p = trim(p.to_vec());
+    if p.len() <= 1 {
+        return Some(0);
+    }
+    let dp: Vec<Rational> = trim(p.iter().enumerate().skip(1).map(|(k, c)| Rational::from(c * k as u32)).collect());
+    let mut seq = vec![p.clone(), dp];
+    loop {
+        let n = seq.len();
+        let r = rem(&seq[n - 2], &seq[n - 1]);
+        if r.len() == 1 && r[0] == 0 {
+            break;
+        }
+        seq.push(r.into_iter().map(|c| -c).collect());
+    }
+    if seq.last().unwrap().len() > 1 {
+        return None; // gcd(p, p') non-constant: multiple root
+    }
+    let sign_changes = |vals: Vec<i32>| {
+        let v: Vec<i32> = vals.into_iter().filter(|&s| s != 0).collect();
+        v.windows(2).filter(|w| w[0] != w[1]).count()
+    };
+    let sgn = |q: &Rational| {
+        if *q > 0 {
+            1
+        } else if *q < 0 {
+            -1
+        } else {
+            0
+        }
+    };
+    // at 0⁺: sign of the lowest non-zero coefficient; at +∞: sign of the leading coefficient
+    let at0 = seq.iter().map(|q| q.iter().find(|c| **c != 0).map(sgn).unwrap_or(0)).collect();
+    let atinf = seq.iter().map(|q| sgn(q.last().unwrap())).collect();
+    Some(sign_changes(at0) - sign_changes(atinf))
+}
+
+/// Result of the curve judge.
+#[derive(Debug, Clone)]
+pub struct CurveReport {
+    /// for each j = 0..=K: order in ε of c_j (None = vanishes to the truncation order) and leading coefficient
+    pub orders: Vec<(Option<usize>, Rational)>,
+    /// first K with c_K(λ(0)) ≠ 0
+    pub k_end: Option<usize>,
+    /// edges of the lower Newton polygon: (first j, last j, slope β as a rational, positive simple roots)
+    pub edges: Vec<(usize, usize, Rational, Option<usize>)>,
+    /// certified lower bound on the number of small limit cycles, if every edge concluded
+    pub cycles: Option<usize>,
+}
+
+/// MIN-8 judge. `coef` is the table of a_st(ε) (degree ≥ 2) of ż = (σ(ε) + i) z + Σ a_st z^s z̄^t, and `sigma` is
+/// σ(ε). Coefficients of the displacement, up to the common factor π: c_0 = 2σ, c_k = −W_k (V_k = i W_k). The
+/// relative sign of c_0 and c_k is checked by the test `stable_sign_convention`.
+pub fn judge_curve<const N: usize>(coef: &[Vec<Jet<QI, N>>], sigma: &[Rational], kmax: usize) -> Option<CurveReport> {
+    let tab: Vec<Vec<Dual<Jet<QI, N>>>> =
+        coef.iter().map(|r| r.iter().map(|x| Dual { v: x.clone(), g: vec![] }).collect()).collect();
+    let v = focal_values::<Jet<QI, N>>(&tab, 0, kmax)?;
+    let mut series: Vec<Vec<Rational>> = Vec::new();
+    let mut s0 = vec![Rational::new(); N];
+    for (k, c) in sigma.iter().enumerate().take(N) {
+        s0[k] = Rational::from(c * 2u32);
+    }
+    series.push(s0);
+    for vk in &v {
+        if vk.v.0.iter().any(|c| c.re != 0) {
+            return None; // not a real field: Re V_k must vanish identically
+        }
+        series.push(vk.v.0.iter().map(|c| Rational::from(-&c.im)).collect());
+    }
+    let orders: Vec<(Option<usize>, Rational)> = series
+        .iter()
+        .map(|s| match s.iter().position(|c| *c != 0) {
+            Some(o) => (Some(o), s[o].clone()),
+            None => (None, Rational::new()),
+        })
+        .collect();
+    let k_end = orders.iter().position(|(o, _)| *o == Some(0));
+    let mut rep = CurveReport { orders: orders.clone(), k_end, edges: vec![], cycles: None };
+    let k_end = match k_end {
+        Some(k) => k,
+        None => return Some(rep),
+    };
+    // lower convex hull of (j, ν_j), unknown orders placed at height N (a lower bound)
+    let h = |j: usize| -> (Rational, bool) {
+        match orders[j].0 {
+            Some(o) => (Rational::from(o as u32), true),
+            None => (Rational::from(N as u32), false),
+        }
+    };
+    let pts: Vec<usize> = (0..=k_end).collect();
+    let mut hull: Vec<usize> = Vec::new();
+    for &j in &pts {
+        while hull.len() >= 2 {
+            let (a, b) = (hull[hull.len() - 2], hull[hull.len() - 1]);
+            // remove b if it lies on or above the segment a → j
+            let (ha, hb, hj) = (h(a).0, h(b).0, h(j).0);
+            let lhs = Rational::from(&hb - &ha) * Rational::from((j - a) as u32);
+            let rhs = Rational::from(&hj - &ha) * Rational::from((b - a) as u32);
+            if lhs >= rhs {
+                hull.pop();
+            } else {
+                break;
+            }
+        }
+        hull.push(j);
+    }
+    let mut total = 0usize;
+    let mut ok = true;
+    for w in hull.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if !h(a).1 || !h(b).1 {
+            ok = false; // a hull vertex is an unknown order: raise N
+        }
+        let beta = Rational::from(&h(a).0 - &h(b).0) / Rational::from((b - a) as u32);
+        if beta <= 0 {
+            continue;
+        }
+        // polynomial of the points on this edge, in u, shifted to start at degree 0
+        let mut poly = vec![Rational::new(); b - a + 1];
+        for j in a..=b {
+            let on = Rational::from(&h(j).0 - &h(a).0) + Rational::from(&beta * (j - a) as u32) == 0;
+            if on {
+                if !h(j).1 {
+                    ok = false;
+                }
+                poly[j - a] = orders[j].1.clone();
+            }
+        }
+        let roots = positive_simple_roots(&poly);
+        match roots {
+            Some(r) => total += r,
+            None => ok = false,
+        }
+        rep.edges.push((a, b, beta, roots));
+    }
+    if ok {
+        rep.cycles = Some(total);
+    }
+    Some(rep)
+}
+
+const JET_ORDER: usize = 24;
+
+/// JSON command "focal_curve": {"complex": [{"p","q","c":[re,im],"d":[[re,im],…]}], "params": m,
+/// "curve": [[λ_1 coefficients by increasing power of ε], …], "sigma": [coefficients of σ(ε)], "kmax"}.
+/// The parameters are λ(ε) (polynomials with rational coefficients); a_pq(ε) = c + Σ_j d_j λ_j(ε).
+pub fn curve_json(d: &Value) -> Result<Value, String> {
+    let kmax = d["kmax"].as_u64().ok_or("focal_curve: field \"kmax\" missing")? as usize;
+    let m = d["params"].as_u64().ok_or("focal_curve: field \"params\" missing")? as usize;
+    let rats = |v: &Value| -> Result<Vec<Rational>, String> {
+        v.as_array().ok_or("focal_curve: list expected")?.iter().map(crate::api::q).collect()
+    };
+    let curve: Vec<Vec<Rational>> = match d["curve"].as_array() {
+        Some(a) => a.iter().map(rats).collect::<Result<_, _>>()?,
+        None => vec![vec![Rational::new()]; m],
+    };
+    if curve.len() != m || curve.iter().any(|c| c.len() > JET_ORDER) {
+        return Err(format!("focal_curve: \"curve\" needs {m} polynomials of at most {JET_ORDER} coefficients"));
+    }
+    let sigma = if d["sigma"].is_array() { rats(&d["sigma"])? } else { vec![] };
+    let terms = d["complex"].as_array().ok_or("focal_curve: field \"complex\" missing")?;
+    let mut deg = 0;
+    let mut parsed = Vec::new();
+    for t in terms {
+        let (p, q) = (t["p"].as_u64().ok_or("p")? as usize, t["q"].as_u64().ok_or("q")? as usize);
+        if p + q < 2 {
+            return Err("focal_curve: terms of degree ≥ 2 only (the trace goes in \"sigma\")".into());
+        }
+        deg = deg.max(p + q);
+        let c = QI { re: crate::api::q(&t["c"][0])?, im: crate::api::q(&t["c"][1])? };
+        let mut dd = Vec::new();
+        for j in 0..m {
+            dd.push(QI { re: crate::api::q(&t["d"][j][0])?, im: crate::api::q(&t["d"][j][1])? });
+        }
+        parsed.push((p, q, c, dd));
+    }
+    let lam: Vec<Jet<QI, JET_ORDER>> = curve
+        .iter()
+        .map(|c| {
+            let mut v = vec![QI::zero(); JET_ORDER];
+            for (k, x) in c.iter().enumerate() {
+                v[k] = QI { re: x.clone(), im: Rational::new() };
+            }
+            Jet(v)
+        })
+        .collect();
+    let mut tab: Vec<Vec<Jet<QI, JET_ORDER>>> = (0..=deg).map(|d| vec![Jet::zero(); d + 1]).collect();
+    for (p, q, c, dd) in parsed {
+        let mut a = Jet::constant(c);
+        for j in 0..m {
+            a = a + Jet::constant(dd[j].clone()) * lam[j].clone();
+        }
+        let e = &mut tab[p + q][p];
+        *e = e.clone() + a;
+    }
+    let r = judge_curve::<JET_ORDER>(&tab, &sigma, kmax).ok_or("focal_curve: not a real field (Re V_k ≠ 0)")?;
+    Ok(json!({
+        "orders": r.orders.iter().map(|(o, c)| json!({"order": o, "leading": c.to_string()})).collect::<Vec<_>>(),
+        "k_end": r.k_end,
+        "edges": r.edges.iter().map(|(a, b, beta, n)| json!({"from": a, "to": b, "beta": beta.to_string(),
+                 "positive_simple_roots": n})).collect::<Vec<_>>(),
+        "cycles": r.cycles,
+        "truncation": JET_ORDER,
+        "statement": "c_0 = 2σ, c_k = −W_k (up to π); exact orders and leading coefficients along λ(ε); each edge of \
+                      the lower Newton polygon of slope −β gives as many small limit cycles of size r² ≍ ε^β as its \
+                      polynomial has simple positive roots (THEORIE-MINORATION MIN-8); requires c_K(λ(0)) ≠ 0"
+    }))
 }
