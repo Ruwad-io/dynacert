@@ -1,0 +1,10 @@
+gnoyau
+Copyright 2026 Sameh Mohamed (Ruwad, Paris, France) <abonur@ruwad.io>
+
+This product depends on third-party libraries under their own licenses, including:
+- HiGHS (MIT), through the `highs` and `highs-sys` crates;
+- Clarabel (Apache-2.0);
+- GMP and MPFR (LGPL-3.0-or-later), built and linked statically through the `rug` and `gmp-mpfr-sys` crates;
+- PyO3 (Apache-2.0 or MIT), rayon (Apache-2.0 or MIT), serde_json (Apache-2.0 or MIT).
+
+Parts of `arith` were adapted from an earlier verifier by the same author.

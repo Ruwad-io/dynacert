@@ -1,0 +1,11 @@
+/target
+**/*.so
+**/*.dylib
+**/*.pyd
+dist/
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+# Données des pistes : jamais dans ce dépôt (tests externes via GNOYAU_PISTES).
+/donnees-externes/

@@ -1,0 +1,27 @@
+[package]
+name = "gnoyau"
+description = "Certified dynamics kernel: interval and exact rational arithmetic, Bernstein sign certificates, three-outcome verdicts, LP alternatives and a validated Taylor integrator"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+readme = "../../README.md"
+keywords = ["interval-arithmetic", "verified-computing", "dynamical-systems", "bernstein", "certificates"]
+categories = ["science", "mathematics"]
+
+[dependencies]
+rug.workspace = true
+rayon.workspace = true
+serde_json.workspace = true
+clarabel.workspace = true
+highs.workspace = true
+
+[[bench]]
+name = "noyau"
+harness = false
+
+[lints]
+workspace = true
