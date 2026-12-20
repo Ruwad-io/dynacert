@@ -162,17 +162,28 @@ pub fn build_graph(grid: &Grid, cells: Vec<Cell>, t: &Tests) -> CellGraph {
     CellGraph { cells, succ, has_loop }
 }
 
+/// Polynomial field with exact coefficients → interval field of `flow` (coefficients enclosed).
+pub fn field_iv(field: &[P]) -> crate::flow::Field {
+    use crate::arith::Num;
+    let num = field
+        .iter()
+        .map(|p| crate::poly::Poly { deg: p.deg.clone(), c: p.c.iter().map(Iv::from_q).collect() })
+        .collect();
+    crate::flow::Field { n: field.len(), num, den: vec![None; field.len()] }
+}
+
+/// Field from JSON: three lists of [exponents, rational] monomials.
+pub fn parse_field(v: &Value) -> Result<Vec<P>, String> {
+    v.as_array().ok_or("field missing")?.iter().map(|c| monomials(c).map(|m| poly3(&m))).collect()
+}
+
 /// Time-τ graph (Lemma SH-N′): edge i → j when the validated enclosure of φ_τ(C_i) meets C_j (cells assigned by the
 /// floor convention, ranges widened by 1e-9 of a cell). A cell whose enclosure fails gets an edge to every cell
 /// (conservative) and is counted. Loop when the enclosure meets C_i itself.
 pub fn build_graph_tau(grid: &Grid, cells: Vec<Cell>, field: &[P], tau: &Rational) -> (CellGraph, usize) {
     use crate::arith::Num;
-    use crate::flow::{integrate_, Field, Issue as FIssue, Set};
-    let num: Vec<crate::poly::Poly<Iv>> = field
-        .iter()
-        .map(|p| crate::poly::Poly { deg: p.deg.clone(), c: p.c.iter().map(Iv::from_q).collect() })
-        .collect();
-    let f = Field { n: 3, num, den: vec![None; 3] };
+    use crate::flow::{integrate_, Issue as FIssue, Set};
+    let f = field_iv(field);
     let dur = Iv::from_q(tau);
     let index: HashMap<Cell, usize> = cells.iter().enumerate().map(|(i, c)| (*c, i)).collect();
     let g0: Vec<f64> = grid.lo.iter().map(|q| q.to_f64()).collect();
