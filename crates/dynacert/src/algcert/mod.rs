@@ -29,6 +29,8 @@ use std::collections::BTreeMap;
 pub mod bautin;
 pub mod centre;
 pub mod chebyshev;
+pub mod cycle;
+pub mod fold;
 pub mod ideal;
 pub mod logpoly;
 
@@ -141,7 +143,8 @@ impl SPoly {
         let mut r = SPoly::zero(self.nv);
         for (ea, ca) in &self.t {
             for (eb, cb) in &o.t {
-                let e: Vec<u32> = ea.iter().zip(eb).map(|(a, b)| a + b).collect();
+                let e: Vec<u32> =
+                    ea.iter().zip(eb).map(|(a, b)| a.checked_add(*b).expect("polynomial exponent overflow")).collect();
                 r.add_term(e, Rational::from(ca * cb));
             }
         }
@@ -206,9 +209,9 @@ impl SPoly {
     pub fn remap(&self, nv2: usize, map: &[usize]) -> SPoly {
         let mut r = SPoly::zero(nv2);
         for (e, c) in &self.t {
-            let mut f = vec![0; nv2];
+            let mut f = vec![0u32; nv2];
             for (i, &k) in e.iter().enumerate() {
-                f[map[i]] += k;
+                f[map[i]] = f[map[i]].checked_add(k).expect("polynomial exponent overflow");
             }
             r.add_term(f, c.clone());
         }
@@ -412,7 +415,11 @@ impl Parser<'_> {
             match self.peek() {
                 Some(b'*') => {
                     self.i += 1;
-                    acc = acc.mul(&self.power()?);
+                    let rhs = self.power()?;
+                    if (0..acc.nv).any(|i| acc.degree_in(i) + rhs.degree_in(i) > MAX_INPUT_EXPONENT) {
+                        return Err("product exponent exceeds input limit".into());
+                    }
+                    acc = acc.mul(&rhs);
                 }
                 Some(b'/') => {
                     self.i += 1;
@@ -441,6 +448,11 @@ impl Parser<'_> {
                 .unwrap()
                 .parse()
                 .map_err(|_| "exponent: non-negative integer expected")?;
+            if k > MAX_INPUT_EXPONENT
+                || (0..b.nv).any(|i| u64::from(b.degree_in(i)) * u64::from(k) > u64::from(MAX_INPUT_EXPONENT))
+            {
+                return Err("power exponent exceeds input limit".into());
+            }
             return Ok(b.pow(k));
         }
         Ok(b)
@@ -529,9 +541,12 @@ pub fn poly_json(v: &Value, names: &[String]) -> Result<SPoly, String> {
     }
 }
 
+// Enforce the same limit for explicit monomials and intermediate products in text expressions.
+const MAX_INPUT_EXPONENT: u32 = 100_000;
+
 /// A non-negative integer read from the input (exponents, orders), refused above 100000 instead of truncated.
 pub fn small_u32(v: &Value) -> Option<u32> {
-    v.as_u64().filter(|&k| k <= 100_000).map(|k| k as u32)
+    v.as_u64().filter(|&k| k <= u64::from(MAX_INPUT_EXPONENT)).map(|k| k as u32)
 }
 
 pub fn names_json(d: &Value, key: &str) -> Result<Vec<String>, String> {

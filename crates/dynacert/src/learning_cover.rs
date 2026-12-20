@@ -1310,7 +1310,11 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
                 return Err("learning_cover: edges or chart dimensions do not match".into());
             }
             // the certificate is a graph for F^p (p = 1 when absent)
-            let period = d["period"].as_u64().unwrap_or(1) as usize;
+            // Older flat search results stored the iterate only in the report.
+            let period = match d.get("period").or_else(|| d["report"].get("period")) {
+                None => 1,
+                Some(p) => p.as_u64().and_then(|n| usize::try_from(n).ok()).ok_or("learning_cover: invalid period")?,
+            };
             if period == 0 {
                 return Err("learning_cover: period must be at least 1".into());
             }
@@ -1329,7 +1333,7 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
                                  "game": game.to_json(), "rules": rules.to_json()});
             if leaves.len() == 1 {
                 // a single certificate: flat form (charts, edges, report)
-                for k in ["charts", "edges", "report", "search", "tried"] {
+                for k in ["charts", "edges", "report", "search", "tried", "period"] {
                     out[k] = leaves[0][k].clone();
                 }
             } else {

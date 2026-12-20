@@ -143,6 +143,13 @@ fn population_three_links_rotating_period_two_proved() {
     let r = dynacert::api::call("learning_cover", &json!({"task": "search", "game": g})).unwrap();
     assert_eq!(r["proved"], true, "{r}");
     assert_eq!(r["report"]["period"], 2, "{r}");
+    assert_eq!(r["period"], 2);
+    let mut archived = r.clone();
+    archived["task"] = json!("verify");
+    archived.as_object_mut().unwrap().remove("period");
+    assert_eq!(dynacert::api::call("learning_cover", &archived).unwrap()["proved"], true);
+    archived["period"] = json!(-1);
+    assert!(dynacert::api::call("learning_cover", &archived).is_err());
     let h = r["entropy_lower_bound"].as_f64().unwrap();
     assert!(h > 0.19 && h < 0.2, "{r}");
     // the stored certificate verifies on its own, with its period

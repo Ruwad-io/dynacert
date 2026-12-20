@@ -51,6 +51,9 @@ pub const COMMANDS: &[&str] = &[
     "tubes",
     "passage_tube",
     "return_cover",
+    "learning_cover",
+    "cycle_contact",
+    "cycle_fold",
     "ellipsoid_trap",
     "grid_transient",
     "grid_from_matpower",
@@ -125,6 +128,8 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         "focal_values" => crate::algcert::bautin::focal_json(d),
         "ideal_cofactors" => crate::algcert::bautin::cofactors_json(d),
         "bautin_closed" => crate::algcert::bautin::closed_json(d),
+        "cycle_contact" => crate::algcert::cycle::call_json(d),
+        "cycle_fold" => crate::algcert::fold::call_json(d),
         "ideal_radical" => crate::algcert::ideal::radical_json(d),
         "groebner_check" => crate::algcert::ideal::groebner_json(d),
         // MH-F area-rate certificate of a polynomial flow on cells (THEORIE-MH §I.4 bis, THEORIE-SH (C2))
