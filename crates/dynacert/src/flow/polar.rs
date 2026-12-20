@@ -15,6 +15,9 @@ use crate::poly::Poly;
 
 pub struct Return {
     field: Field,
+    /// (c, s, r, w, v, z): the same field with v = ∂r/∂r0 (v' = g_r v) and z = ∂²r/∂r0² (z' = g_rr v² + g_r z),
+    /// g = R/T: second-order variational equation, for the Taylor form of order 2 in `count`
+    field2: Field,
     t: Poly<Iv>,
     rules: Rules,
 }
@@ -125,10 +128,52 @@ impl Return {
         let ms = from_(4, &[(vec![1, 0, 0, 0], pt(1.0))]);
         let field = Field {
             n: 4,
-            num: vec![mc, ms, r, from_(4, &num)],
+            num: vec![mc, ms, r.clone(), from_(4, &num)],
             den: vec![None, None, Some(t.clone()), Some(from_(4, &den))],
         };
-        Ok(Return { field, t, rules: Rules::standard() })
+        // second order: g_r = Nr/T², g_rr = N2/T³ with Nr = R_r T − R T_r, N2 = (R_rr T − R T_rr) T − 2 T_r Nr
+        let pad = |l: &[Mon], extra: &[usize]| -> Vec<Mon> {
+            l.iter()
+                .map(|(e, c)| {
+                    let mut e = e.clone();
+                    e.resize(4, 0);
+                    e.extend_from_slice(extra);
+                    (e, *c)
+                })
+                .collect()
+        };
+        let (drr, dtt) = (monomials(&derive(&derive(&r, 2), 2)), monomials(&derive(&derive(&t, 2), 2)));
+        let mut n2a = product(&drr, &tt);
+        n2a.extend(product(&rr, &dtt).into_iter().map(|(e, c)| (e, c.neg())));
+        let mut n2 = product(&n2a, &tt);
+        n2.extend(product(&dt, &num).into_iter().map(|(e, c)| (e, c.mul(&pt(-2.0)))));
+        let v1 = [(vec![0, 0, 0, 0, 1, 0], pt(1.0))];
+        let v2 = [(vec![0, 0, 0, 0, 2, 0], pt(1.0))];
+        let z1 = [(vec![0, 0, 0, 0, 0, 1], pt(1.0))];
+        let num6 = pad(&num, &[0, 0]);
+        let mut nz = product(&pad(&n2, &[0, 0]), &v2);
+        nz.extend(product(&product(&num6, &pad(&tt, &[0, 0])), &z1));
+        let den3 = product(&den, &tt);
+        let field2 = Field {
+            n: 6,
+            num: vec![
+                from_(6, &pad(&[(vec![0, 1, 0, 0], pt(-1.0))], &[0, 0])),
+                from_(6, &pad(&[(vec![1, 0, 0, 0], pt(1.0))], &[0, 0])),
+                from_(6, &pad(&rr, &[0, 0])),
+                from_(6, &num6),
+                from_(6, &product(&num6, &v1)),
+                from_(6, &nz),
+            ],
+            den: vec![
+                None,
+                None,
+                Some(from_(6, &pad(&tt, &[0, 0]))),
+                Some(from_(6, &pad(&den, &[0, 0]))),
+                Some(from_(6, &pad(&den, &[0, 0]))),
+                Some(from_(6, &pad(&den3, &[0, 0]))),
+            ],
+        };
+        Ok(Return { field, field2, t, rules: Rules::standard() })
     }
 
     pub fn displacement(&self, j: &Iv) -> Option<Displacement> {
@@ -148,11 +193,43 @@ impl Return {
 
     /// One turn θ ∈ [0, 2π] in `steps_per_turn` equal steps (the last one absorbs the uncertainty on 2π). At most two
     /// doublings of the number of steps: a box that fails is cheaper to split (`count`) than to integrate 2^8 times finer.
+    /// (d, d', d'') on the starting interval j, by the second-order variational equation
+    fn displacement2(&self, j: &Iv) -> Option<(Iv, Iv, Iv)> {
+        without_panic(|| {
+            let (tubes, end_) = self.turn_with(&self.field2, &[pt(1.0), pt(0.0), *j, pt(0.0), pt(1.0), pt(0.0)])?;
+            for (e, _) in &tubes {
+                if eval(&self.t, &e[..4]).lo <= 0.0 {
+                    return None;
+                }
+            }
+            let dp = derivative(&end_[3]).and_then(|x| intersect(&x, &end_[4].sub(&pt(1.0))))?;
+            Some((end_[2].sub(j), dp, end_[5]))
+        })
+    }
+
+    /// Order-2 Taylor form on J = [lo, hi] (m its midpoint): d(J) ⊆ d(m) + d'(m)(J − m) + ½ d''(J)(J − m)²,
+    /// d'(J) ⊆ d'(m) + d''(J)(J − m). The direct enclosure of d' pays ∫|∂²g| dθ · |J| (no cancellation along the
+    /// turn); here only |d''(J)| · |J| is paid, d'' being the true second derivative plus O(|J|).
+    pub fn taylor2(&self, lo: f64, hi: f64) -> Option<(Iv, Iv)> {
+        let m = 0.5 * (lo + hi);
+        let (dm, dpm, _) = self.displacement2(&pt(m))?;
+        let (dj, dpj, ddj) = self.displacement2(&Iv { lo, hi })?;
+        let h = Iv { lo, hi }.sub(&pt(m));
+        let h2 = Iv { lo: 0.0, hi: h.lo.abs().max(h.hi.abs()) }.mul(&Iv { lo: 0.0, hi: h.lo.abs().max(h.hi.abs()) });
+        let d = dm.add(&dpm.mul(&h)).add(&ddj.mul(&h2).mul(&pt(0.5)));
+        let dp = dpm.add(&ddj.mul(&h));
+        Some((intersect(&d, &dj)?, intersect(&dp, &dpj)?))
+    }
+
     fn turn(&self, u0: &[Iv]) -> Option<(Vec<(Vec<Iv>, Iv)>, Vec<Iv>)> {
+        self.turn_with(&self.field, u0)
+    }
+
+    fn turn_with(&self, field: &Field, u0: &[Iv]) -> Option<(Vec<(Vec<Iv>, Iv)>, Vec<Iv>)> {
         let duration = two_pi();
         let mut n_steps = self.rules.steps_per_turn;
         for _ in 0..=self.rules.doublings.min(2) {
-            if let Some(t) = self.turn_n(u0, &duration, n_steps) {
+            if let Some(t) = self.turn_n(field, u0, &duration, n_steps) {
                 return Some(t);
             }
             n_steps *= 2;
@@ -160,7 +237,7 @@ impl Return {
         None
     }
 
-    fn turn_n(&self, u0: &[Iv], duration: &Iv, n_steps: usize) -> Option<(Vec<(Vec<Iv>, Iv)>, Vec<Iv>)> {
+    fn turn_n(&self, field: &Field, u0: &[Iv], duration: &Iv, n_steps: usize) -> Option<(Vec<(Vec<Iv>, Iv)>, Vec<Iv>)> {
         let h = (duration.lo / n_steps as f64).next_down();
         let hh = Iv { lo: h, hi: h };
         let mut u = u0.to_vec();
@@ -174,7 +251,7 @@ impl Return {
             if hk.lo < 0.0 {
                 return None;
             }
-            let (mut end_, e) = picard::step(&self.field, &u, &hk, &self.rules)?;
+            let (mut end_, e) = picard::step(field, &u, &hk, &self.rules)?;
             let (c, s) = cos_sin(&t);
             end_[0] = intersect(&end_[0], &c)?;
             end_[1] = intersect(&end_[1], &s)?;
@@ -216,6 +293,27 @@ impl Return {
                     }
                 }
             }
+            if !done && lo > 0.0 {
+                // order 1 failed: the Taylor form of order 2 (same tests) before splitting
+                if let Some((dj, dpr)) = self.taylor2(lo, hi) {
+                    let m = 0.5 * (lo + hi);
+                    if dj.lo > 0.0 || dj.hi < 0.0 {
+                        done = true;
+                    } else if dpr.lo > 0.0 || dpr.hi < 0.0 {
+                        if let Some((dm, _, _)) = self.displacement2(&pt(m)) {
+                            if let Some(qt) = div(&dm, &dpr) {
+                                let n = pt(m).sub(&qt);
+                                if n.hi < lo || n.lo > hi {
+                                    done = true;
+                                } else if lo < n.lo && n.hi < hi {
+                                    zeros += 1;
+                                    done = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if done {
                 pieces += 1;
             } else if k >= self.rules.count_depth {
@@ -233,6 +331,31 @@ impl Return {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ẋ = μx − y − x r², ẏ = x + μy − y r²: r' = μr − r³ in time θ, solved in closed form (Bernoulli). The order-2
+    /// Taylor form must contain the true d and d', and its d' must be tighter than the order-1 enclosure
+    /// (here d'' is large, so the gain is only ≈ 3; for a weak cycle it is ≈ C/|d''|).
+    #[test]
+    fn taylor2_contains_closed_form() {
+        let mu = 0.1;
+        let p = [((1, 0), pt(mu)), ((0, 1), pt(-1.0)), ((3, 0), pt(-1.0)), ((1, 2), pt(-1.0))];
+        let q = [((1, 0), pt(1.0)), ((0, 1), pt(mu)), ((2, 1), pt(-1.0)), ((0, 3), pt(-1.0))];
+        let ret = Return::new_one(&p, &q).unwrap();
+        let e = (2.0 * mu * std::f64::consts::TAU).exp();
+        let r1 = |r0: f64| (mu * r0 * r0 * e / (mu + r0 * r0 * (e - 1.0))).sqrt();
+        let (x, w) = (0.2, 1e-5);
+        let (d, dp) = ret.taylor2(x - w, x + w).unwrap();
+        for t in [-1.0, -0.3, 0.0, 0.5, 1.0] {
+            let s = x + t * w;
+            let h = 1e-7;
+            let dd = (r1(s + h) - r1(s - h)) / (2.0 * h) - 1.0;
+            assert!(d.lo - 1e-12 <= r1(s) - s && r1(s) - s <= d.hi + 1e-12, "{d:?}");
+            assert!(dp.lo - 1e-7 <= dd && dd <= dp.hi + 1e-7, "{dp:?} {dd}");
+        }
+        let one = ret.displacement(&Iv { lo: x - w, hi: x + w }).unwrap();
+        let w1 = derivative(&one.ln_v).unwrap();
+        assert!(dp.hi - dp.lo < 0.5 * (w1.hi - w1.lo), "order 2 {dp:?} order 1 {w1:?}");
+    }
 
     #[test]
     fn elementary_functions_contain_libm() {

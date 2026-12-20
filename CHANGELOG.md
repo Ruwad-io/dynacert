@@ -2,6 +2,7 @@
 
 ## 0.1.0 (unreleased)
 
+- flow::polar: order-2 Taylor form (second variational equation, `taylor2`); `count` tries it on a piece order 1 cannot settle, before splitting. flow::section: `section_json` refuses a parameter box outside the problem's box.
 - `flow::section`: mean-value form of the displacement (F(m) + J(B)(B − m)); ∂F/∂q from the parameter columns of
   DP; lemma RP-M (displacement monotone in a parameter: a face of the parameter box without zero excludes the whole
   box), `Section::monotone` and `Section::monotone_exclusion`, with a joint bisection of S × Q steered by a probe at

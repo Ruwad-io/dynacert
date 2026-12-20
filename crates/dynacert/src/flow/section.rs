@@ -1131,7 +1131,7 @@ impl Ctx<'_> {
 /// (checked); intervals are rationals « p/q », rounded outwards.
 pub fn section_json(d: &serde_json::Value) -> Result<serde_json::Value, String> {
     use serde_json::json;
-    let (c, m, _) = problem_field(&d["problem"])?;
+    let (c, m, pbox) = problem_field(&d["problem"])?;
     let n = c.n - m;
     let q = |v: &serde_json::Value| -> Result<Rational, String> {
         match v {
@@ -1180,6 +1180,15 @@ pub fn section_json(d: &serde_json::Value) -> Result<serde_json::Value, String> 
     let sec = Section { plane: Hyperplane { a, p0 }, v, parameters: (n..n + m).collect(), zone: vec![], piece };
     let s = boxes(&d["s"])?;
     let qb = boxes(&d["q"])?;
+    // the parameter box must lie inside the problem's box: a certificate is about the problem it names
+    if qb.len() != m {
+        return Err("q: m intervals expected".into());
+    }
+    for (x, (lo, hi)) in qb.iter().zip(&pbox) {
+        if x.lo < Iv::from_q(lo).lo || x.hi > Iv::from_q(hi).hi {
+            return Err("q: outside the problem's parameter box".into());
+        }
+    }
     let tmax = d["tmax"].as_f64().ok_or("tmax expected")?;
     let ivs = |b: &[Iv]| b.iter().map(|x| json!([x.lo, x.hi])).collect::<Vec<_>>();
     match d["task"].as_str().unwrap_or("count") {
