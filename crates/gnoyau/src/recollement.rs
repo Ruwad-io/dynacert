@@ -1,20 +1,20 @@
-//! Graphe de Morse certifié hétérogène : recollement de certificats de zones (pistes/certificats-relatifs-g/
-//! THEORIE-RZ.md, partie II, théorèmes MZ-1, MZ-2 et lemmes de raccord MZ-R1 à MZ-R3).
+//! Heterogeneous certified Morse graph: gluing of zone certificates (THEORIE-RZ,
+//! part II, theorems MZ-1, MZ-2 and junction lemmas MZ-R1 to MZ-R3).
 //!
-//! Les zones (nœuds) portent des certificats de natures différentes, déjà jugés par leurs modules : mur local
-//! (`degenere`), retour de Poincaré (`flot`, `retour`), Dulac (`dulac`), bloc isolant… Ce module ne refait aucun de ces
-//! calculs. Il fait trois choses :
-//! 1. le graphe des passages non exclus entre zones : composantes fortement connexes (`analyse::composantes`) ; une
-//!    composante est triviale si c'est une seule zone sans boucle ; le total des bornes n'est rendu que si toutes les
-//!    composantes sont triviales (MZ-2) ;
-//! 2. les raccords, vérifiés en exact :
-//!    - « section »    (MZ-R1) : des compteurs de zéros d'un même déplacement sur des morceaux d'une même section ;
-//!                      couverture exacte, signes non nuls et concordants aux jonctions ;
-//!    - « polygone »   (MZ-R2) : polygone simple sans contact (det(arête, V) de signe constant, Bernstein exact) ; il
-//!                      exclut les passages dans un sens et aucune orbite périodique ne le traverse ;
-//!    - « confinement » (MZ-R3) : j0 ≤ r_min e^{−2πC} et r_max e^{2πC} ≤ j1 (π et exp de `degenere`) ;
-//! 3. un rapport : composantes, total ou « hors champ », hypothèses prises du module appelant (non vérifiées ici).
-//! Écrit le 20 déc. 2026 par le fil « certificats relatifs et zones ». Énoncés : preuve IA, non relue.
+//! The zones (nodes) carry certificates of different kinds, already judged by their modules: local wall
+//! (`degenere`), Poincaré return (`flot`, `retour`), Dulac (`dulac`), isolating block… This module redoes none of these
+//! computations. It does three things:
+//! 1. the graph of non-excluded passages between zones: strongly connected components (`analyse::composantes`); a
+//!    component is trivial if it is a single zone without a loop; the total of the bounds is returned only if every
+//!    component is trivial (MZ-2);
+//! 2. the junctions, checked exactly:
+//!    - "section"     (MZ-R1): zero counters of the same displacement on pieces of the same section;
+//!                      exact covering, non-zero and matching signs at the junctions;
+//!    - "polygone"    (MZ-R2): simple polygon without contact (det(edge, V) of constant sign, exact Bernstein); it
+//!                      excludes passages in one direction and no periodic orbit crosses it;
+//!    - "confinement" (MZ-R3): j0 ≤ r_min e^{−2πC} and r_max e^{2πC} ≤ j1 (π and exp from `degenere`);
+//! 3. a report: components, total or "out of scope", hypotheses taken from the calling module (not checked here).
+//! Written on 2026-12-20. Statements: AI-written proof, not yet reviewed.
 use crate::bernstein::Prepare;
 use crate::poly::{Boite, Poly};
 use crate::verdict::{positif, Issue};
@@ -26,7 +26,7 @@ use std::cmp::Ordering;
 pub struct Zone {
     pub nom: String,
     pub sorte: String,
-    /// borne certifiée du nombre d'orbites périodiques **contenues** dans la zone ; None = inconnue
+    /// certified bound on the number of periodic orbits **contained** in the zone; None = unknown
     pub borne: Option<u64>,
 }
 
@@ -36,7 +36,7 @@ pub struct Composante {
     pub triviale: bool,
 }
 
-/// Composantes fortement connexes du graphe des passages non exclus (arcs (i, j), boucles permises).
+/// Strongly connected components of the graph of non-excluded passages (arcs (i, j), loops allowed).
 pub fn composantes(n: usize, arcs: &[(usize, usize)]) -> Vec<Composante> {
     let mut a = vec![vec![0usize; n]; n];
     for &(i, j) in arcs {
@@ -51,7 +51,7 @@ pub fn composantes(n: usize, arcs: &[(usize, usize)]) -> Vec<Composante> {
         .collect()
 }
 
-/// MZ-2 : total = Σ bornes si toutes les composantes sont triviales et toutes les bornes connues.
+/// MZ-2: total = Σ bounds if every component is trivial and every bound is known.
 pub fn total(zones: &[Zone], comps: &[Composante]) -> Option<u64> {
     if comps.iter().all(|c| c.triviale) && zones.iter().all(|z| z.borne.is_some()) {
         Some(zones.iter().map(|z| z.borne.unwrap()).sum())
@@ -60,20 +60,20 @@ pub fn total(zones: &[Zone], comps: &[Composante]) -> Option<u64> {
     }
 }
 
-// ---------- MZ-R1 : section ----------
+// ---------- MZ-R1: section ----------
 
 #[derive(Clone, Debug)]
 pub struct Segment {
     pub lo: Rational,
     pub hi: Rational,
     pub compte: u64,
-    /// signe certifié du déplacement aux bouts (+1, −1 ; 0 = non certifié)
+    /// certified sign of the displacement at the ends (+1, −1; 0 = not certified)
     pub signe_lo: i8,
     pub signe_hi: i8,
 }
 
-/// Rend Ok(total) si les segments couvrent exactement [a, b], bout à bout, avec des signes non nuls et égaux aux
-/// jonctions (aucun zéro du déplacement n'y est donc compté deux fois ni oublié).
+/// Returns Ok(total) if the segments cover [a, b] exactly, end to end, with non-zero signs that agree at the
+/// junctions (so no zero of the displacement is counted twice or missed there).
 pub fn raccord_section(segs: &[Segment], a: &Rational, b: &Rational) -> Result<u64, String> {
     let mut s = segs.to_vec();
     s.sort_by(|x, y| x.lo.cmp(&y.lo));
@@ -97,9 +97,9 @@ pub fn raccord_section(segs: &[Segment], a: &Rational, b: &Rational) -> Result<u
     Ok(s.iter().map(|x| x.compte).sum())
 }
 
-// ---------- MZ-R2 : polygone sans contact ----------
+// ---------- MZ-R2: polygon without contact ----------
 
-/// Polynôme creux en (x, y) : liste de ((i, j), coefficient).
+/// Sparse polynomial in (x, y): list of ((i, j), coefficient).
 pub type Creux2 = Vec<((usize, usize), Rational)>;
 
 fn u_mul(a: &[Rational], b: &[Rational]) -> Vec<Rational> {
@@ -127,7 +127,7 @@ fn u_pow(a: &[Rational], k: usize) -> Vec<Rational> {
     r
 }
 
-/// p(γ(t)) en t, γ(t) = (x0 + t ex, y0 + t ey), coefficients exacts.
+/// p(γ(t)) in t, γ(t) = (x0 + t ex, y0 + t ey), exact coefficients.
 fn sur_arete(p: &Creux2, x0: &Rational, y0: &Rational, ex: &Rational, ey: &Rational) -> Vec<Rational> {
     let lx = [x0.clone(), ex.clone()];
     let ly = [y0.clone(), ey.clone()];
@@ -170,7 +170,7 @@ fn se_coupent(
         || (d4 == Ordering::Equal && sur_segment(p1, p2, q2))
 }
 
-/// Polygone simple (arêtes non adjacentes disjointes, arêtes adjacentes non repliées), au moins 3 sommets.
+/// Simple polygon (non-adjacent edges disjoint, adjacent edges not folded back), at least 3 vertices.
 pub fn polygone_simple(s: &[(Rational, Rational)]) -> bool {
     let n = s.len();
     if n < 3 {
@@ -181,7 +181,7 @@ pub fn polygone_simple(s: &[(Rational, Rational)]) -> bool {
         if a == b {
             return false;
         }
-        // arête suivante non repliée sur celle-ci
+        // next edge not folded back onto this one
         let c = &s[(i + 2) % n];
         if orient(a, b, c) == Ordering::Equal && !(sur_segment(a, c, b)) {
             return false;
@@ -204,9 +204,9 @@ pub enum Sens {
     Sortant,
 }
 
-/// MZ-R2 : le champ V = (P, Q) traverse le polygone simple dans un seul sens, sommets compris.
-/// Pour chaque arête e de a à b, f(t) = det(e, V(a + t e)) = e_x Q − e_y P doit garder un signe strict sur [0, 1]
-/// (juge de Bernstein exact). Polygone parcouru dans le sens direct (aire > 0) : f > 0 partout ⇔ entrant.
+/// MZ-R2: the field V = (P, Q) crosses the simple polygon in one direction only, vertices included.
+/// For each edge e from a to b, f(t) = det(e, V(a + t e)) = e_x Q − e_y P must keep a strict sign on [0, 1]
+/// (exact Bernstein judge). Polygon traversed counter-clockwise (area > 0): f > 0 everywhere ⇔ entering.
 pub fn polygone_transverse(
     p: &Creux2,
     q: &Creux2,
@@ -234,8 +234,8 @@ pub fn polygone_transverse(
         let poly = Poly { deg: vec![f.len() - 1], c: f.clone() };
         let negp = Poly { deg: vec![f.len() - 1], c: f.iter().map(|x| Rational::from(-x)).collect() };
         let b01: Boite = vec![(Rational::new(), Rational::from(1))];
-        // une seule variable : juge exact direct (en intervalles seuls, une arête de contact se subdiviserait jusqu'à
-        // la profondeur maximale sans jamais conclure ; l'exact rend « faux » au premier sommet de mauvais signe)
+        // one variable: direct exact judge (with intervals only, a contact edge would be subdivided down to
+        // the maximum depth without ever concluding; exact arithmetic returns "false" at the first vertex with the wrong sign)
         let _ = prof_exact;
         let ok = |pp: &Poly<Rational>| positif(&Prepare::<Rational>::new(pp), &b01, prof).issue == Issue::Prouve;
         let s_arete = if ok(&poly) {
@@ -254,9 +254,9 @@ pub fn polygone_transverse(
     Ok(if gauche == direct { Sens::Entrant } else { Sens::Sortant })
 }
 
-// ---------- MZ-R3 : confinement ----------
+// ---------- MZ-R3: confinement ----------
 
-/// Contrôle exact de j0 ≤ r_min · e^{−2πC} et r_max · e^{2πC} ≤ j1 (C ≥ 0).
+/// Exact check of j0 ≤ r_min · e^{−2πC} and r_max · e^{2πC} ≤ j1 (C ≥ 0).
 pub fn raccord_confinement(
     c: &Rational,
     r_min: &Rational,
@@ -281,7 +281,7 @@ pub fn raccord_confinement(
     Ok(())
 }
 
-// ---------- entrée JSON (commande « recollement ») ----------
+// ---------- JSON input (command "recollement") ----------
 
 fn q(v: &Value) -> Result<Rational, String> {
     crate::api::q(v)

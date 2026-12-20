@@ -1,31 +1,31 @@
-//! lean_emul : émulation exacte, en entiers, des contrôles que le noyau de Lean refait sur un certificat de tubes
-//! (juge générique du fil « chaos en Lean », pistes/lean-dynamique).
+//! lean_emul: exact integer emulation of the checks that the Lean kernel re-runs on a tube certificate
+//! (generic judge of the chaos-in-Lean work).
 //!
-//! But : savoir en quelques secondes, avant une compilation Lean de plusieurs heures, si chaque tranche passe.
-//! Ce module recopie à l'identique les fonctions Lean (listes d'entiers imbriquées, sans normalisation), comme le
-//! faisait `lean-dynamique/gen/gen_g.py` (commandes emul, emulpass). La forme des listes compte : `allNE` refuse une
-//! liste vide, donc deux polynômes égaux de formes différentes peuvent donner deux verdicts différents. On garde
-//! donc les mêmes formes que Lean, opération par opération.
+//! Goal: know within seconds, before a Lean build of several hours, whether every slice passes.
+//! This module copies the Lean functions exactly (nested integer lists, no normalisation), as
+//! `gen_g.py` did (commands emul, emulpass). The shape of the lists matters: `allNE` refuses an
+//! empty list, so two equal polynomials with different shapes can give two different verdicts. We therefore
+//! keep the same shapes as Lean, operation by operation.
 //!
-//! Ce n'est pas une preuve : la preuve est le noyau de Lean. Le second juge reste gen_g.py (REGLES-CODE §1, §4).
-//! Créé le 20 déc. 2026 (MIGRATION-RUST.md ligne 3). Comparaison avec gen_g.py : tests/lean_emul.rs.
+//! This is not a proof: the proof is the Lean kernel. The second judge remains gen_g.py.
+//! Created on 2026-12-20. Comparison with gen_g.py: tests/lean_emul.rs.
 //!
-//! Entrée (commande api `lean_emul`) :
-//!   `champ`   : 3 composantes, chacune une liste de [[e_x, e_y, e_z], "p/q"] (degré ≤ 2) ;
-//!   `cert`    : le fichier de nœuds (section {i, c}, noms, sommets {v: {noeuds: [{g, gd, …}], h}}) ;
-//!   `sommets` : (facultatif) sous-liste de sommets ; `tranches` : (facultatif) {v: [k0, k1]}.
-//! Sortie : par sommet, une chaîne de verdicts de tranche (6 caractères 0/1 par tranche : D T U+ U− S+ S−) et une
-//! chaîne de verdicts de passage (V vrai, Z hors du plan, R hors des rectangles, 0 échec).
+//! Input (api command `lean_emul`):
+//!   `champ`   : 3 components, each a list of [[e_x, e_y, e_z], "p/q"] (degree ≤ 2);
+//!   `cert`    : the node file (section {i, c}, names, vertices {v: {noeuds: [{g, gd, …}], h}});
+//!   `sommets` : (optional) subset of vertices; `tranches`: (optional) {v: [k0, k1]}.
+//! Output: per vertex, a string of slice verdicts (6 characters 0/1 per slice: D T U+ U− S+ S−) and a
+//! string of passage verdicts (V true, Z off the plane, R outside the rectangles, 0 failure).
 use crate::api::q;
 use rayon::prelude::*;
 use rug::{Integer, Rational};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-/// Constantes du format Lean (TrciLean/Dyn/CertCalcG.lean). Ce ne sont pas des réglages : les changer change
-/// le certificat que Lean relit.
+/// Constants of the Lean format (CertCalcG.lean). They are not settings: changing them changes
+/// the certificate that Lean reads.
 pub struct Regles {
-    /// QField.m : dénominateur commun des nœuds = m · 2^40, K_F = m · 2^121.
+    /// QField.m: common denominator of the nodes = m · 2^40, K_F = m · 2^121.
     pub m: u32,
 }
 impl Regles {
@@ -34,7 +34,7 @@ impl Regles {
     }
 }
 
-// ------------------------------------------------------------------ listes imbriquées, opérations de Lean
+// ------------------------------------------------------------------ nested lists, Lean operations
 pub trait Anneau: Clone + Send + Sync {
     fn add(&self, o: &Self) -> Self;
     fn mul(&self, o: &Self) -> Self;
@@ -56,7 +56,7 @@ impl Anneau for Integer {
     }
 }
 impl<T: Anneau> Anneau for Vec<T> {
-    /// addL : somme terme à terme, puis la queue de la plus longue.
+    /// addL: termwise sum, then the tail of the longer one.
     fn add(&self, o: &Self) -> Self {
         let n = self.len().min(o.len());
         let mut r: Vec<T> = (0..n).map(|i| self[i].add(&o[i])).collect();
@@ -64,7 +64,7 @@ impl<T: Anneau> Anneau for Vec<T> {
         r.extend_from_slice(&o[n..]);
         r
     }
-    /// mulL : r ← addL [a·b | b ∈ m] (0 :: r), a parcourant l à rebours.
+    /// mulL: r ← addL [a·b | b ∈ m] (0 :: r), a ranging over l backwards.
     fn mul(&self, o: &Self) -> Self {
         let mut r: Vec<T> = Vec::new();
         for a in self.iter().rev() {
@@ -91,7 +91,7 @@ fn sub<T: Anneau>(a: &T, b: &T) -> T {
     a.add(&b.neg())
 }
 
-/// bern : coefficients de Bernstein par l'algorithme de Lean (bstep, pas).
+/// bern: Bernstein coefficients by the Lean algorithm (bstep, pas).
 fn bern<T: Anneau>(l: &[T]) -> Vec<T> {
     let mut qv: Vec<T> = Vec::new();
     for c in l {
@@ -130,7 +130,7 @@ fn is_zero3(p: &L3) -> bool {
     p.iter().all(|q| q.iter().all(|r| r.iter().all(|a| *a == 0)))
 }
 
-// ------------------------------------------------------------------ données
+// ------------------------------------------------------------------ data
 #[derive(Clone)]
 struct Noeud {
     v: BTreeMap<&'static str, [Integer; 3]>,
@@ -181,7 +181,7 @@ fn lire_champ(d: &Value) -> Result<(Vec<Vec<([usize; 3], Rational)>>, Integer), 
     Ok((out, s))
 }
 
-// ------------------------------------------------------------------ courbes de Hermite et tubes
+// ------------------------------------------------------------------ Hermite curves and tubes
 fn k81() -> Integer {
     Integer::from(1) << 81
 }
@@ -348,7 +348,7 @@ fn face(cx: &Contexte, c: &Courbes, m0: Mode, m1: Mode, laquelle: bool) -> L3 {
     dot(&v, &w)
 }
 
-/// checkTr : (D) (T) (U+) (U−) (S+) (S−) d'une tranche.
+/// checkTr: (D) (T) (U+) (U−) (S+) (S−) of a slice.
 fn tranche(cx: &Contexte, n0: &Noeud, n1: &Noeud, h: &Integer) -> [bool; 6] {
     let c = courbes(n0, n1, h);
     let x = xs(&c, Mode::Libre, Mode::Libre);
@@ -358,7 +358,7 @@ fn tranche(cx: &Contexte, n0: &Noeud, n1: &Noeud, h: &Integer) -> [bool; 6] {
     let v = champ_p(cx, &x);
     let dd = dot(&d, &mm);
     let d0 = dot(&v, &mm);
-    // c = cn / cd avec cn = 2^39, cd = h (c = 1 / (2 h_réel), mode « h » de gen_g.py)
+    // c = cn / cd with cn = 2^39, cd = h (c = 1 / (2 h_real), "h" mode of gen_g.py)
     let cn = Integer::from(1) << 39;
     let cd = h.clone();
     let wp = sub(&cst(cd).mul(&d0), &cst(Integer::from(&cx.s * &cx.kf) * cn).mul(&dd));
@@ -410,7 +410,7 @@ fn suffixes(p: &L3) -> L3 {
     }
     r
 }
-/// passTr : 'V' (première ou dernière tranche correcte), 'Z' (hors du plan), 'R' (hors des rectangles), '0' (échec).
+/// passTr: 'V' (first or last slice correct), 'Z' (off the plane), 'R' (outside the rectangles), '0' (failure).
 fn passage(cx: &Contexte, rects: &[Rect], premier: bool, dernier: bool, n0: &Noeud, n1: &Noeud, h: &Integer) -> char {
     let c = courbes(n0, n1, h);
     let z =
@@ -435,7 +435,7 @@ fn passage(cx: &Contexte, rects: &[Rect], premier: bool, dernier: bool, n0: &Noe
     }
 }
 
-// ------------------------------------------------------------------ commande api
+// ------------------------------------------------------------------ api command
 pub fn appeler_json(d: &Value, regles: &Regles) -> Result<Value, String> {
     let (champ_q, s) = lire_champ(&d["champ"])?;
     let cert = &d["cert"];

@@ -1,12 +1,12 @@
-//! Graphe de tubes de la théorie G (THEORIE-G §5–6, contrat §8, tests 7 à 13). Tout est exact (rationnels GMP).
+//! Tube graph of the G theory (THEORIE-G §5–6, contract §8, tests 7 to 13). Everything is exact (GMP rationals).
 //!
-//! - Recollement (test 7) : g(Φ_v(1, z)) = Φ_w(0, A z) pour tout z, avec A affine, calculé puis vérifié exactement.
-//! - (J1) (test 9) : extrema exacts de A(z)_1 sur les faces z_1 = ±1 du cube (fonction affine : sommes de |c_j|).
-//! - (J2) (test 10) : inclusion de {z ∈ cube : |A(z)_1| ≤ 1} dans {|A(z)_j| ≤ 1}, par énumération exacte des sommets.
-//! - (Disj) (test 11) : K_ε deux à deux disjoints, par énumération exacte des sommets de K_ε ∩ K_ε′ (vide ⇔ aucun).
-//! - Symétrie (test 8) : Dg · V = V∘g, identité polynomiale exacte ; groupe (test 12) : det ≠ 0 et fermeture finie ;
-//!   orientation (test 13) : signe(det DA_ε) = signe(det Dg_ε).
-//! L'énumération des sommets coûte C(nombre de contraintes, m) systèmes m × m : prévue pour m ≤ 6 environ.
+//! - Gluing (test 7): g(Φ_v(1, z)) = Φ_w(0, A z) for every z, with A affine, computed then checked exactly.
+//! - (J1) (test 9): exact extrema of A(z)_1 on the faces z_1 = ±1 of the cube (affine function: sums of |c_j|).
+//! - (J2) (test 10): inclusion of {z ∈ cube : |A(z)_1| ≤ 1} in {|A(z)_j| ≤ 1}, by exact vertex enumeration.
+//! - (Disj) (test 11): K_ε pairwise disjoint, by exact enumeration of the vertices of K_ε ∩ K_ε′ (empty ⇔ none).
+//! - Symmetry (test 8): Dg · V = V∘g, exact polynomial identity; group (test 12): det ≠ 0 and finite closure;
+//!   orientation (test 13): sign(det DA_ε) = sign(det Dg_ε).
+//! Vertex enumeration costs C(number of constraints, m) m × m systems: intended for m ≤ 6 or so.
 use crate::algebre::{self as al, P};
 use crate::tranche::{PolyT, Tranche};
 use rug::Rational;
@@ -24,7 +24,7 @@ fn ev(p: &PolyT, t: &Rational) -> Rational {
     p.iter().rev().fold(z(), |a, c| a * t + c)
 }
 
-/// Face de bout d'une tranche : Φ(t_bout, z) = point + matrice · z (matrice n × m = E(t) diag(a(t))).
+/// End face of a slice: Φ(t_end, z) = point + matrix · z (n × m matrix = E(t) diag(a(t))).
 pub fn bout(tr: &Tranche, t: &Rational) -> (Vecq, Mat) {
     let p = tr.gamma.iter().map(|g| ev(g, t)).collect();
     let m = tr.e.iter().map(|r| r.iter().zip(&tr.a).map(|(e, a)| ev(e, t) * ev(a, t)).collect()).collect();
@@ -47,7 +47,7 @@ fn transpose(a: &Mat) -> Mat {
     (0..a[0].len()).map(|j| a.iter().map(|r| r[j].clone()).collect()).collect()
 }
 
-/// Résout A x = b (A carrée) en exact ; None si A est singulière.
+/// Solve A x = b (A square) exactly; None if A is singular.
 pub fn resout(a: &Mat, b: &Mat) -> Option<Mat> {
     let n = a.len();
     let k = b[0].len();
@@ -95,7 +95,7 @@ pub fn det(a: &Mat) -> Rational {
     d
 }
 
-/// Symétrie affine g(x) = M x + b.
+/// Affine symmetry g(x) = M x + b.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Affine {
     pub m: Mat,
@@ -116,8 +116,8 @@ impl Affine {
     }
 }
 
-/// Changement de coordonnées A (z ↦ lin z + cst) tel que g(p_v + M_v z) = p_w + M_w A(z) pour tout z.
-/// None si les deux faces ne sont pas dans le même hyperplan (recollement faux) ou si M_w n'est pas de rang m.
+/// Change of coordinates A (z ↦ lin z + cst) such that g(p_v + M_v z) = p_w + M_w A(z) for every z.
+/// None if the two faces are not in the same hyperplane (wrong gluing) or if M_w does not have rank m.
 pub fn recollement(g: &Affine, (pv, mv): &(Vecq, Mat), (pw, mw): &(Vecq, Mat)) -> Option<(Mat, Vecq)> {
     let gmv = matmul(&g.m, mv);
     let d: Vecq = matvec(&g.m, pv).into_iter().zip(&g.b).zip(pw).map(|((x, y), w)| x + y - w).collect();
@@ -132,15 +132,15 @@ pub fn recollement(g: &Affine, (pv, mv): &(Vecq, Mat), (pw, mw): &(Vecq, Mat)) -
     let m = mv[0].len();
     let lin: Mat = sol.iter().map(|r| r[..m].to_vec()).collect();
     let cst: Vecq = sol.iter().map(|r| r[m].clone()).collect();
-    // vérification exacte (les colonnes doivent être dans l'image de M_w)
+    // exact check (the columns must lie in the image of M_w)
     if matmul(mw, &lin) != gmv || matvec(mw, &cst) != d {
         return None;
     }
     Some((lin, cst))
 }
 
-/// (J1) avec son orientation : Some(+1) si A(z)_1 ≤ −1 sur {z_1 = −1} et ≥ 1 sur {z_1 = 1} (directe), Some(−1) si
-/// renversée, None si (J1) est faux. Le signe s_ε sert à la matrice M± (THEORIE-G §13).
+/// (J1) with its orientation: Some(+1) if A(z)_1 ≤ −1 on {z_1 = −1} and ≥ 1 on {z_1 = 1} (direct), Some(−1) if
+/// reversed, None if (J1) is false. The sign s_ε feeds the matrix M± (THEORIE-G §13).
 pub fn j1_signe(lin: &Mat, cst: &Vecq) -> Option<i32> {
     let c1 = &lin[0][0];
     let reste = lin[0][1..].iter().fold(z(), |s, c| s + c.clone().abs());
@@ -158,12 +158,12 @@ pub fn j1_signe(lin: &Mat, cst: &Vecq) -> Option<i32> {
     }
 }
 
-/// (J1) : vrai si A(z)_1 ≤ −1 sur {z_1 = −1} et ≥ 1 sur {z_1 = 1}, ou l'inverse.
+/// (J1): true if A(z)_1 ≤ −1 on {z_1 = −1} and ≥ 1 on {z_1 = 1}, or the reverse.
 pub fn j1(lin: &Mat, cst: &Vecq) -> bool {
     j1_signe(lin, cst).is_some()
 }
 
-/// Contraintes a·z ≤ b.
+/// Constraints a·z ≤ b.
 type Contraintes = Vec<(Vecq, Rational)>;
 
 fn cube(m: usize) -> Contraintes {
@@ -178,7 +178,7 @@ fn cube(m: usize) -> Contraintes {
     c
 }
 
-/// |A(z)_i| ≤ 1 pour les lignes i de `lignes`
+/// |A(z)_i| ≤ 1 for the rows i in `lignes`
 fn dans_cube(lin: &Mat, cst: &Vecq, lignes: &[usize]) -> Contraintes {
     let mut c = vec![];
     for &i in lignes {
@@ -190,7 +190,7 @@ fn dans_cube(lin: &Mat, cst: &Vecq, lignes: &[usize]) -> Contraintes {
     c
 }
 
-/// Sommets exacts du polytope {a·z ≤ b} (borné supposé) : énumération des systèmes m × m.
+/// Exact vertices of the polytope {a·z ≤ b} (assumed bounded): enumeration of the m × m systems.
 pub fn sommets(c: &Contraintes, m: usize) -> Vec<Vecq> {
     let k = c.len();
     let mut out: Vec<Vecq> = vec![];
@@ -209,7 +209,7 @@ pub fn sommets(c: &Contraintes, m: usize) -> Vec<Vecq> {
                 out.push(x);
             }
         }
-        // combinaison suivante
+        // next combination
         let mut i = m;
         loop {
             if i == 0 {
@@ -227,8 +227,8 @@ pub fn sommets(c: &Contraintes, m: usize) -> Vec<Vecq> {
     }
 }
 
-/// (J2) : sur {z ∈ cube : |A(z)_1| ≤ 1}, |A(z)_j| ≤ 1 pour j ≥ 2. Le maximum d'une forme affine sur un polytope borné
-/// est atteint en un sommet ; si le polytope est vide, (J2) est vrai.
+/// (J2): on {z ∈ cube : |A(z)_1| ≤ 1}, |A(z)_j| ≤ 1 for j ≥ 2. The maximum of an affine form on a bounded polytope
+/// is attained at a vertex; if the polytope is empty, (J2) holds.
 pub fn j2(lin: &Mat, cst: &Vecq) -> bool {
     let m = lin.len();
     let mut c = cube(m);
@@ -240,7 +240,7 @@ pub fn j2(lin: &Mat, cst: &Vecq) -> bool {
     })
 }
 
-/// (Disj) : les compacts K_ε = {z ∈ cube : A_ε(z) ∈ cube} sont deux à deux disjoints.
+/// (Disj): the compact sets K_ε = {z ∈ cube : A_ε(z) ∈ cube} are pairwise disjoint.
 pub fn disjoints(a: &[(Mat, Vecq)]) -> bool {
     let m = a.first().map_or(0, |x| x.0.len());
     let tout: Vec<usize> = (0..m).collect();
@@ -257,7 +257,7 @@ pub fn disjoints(a: &[(Mat, Vecq)]) -> bool {
     true
 }
 
-/// Test 8 : Dg · V = V∘g (identité polynomiale exacte), V donné par composantes de monômes.
+/// Test 8: Dg · V = V∘g (exact polynomial identity), V given by components of monomials.
 pub fn symetrie_du_champ(g: &Affine, champ: &[Vec<(Vec<usize>, Rational)>]) -> bool {
     let n = champ.len();
     let x: Vec<P> = (0..n).map(|i| al::variable(n, i)).collect();
@@ -283,7 +283,7 @@ pub fn symetrie_du_champ(g: &Affine, champ: &[Vec<(Vec<usize>, Rational)>]) -> b
     })
 }
 
-/// Test 12 : det ≠ 0 pour chaque générateur et fermeture finie du groupe engendré (au plus `limite` éléments).
+/// Test 12: det ≠ 0 for each generator and finite closure of the generated group (at most `limite` elements).
 pub fn groupe_fini(gen: &[Affine], limite: usize) -> Option<usize> {
     if gen.iter().any(|g| det(&g.m).cmp0() == Ordering::Equal) {
         return None;
@@ -306,7 +306,7 @@ pub fn groupe_fini(gen: &[Affine], limite: usize) -> Option<usize> {
     Some(elts.len())
 }
 
-/// Graphe de tubes complet : sommets = tubes (suites de tranches), arêtes (v, w, g).
+/// Full tube graph: vertices = tubes (sequences of slices), edges (v, w, g).
 pub struct Graphe {
     pub sommets: Vec<Vec<Tranche>>,
     pub aretes: Vec<(usize, usize, Affine)>,
@@ -314,17 +314,17 @@ pub struct Graphe {
 
 #[derive(Debug, Default)]
 pub struct Rapport {
-    /// (sommet, tranche, nom du test, issue) pour les tests 1–4 et 6 qui ne sont pas prouvés
+    /// (vertex, slice, test name, outcome) for the tests 1–4 and 6 that are not proved
     pub tranches_en_defaut: Vec<(usize, usize, String, String)>,
     pub tranches_testees: usize,
-    /// défauts de jonction interne (sommet, k, raison)
+    /// internal junction defects (vertex, k, reason)
     pub jonctions_en_defaut: Vec<(usize, usize, String)>,
-    /// défauts d'arête (indice, raison)
+    /// edge defects (index, reason)
     pub aretes_en_defaut: Vec<(usize, String)>,
     pub disj_en_defaut: Vec<usize>,
     pub ordre_du_groupe: Option<usize>,
     pub adjacence: Vec<Vec<usize>>,
-    /// M± : (M±)_{wv} = Σ_{ε : v → w} s_ε (arêtes vérifiées seulement)
+    /// M±: (M±)_{wv} = Σ_{ε : v → w} s_ε (checked edges only)
     pub signee: Vec<Vec<i64>>,
 }
 
@@ -352,7 +352,7 @@ fn jonction(g: &Affine, sortie: &Tranche, entree: &Tranche) -> Result<(Mat, Vecq
     Ok((lin, cst, signe))
 }
 
-/// Vérifie tout le contrat §8 (tests 1–4, 6, 7–13 ; pas les intégrales, test 5, ni les extensions 14–19).
+/// Check the whole contract §8 (tests 1–4, 6, 7–13; not the integrals, test 5, nor the extensions 14–19).
 pub fn verifier_graphe(gr: &Graphe, prof: usize, prof_exact: usize) -> Rapport {
     use rayon::prelude::*;
     let mut r = Rapport::default();
@@ -369,9 +369,9 @@ pub fn verifier_graphe(gr: &Graphe, prof: usize, prof_exact: usize) -> Rapport {
         }
     }
     let n = gr.sommets.iter().flatten().next().map_or(0, |t| t.n);
-    // signe interne du tube v : produit des signes des jonctions internes (une jonction interne renversée, permise par
-    // le test 9, renverse l'orientation de z_1 le long du tube). s_ε = s(A_ε) · ∏ s(jonctions internes du tube source)
-    // (défaut signalé par le fil union, 19 déc. 15 h : le signe interne était jeté).
+    // internal sign of tube v: product of the signs of the internal junctions (a reversed internal junction, allowed by
+    // test 9, reverses the orientation of z_1 along the tube). s_ε = s(A_ε) · ∏ s(internal junctions of the source tube)
+    // (defect found on 2026-12-19: the internal sign used to be dropped).
     let mut signe_interne = vec![1i64; gr.sommets.len()];
     for (v, ts) in gr.sommets.iter().enumerate() {
         for k in 0..ts.len().saturating_sub(1) {
@@ -409,7 +409,7 @@ pub fn verifier_graphe(gr: &Graphe, prof: usize, prof_exact: usize) -> Rapport {
     r
 }
 
-/// Rapport au format JSON (binaire ggraphe et module Python).
+/// JSON report (ggraphe binary and Python module).
 pub fn rapport_json(r: &Rapport) -> serde_json::Value {
     serde_json::json!({"ok": r.ok(), "tranches_testees": r.tranches_testees, "tranches_en_defaut": r.tranches_en_defaut,
         "jonctions_en_defaut": r.jonctions_en_defaut, "aretes_en_defaut": r.aretes_en_defaut, "disj_en_defaut": r.disj_en_defaut,

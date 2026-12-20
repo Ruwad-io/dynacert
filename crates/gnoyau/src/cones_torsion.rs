@@ -1,30 +1,30 @@
-//! Critère de cônes (KAM réciproque) pour les applications de torsion du cylindre de la forme
+//! Cone criterion (converse KAM) for twist maps of the cylinder of the form
 //!   F(x, y) = (x + y', y'),  y' = y + g(x),  g(x) = (1/2π) Σ_{m ≥ 1} (a_m cos 2πmx + b_m sin 2πmx),
-//! a_m, b_m rationnels. Énoncé et preuve : pistes/g-conservatif/THEORIE-CONSERVATIF.md §5 (proposition C-K).
-//! Le juge certifie qu'aucun cercle invariant rotationnel ne coupe le segment {x0} × [y_lo, y_hi].
+//! a_m, b_m rational. Statement and proof: THEORIE-CONSERVATIF §5 (proposition C-K).
+//! The judge certifies that no rotational invariant circle crosses the segment {x0} × [y_lo, y_hi].
 //!
-//! Méthode (§5 et §7.1 de la source) : subdivision dyadique du segment ; pour chaque boîte, enclos des orbites avant
-//! et arrière en forme centrée (valeur moyenne, intersectée avec l'enclos naïf) ; propagation d'une borne basse λ de
-//! la pente avant et d'une borne haute μ de la pente arrière (bornes à un seul côté : m⁻¹ est croissante) ; succès si
-//! λ > μ ou si une contrainte devient vide. Un proposeur flottant (hors preuve) choisit la profondeur.
-//! Arithmétique : intervalles f64 à arrondi dirigé (un ulp par opération) ; sin et cos par Taylor en intervalles au
-//! point milieu, reste borné, puis élargissement d'ordre 2. Une boîte plus fine que `Regles::larg_min` qui échoue est
-//! rendue comme « dure » : les doubles n'ont plus assez de chiffres ; elle relève d'un juge en précision MPFR
-//! (pistes/g-conservatif/cones_rs/src/bin/cones_mp.rs, en attendant la précision multiple dans gnoyau).
+//! Method (§5 and §7.1 of the source): dyadic subdivision of the segment; for each box, enclosures of the forward
+//! and backward orbits in centred form (mean value, intersected with the naive enclosure); propagation of a lower bound λ of
+//! the forward slope and an upper bound μ of the backward slope (one-sided bounds: m⁻¹ is increasing); success if
+//! λ > μ or if a constraint becomes empty. A floating-point proposer (outside the proof) picks the depth.
+//! Arithmetic: f64 intervals with directed rounding (one ulp per operation); sin and cos by interval Taylor at the
+//! midpoint, bounded remainder, then second-order widening. A box finer than `Regles::larg_min` that fails is
+//! returned as "hard": doubles no longer have enough digits; it needs an MPFR-precision judge
+//! (an external `cones_mp` binary, until multiple precision lands in gnoyau).
 //!
-//! Créé le 20 déc. 2026 par le fil « G conservatif » ; même algorithme que g-conservatif/cones_rs (comparé :
-//! tests/cones_torsion.rs, mêmes verdicts sur l'application standard à k = 6/5, 11/10, 21/20, 1).
+//! Created on 2026-12-20; same algorithm as the earlier `cones_rs` (compared in
+//! tests/cones_torsion.rs: same verdicts on the standard map at k = 6/5, 11/10, 21/20, 1).
 use rayon::prelude::*;
 use serde_json::{json, Value};
 
-/// Règles fixes du module (REGLES-CODE §2).
+/// Fixed rules of the module (zero-settings rule).
 pub struct Regles {
-    /// largeur sous laquelle une boîte qui échoue est déclarée dure (doubles insuffisants) : 2^−30, choisi sur
-    /// l'application standard à k = 63/64 (profondeur ≈ 44 près de y ≈ 0,4055).
+    /// width below which a failing box is declared hard (doubles insufficient): 2^−30, chosen on
+    /// the standard map at k = 63/64 (depth ≈ 44 near y ≈ 0.4055).
     pub larg_min: f64,
-    /// profondeurs essayées autour de la proposition flottante n0 : [n0 − 1, n0 + marge]
+    /// depths tried around the floating-point proposal n0: [n0 − 1, n0 + margin]
     pub marge: usize,
-    /// nombre de morceaux de départ (puissance de 2)
+    /// number of starting pieces (power of 2)
     pub morceaux: usize,
 }
 impl Regles {
@@ -84,12 +84,12 @@ fn pi() -> I {
     let p = std::f64::consts::PI;
     iv(p.next_down(), p.next_up())
 }
-/// rationnel p/q encadré
+/// rational p/q, enclosed
 fn rat(p: i64, q: i64) -> I {
     pt(p as f64).div(pt(q as f64))
 }
 
-/// cos θ, sin θ pour θ mince, |θ| ≤ 3,2 : Taylor aux degrés 30 et 31, reste < 1e−18.
+/// cos θ, sin θ for small θ, |θ| ≤ 3.2: Taylor at degrees 30 and 31, remainder < 1e−18.
 fn cos_sin_point(t: I) -> (I, I) {
     assert!(t.absmax() <= 3.2);
     let t2 = t.mul(t);
@@ -106,7 +106,7 @@ fn cos_sin_point(t: I) -> (I, I) {
     let r = iv(-1e-18, 1e-18);
     (c.add(r), s.add(r))
 }
-/// (cos 2πX, sin 2πX) : réduction X − n, milieu θm, |cos θ − cos θm| ≤ |sin θm| ρ + ρ²/2 (idem pour sin).
+/// (cos 2πX, sin 2πX): reduction X − n, midpoint θm, |cos θ − cos θm| ≤ |sin θm| ρ + ρ²/2 (same for sin).
 fn cs2pi(x: I) -> (I, I) {
     let n = x.mid().round();
     let th = pt(2.0).mul(pi()).mul(x.sub(pt(n)));
@@ -120,7 +120,7 @@ fn cs2pi(x: I) -> (I, I) {
     (c.add(iv(-ec, ec)).inter(un), s.add(iv(-es, es)).inter(un))
 }
 
-/// g(x) = (1/2π) Σ (a_m cos 2πmx + b_m sin 2πmx) et g'(x) = Σ m (−a_m sin 2πmx + b_m cos 2πmx).
+/// g(x) = (1/2π) Σ (a_m cos 2πmx + b_m sin 2πmx) and g'(x) = Σ m (−a_m sin 2πmx + b_m cos 2πmx).
 #[derive(Clone)]
 pub struct Torsion {
     pub a: Vec<(i64, i64)>,
@@ -158,7 +158,7 @@ enum Sens {
     Arriere,
 }
 
-/// Un pas (enclos naïf) et κ = −g' au point qui règle la jacobienne de ce pas.
+/// One step (naive enclosure) and κ = −g' at the point that sets the Jacobian of this step.
 fn pas(f: &Torsion, x: I, y: I, s: Sens) -> (I, I) {
     match s {
         Sens::Avant => {
@@ -175,7 +175,7 @@ fn kappa(f: &Torsion, x: I) -> I {
     f.g_gp(x).1.neg()
 }
 
-/// Orbite de {x0} × Y en forme centrée. Retourne aussi κ_j pour la borne : avant, κ en p_j ; arrière, κ en p_{j+1}.
+/// Orbit of {x0} × Y in centred form. Also returns κ_j for the bound: forward, κ at p_j; backward, κ at p_{j+1}.
 fn orbite(f: &Torsion, x0: f64, y: I, n: usize, s: Sens) -> Vec<(I, I)> {
     let yc = pt(y.mid());
     let r = y.sub(yc);
@@ -252,7 +252,7 @@ fn borne_haute(f: &Torsion, pts: &[(I, I)], n: usize) -> B {
     B::Val(mu.unwrap())
 }
 
-/// Proposeur flottant (hors preuve) : plus petite profondeur où l > u au point (x0, y).
+/// Floating-point proposer (outside the proof): smallest depth where l > u at the point (x0, y).
 fn prof_flottante(f: &Torsion, x0: f64, y: f64, nmax: usize) -> usize {
     let (mut av, mut ar) = (vec![(x0, y)], vec![(x0, y)]);
     for _ in 0..nmax {
@@ -313,13 +313,13 @@ fn boite_ok(f: &Torsion, x0: f64, lo: f64, hi: f64, nmax: usize, r: &Regles) -> 
     None
 }
 
-/// Résultat : boîtes certifiées (lo, hi, profondeur) et boîtes dures (doubles insuffisants).
+/// Result: certified boxes (lo, hi, depth) and hard boxes (doubles insufficient).
 pub struct Certificat {
     pub boites: Vec<(f64, f64, usize)>,
     pub dures: Vec<(f64, f64)>,
 }
 
-/// Juge : segment {x0} × [y_lo, y_hi] (bornes dyadiques conseillées), profondeur au plus nmax.
+/// Judge: segment {x0} × [y_lo, y_hi] (dyadic bounds recommended), depth at most nmax.
 pub fn certifier(f: &Torsion, x0: f64, y_lo: f64, y_hi: f64, nmax: usize, r: &Regles) -> Certificat {
     assert!(r.morceaux.is_power_of_two() && y_lo < y_hi);
     let w = (y_hi - y_lo) / r.morceaux as f64;
@@ -348,7 +348,7 @@ pub fn certifier(f: &Torsion, x0: f64, y_lo: f64, y_hi: f64, nmax: usize, r: &Re
         boites.extend(o);
         dures.extend(d);
     }
-    // recouvrement exact du segment par les boîtes certifiées et dures
+    // exact covering of the segment by the certified and hard boxes
     let mut tout: Vec<(f64, f64)> = boites.iter().map(|b| (b.0, b.1)).chain(dures.iter().cloned()).collect();
     tout.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
     assert!(tout[0].0 == y_lo && tout.last().unwrap().1 == y_hi, "recouvrement : bords");
@@ -377,9 +377,9 @@ fn lire_rats(v: &Value) -> Result<Vec<(i64, i64)>, String> {
     }
 }
 
-/// Entrée JSON : {"a": [[num, den], ...], "b": [[num, den], ...], "x0": f64, "y": [lo, hi], "nmax": entier}.
-/// a_m, b_m pour m = 1, 2, … ; application standard de paramètre k = p/q : "b": [[-p, q]].
-/// Sortie : {"verdict": "certifié" | "dures", "boites", "profondeur_max", "dures": [[lo, hi], ...]}.
+/// JSON input: {"a": [[num, den], ...], "b": [[num, den], ...], "x0": f64, "y": [lo, hi], "nmax": integer}.
+/// a_m, b_m for m = 1, 2, …; standard map with parameter k = p/q: "b": [[-p, q]].
+/// Output: {"verdict": "certifié" | "dures", "boites", "profondeur_max", "dures": [[lo, hi], ...]}.
 pub fn appeler_json(d: &Value) -> Result<Value, String> {
     let f = Torsion { a: lire_rats(&d["a"])?, b: lire_rats(&d["b"])? };
     let x0 = d["x0"].as_f64().unwrap_or(0.0);
