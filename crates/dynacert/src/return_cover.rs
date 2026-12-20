@@ -618,13 +618,13 @@ pub fn judge(map: &EnergyReturn, charts: &[Chart], edges: &[(usize, usize)]) -> 
     let (rho_min, _) = crate::analysis::collatz_wielandt(&adj);
     let t = map.flight_time_bound();
     let proved = dis && margins.iter().all(|m| m.is_some()) && rho_min > 1 && t > 0.0 && t.is_finite();
-    let h = if rho_min > 1 { rho_min.to_f64().ln().next_down().next_down() } else { 0.0 };
+    let h = if proved { crate::analysis::graph_entropy_lower(&rho_min) } else { 0.0 };
     json!({"proved": proved, "edge_margins": margins, "disjoint": dis, "rho_min": rho_min.to_string(),
            "map_entropy_lower_bound": h, "flight_time_bound": t,
            // boxes whose return was not certified (the prover then cut them further)
            "returns_refused": *map.failures.lock().unwrap(),
            // h_top(flow) ≥ h_top(F|Λ) / T_max, rounded down
-           "flow_entropy_lower_bound": if proved { (h / t.next_up()).next_down() } else { 0.0 }})
+           "flow_entropy_lower_bound": if proved { (h / t.next_up()).next_down().max(0.0) } else { 0.0 }})
 }
 
 // ---------------------------------------------------------------------------------------------------------------

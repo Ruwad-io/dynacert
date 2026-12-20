@@ -271,6 +271,17 @@ fn simple_cycles(a: &[Vec<usize>], lmax: usize) -> Vec<Vec<usize>> {
     out
 }
 
+/// Graph entropy. Transfer this number to dynamics only after proving the covering.
+pub(crate) fn graph_entropy_lower(rho: &Rational) -> f64 {
+    use rug::float::Round;
+    if rho <= &1 {
+        return 0.0;
+    }
+    let (mut h, _) = rug::Float::with_val_round(128, rho, Round::Down);
+    h.ln_round(Round::Down);
+    h.to_f64_round(Round::Down)
+}
+
 /// `adj[v][w]` = number of edges v → w; `signed[w][v]` = (M±)_{wv}.
 pub fn analyze(adj: &[Vec<usize>], signed: &[Vec<i64>], pmax: usize) -> Analysis {
     let n = adj.len();
@@ -282,8 +293,7 @@ pub fn analyze(adj: &[Vec<usize>], signed: &[Vec<i64>], pmax: usize) -> Analysis
     let (rho_min, rho_max) = collatz_wielandt(adj);
     let all_a = matpow_traces(&a_int, pmax.max(n));
     let all_m = matpow_traces(&m_int, pmax.max(n));
-    let lm = rho_min.to_f64();
-    let min_entropy = if rho_min > 1 { lm.ln().next_down().next_down() } else { 0.0 };
+    let min_entropy = graph_entropy_lower(&rho_min);
     Analysis {
         rank_i_minus_m: rank,
         kernel_dim: n - rank,

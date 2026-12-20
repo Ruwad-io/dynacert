@@ -805,7 +805,7 @@ pub fn judge<M: CoverMap>(map: &M, charts: &[Chart], edges: &[(usize, usize)], r
     }
     let (rho_min, _) = collatz_wielandt(&adj);
     let proved = dis && margins.iter().all(|m| m.is_some()) && rho_min > 1;
-    let h = if rho_min > 1 { rho_min.to_f64().ln().next_down().next_down() } else { 0.0 };
+    let h = if proved { crate::analysis::graph_entropy_lower(&rho_min) } else { 0.0 };
     json!({"proved": proved, "edge_margins": margins, "disjoint": dis, "rho_min": rho_min.to_string(),
            "entropy_lower_bound": h})
 }
@@ -1137,6 +1137,15 @@ pub fn snap_back_edges(m: usize) -> Vec<(usize, usize)> {
     e
 }
 
+/// h(F) >= h(F^period) / period. Divide by the exact integer, rounding down.
+fn per_step(rep: &mut Value, period: usize) {
+    use rug::{float::Round, ops::DivAssignRound};
+    let mut h = rug::Float::with_val(53, rep["entropy_lower_bound"].as_f64().unwrap_or(0.0));
+    h.div_assign_round(period, Round::Down);
+    rep["entropy_lower_bound"] = json!(h.to_f64_round(Round::Down));
+    rep["period"] = json!(period);
+}
+
 /// Judge over a box of games, splitting the box when needed. Returns (all proved, leaves, worst report).
 fn judge_box(
     game: &Game,
@@ -1147,9 +1156,7 @@ fn judge_box(
     depth: usize,
 ) -> (bool, usize, Value) {
     let mut rep = judge(&Power { map: &game.map(), p: period }, charts, edges, rules);
-    // the graph is judged for F^p: h_top(F) ≥ h_top(F^p) / p
-    rep["entropy_lower_bound"] = json!(rep["entropy_lower_bound"].as_f64().unwrap_or(0.0) / period as f64);
-    rep["period"] = json!(period);
+    per_step(&mut rep, period);
     if rep["proved"].as_bool() == Some(true) {
         return (true, 1, rep);
     }
@@ -1237,8 +1244,7 @@ fn search_one(game: &Game, rules: &Rules) -> Value {
             if let Some((_, charts, edges, extra)) = best {
                 let mut rep = judge(&map, &charts, &edges, rules);
                 let ok = rep["proved"] == true;
-                rep["entropy_lower_bound"] = json!(rep["entropy_lower_bound"].as_f64().unwrap_or(0.0) / p as f64);
-                rep["period"] = json!(p);
+                per_step(&mut rep, p);
                 return json!({"proved": ok, "report": rep, "search": extra, "game": game.to_json(), "period": p,
                               "charts": charts.iter().map(|c| c.to_json()).collect::<Vec<_>>(),
                               "edges": edges.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>()});

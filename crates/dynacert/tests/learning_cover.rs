@@ -160,6 +160,7 @@ fn population_three_links_rotating_period_two_proved() {
     let w = json!({"task": "verify", "game": r["game"], "charts": r["charts"], "edges": r["edges"], "period": 1});
     let rw = dynacert::api::call("learning_cover", &w).unwrap();
     assert_eq!(rw["proved"], false, "{rw}");
+    assert_eq!(rw["report"]["entropy_lower_bound"], 0.0);
 }
 
 #[test]

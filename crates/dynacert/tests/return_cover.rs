@@ -42,6 +42,8 @@ fn x2y2_wrong_edge_refused() {
     let r = dynacert::api::call("return_cover", &d).unwrap();
     assert_eq!(r["proved"], false, "{r}");
     assert!(r["report"]["edge_margins"][1].is_null() || r["report"]["edge_margins"][2].is_null(), "{r}");
+    assert_eq!(r["report"]["map_entropy_lower_bound"], 0.0);
+    assert_eq!(r["report"]["flow_entropy_lower_bound"], 0.0);
 }
 
 /// Not of the form ½|p|² + V(q): refused before any computation.
