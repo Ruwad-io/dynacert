@@ -38,6 +38,8 @@ pub const COMMANDS: &[&str] = &[
     "return_map",
     "lean_emul",
     "twist_cones",
+    "exclusion",
+    "exclusion_judge",
     "mh_cells",
     "focal_rank",
     "walls",
@@ -70,6 +72,9 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         "lean_emul" => crate::lean_emul::call_json(d, &crate::lean_emul::Rules::standard()),
         // certified cones of a twist map (conservative case, criterion C-K)
         "twist_cones" => crate::twist_cones::call_json(d),
+        // certified exclusion of periodic orbits away from holes and at infinity, any dimension (THEORIE-EX)
+        "exclusion" => crate::exclusion::call_json(d),
+        "exclusion_judge" => crate::exclusion::judge_json(d),
         // MH-F area-rate certificate of a polynomial flow on cells (THEORIE-MH §I.4 bis, THEORIE-SH (C2))
         "mh_cells" => crate::mh_cells::call_json(d),
         // exact rank mod p of the linear parts of focal values: lower bounds on small cycles (THEORIE-MINORATION)

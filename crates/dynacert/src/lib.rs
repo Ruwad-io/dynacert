@@ -16,6 +16,7 @@ pub mod bernstein;
 pub mod cube_cones;
 pub mod degenerate;
 pub mod dulac;
+pub mod exclusion;
 pub mod flow;
 pub mod focal;
 pub mod fourier;
