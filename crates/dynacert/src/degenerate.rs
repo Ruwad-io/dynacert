@@ -5,8 +5,10 @@
 //! This module is the second kind of wall required by the D-N dual of THEORIE-B (obstacle (a), weak focus): where no
 //! Dulac–Cherkas function can exist, small cycles are counted through the displacement function.
 //!
-//! Field: ẋ = λx − y + p(x, y; q), ẏ = x + λy + s(x, y; q), p and s without terms of degree < 2 in (x, y), coefficients
-//! polynomial in q = (q_1, …, q_m). λ ∈ [λ_lo, λ_hi] is a separate parameter (variable ℓ, expanded around 0);
+//! Field: ẋ = λx − y + p(x, y; q), ẏ = x + λy + s(x, y; q), coefficients polynomial in q = (q_1, …, q_m); p and s
+//! have no constant term, and their linear terms vanish at q = q_c (perturbations of the fixed linear part, added on
+//! 2026-12-20: polar coefficients a_1, b_1 of ε-degree ≥ 1, solved order by order in ε). Up to 21 parameters; above 6,
+//! the ε-dependent monomials of the wall go into the margin by an absolute bound (Bernstein on (r, ℓ) only). λ ∈ [λ_lo, λ_hi] is a separate parameter (variable ℓ, expanded around 0);
 //! q is expanded around the centre q_c of the box (variables ε = q − q_c).
 //!
 //! Polar coordinates (signed r): ṙ = λ r + Σ_{k≥2} r^k a_k(θ), θ̇ = 1 + Σ_{k≥2} r^{k−1} b_k(θ), dr/dθ = F(r, θ) = Σ_k f_k(θ) r^k.
@@ -32,32 +34,40 @@ pub type Al = Vec<u8>;
 
 /// Element of R[ℓ, ε][θ, cos bθ, sin bθ]: (a, kind, b, α) ↦ coefficient of θ^a · (cos bθ if kind 0, sin bθ if 1)
 /// · ℓ^α0 ε^α'. Coefficients: intervals of doubles with directed rounding (`Iv`), so every computed value **contains**
-/// the exact value; the widths go into the wall's margin. Key packed in a u64 (a: 8 bits, kind: 1,
-/// b: 8, then 6 bits per exponent, at most 7 variables).
+/// the exact value; the widths go into the wall's margin. Key packed in a u128 (a: 8 bits, kind: 1,
+/// b: 8, then 5 bits per exponent, at most 22 variables ℓ, ε; exponents < 32).
 #[derive(Clone, Debug, Default)]
 pub struct Trig {
-    pub t: HashMap<u64, Iv>,
+    pub t: HashMap<u128, Iv>,
 }
 
+/// Bits per exponent of (ℓ, ε) in the key, and maximal number of variables.
+const EB: usize = 5;
+const EMASK: u128 = (1 << EB) - 1;
+pub const MAX_VARS: usize = (128 - 17) / EB;
 #[inline]
-fn packed(a: u16, g: u8, b: u16, al: &[u8]) -> u64 {
-    debug_assert!(a < 256 && b < 256 && al.len() <= 7);
-    let mut k = (a as u64) | ((g as u64) << 8) | ((b as u64) << 9);
+fn expo(k: u128, i: usize) -> usize {
+    ((k >> (17 + EB * i)) & EMASK) as usize
+}
+#[inline]
+fn packed(a: u16, g: u8, b: u16, al: &[u8]) -> u128 {
+    assert!(a < 256 && b < 256 && al.len() <= MAX_VARS);
+    let mut k = (a as u128) | ((g as u128) << 8) | ((b as u128) << 9);
     for (i, e) in al.iter().enumerate() {
-        debug_assert!(*e < 64);
-        k |= (*e as u64) << (17 + 6 * i);
+        assert!((*e as u128) <= EMASK, "exponent ≥ 32 in the key");
+        k |= (*e as u128) << (17 + EB * i);
     }
     k
 }
 #[inline]
-fn unpack(k: u64, nal: usize) -> (u16, u8, u16, Al) {
+fn unpack(k: u128, nal: usize) -> (u16, u8, u16, Al) {
     let a = (k & 0xff) as u16;
     let g = ((k >> 8) & 1) as u8;
     let b = ((k >> 9) & 0xff) as u16;
-    let al = (0..nal).map(|i| ((k >> (17 + 6 * i)) & 63) as u8).collect();
+    let al = (0..nal).map(|i| expo(k, i) as u8).collect();
     (a, g, b, al)
 }
-const MASK_AL: u64 = !((1u64 << 17) - 1);
+const MASK_AL: u128 = !((1u128 << 17) - 1);
 
 /// Truncation limits: degree in ℓ ≤ lim.0, total degree in ε = q − q_c ≤ lim.1. The kept set is closed
 /// downwards, so the defect of the series vanishes on it (THEORIE-D §2).
@@ -68,11 +78,11 @@ fn keep(al: &Al, lim: Lim) -> bool {
     (al[0] as usize) <= lim.0 && al[1..].iter().map(|&e| e as usize).sum::<usize>() <= lim.1
 }
 #[inline]
-fn keep_k(k: u64, nal: usize, lim: Lim) -> bool {
-    let l = ((k >> 17) & 63) as usize;
+fn keep_k(k: u128, nal: usize, lim: Lim) -> bool {
+    let l = expo(k, 0);
     let mut e = 0usize;
     for i in 1..nal {
-        e += ((k >> (17 + 6 * i)) & 63) as usize;
+        e += expo(k, i);
     }
     l <= lim.0 && e <= lim.1
 }
@@ -96,7 +106,7 @@ impl Trig {
         7
     }
     #[inline]
-    fn add_k(&mut self, k: u64, c: Iv) {
+    fn add_k(&mut self, k: u128, c: Iv) {
         if c.lo == 0.0 && c.hi == 0.0 {
             return;
         }
@@ -132,13 +142,14 @@ impl Trig {
     pub fn times_n(&self, o: &Trig, lim: Lim, nal: usize) -> Trig {
         let mut z = Trig::zero();
         let half = Iv { lo: 0.5, hi: 0.5 };
-        let v1: Vec<(u64, Iv)> = self.t.iter().map(|(k, c)| (*k, c.mul(&half))).collect();
-        let v2: Vec<(u64, Iv)> = o.t.iter().map(|(k, c)| (*k, *c)).collect();
+        let v1: Vec<(u128, Iv)> = self.t.iter().map(|(k, c)| (*k, c.mul(&half))).collect();
+        let v2: Vec<(u128, Iv)> = o.t.iter().map(|(k, c)| (*k, *c)).collect();
         for (k1, c1) in &v1 {
             let (a1, g1, b1) = ((k1 & 0xff) as u16, ((k1 >> 8) & 1) as u8, ((k1 >> 9) & 0xff) as u16);
             let al1 = k1 & MASK_AL;
             for (k2, c2) in &v2 {
-                let al = al1 + (k2 & MASK_AL); // no carry: exponents < 64 checked by garde
+                // no carry: each exponent of a kept product is < 32 (checked by `carry_free` before the products)
+                let al = al1 + (k2 & MASK_AL);
                 if !keep_k(al, nal, lim) {
                     continue;
                 }
@@ -147,7 +158,7 @@ impl Trig {
                 let c = c1.mul(c2);
                 let (s, d) = (b1 + b2, b1 as i32 - b2 as i32);
                 let (dabs, neg) = (d.unsigned_abs() as u16, d < 0);
-                let base = |g: u8, b: u16| -> u64 { (a as u64) | ((g as u64) << 8) | ((b as u64) << 9) | al };
+                let base = |g: u8, b: u16| -> u128 { (a as u128) | ((g as u128) << 8) | ((b as u128) << 9) | al };
                 match (g1, g2) {
                     (0, 0) => {
                         z.add_k(base(0, dabs), c);
@@ -396,7 +407,7 @@ fn normal_form(a: &[Trig], b: &[Trig], nal: usize) -> (Vec<Trig>, Vec<Trig>, Tri
     {
         let mut lg = Trig::zero();
         for (k, c) in &g.t {
-            lg.add_k(k + (1u64 << 17), *c);
+            lg.add_k(k + (1u128 << 17), *c);
         }
         at[2].plus(&lg);
     }
@@ -446,8 +457,14 @@ pub fn expand_fn(ch: &Field, qc: &[Rational], n: usize, nl: usize, nq: usize, fn
     let nal = m + 1;
     let lim: Lim = (nl, nq);
     let z0: Al = vec![0; nal];
+    assert!(nal <= MAX_VARS, "at most {} parameters", MAX_VARS - 1);
     let (a, b, g) = {
         let (a, b) = polars(ch, qc);
+        // carry_free: a kept product adds two exponents, each ≤ max(nl, nq, degree of the coefficients in ε)
+        let dc = a.iter().chain(b.iter()).map(|t| eps_degree(t, nal)).max().unwrap_or(0);
+        assert!(2 * nl.max(nq).max(dc) < (1 << EB), "exponents too large for the key");
+        let lin = !a[1].is_null() || !b[1].is_null();
+        assert!(!(fn2 && lin), "normal form of order 2 with linear ε terms: not supported");
         if fn2 && a.len() > 2 && !a[2].is_null() {
             normal_form(&a, &b, nal)
         } else {
@@ -455,9 +472,28 @@ pub fn expand_fn(ch: &Field, qc: &[Rational], n: usize, nl: usize, nq: usize, fn
         }
     };
     let kmax = a.len() - 1;
+    let lin = !a[1].is_null() || !b[1].is_null();
     // Recurrence on B(r) r' = A(r), B = 1 + Σ_k b_k r^{k−1}, A = ℓ r + Σ_k a_k r^k (only the powers r^k,
     // k ≤ kmax, occur: cost O(N² kmax) products). At order j:
     //   u_j' = ℓ u_j + Σ_k a_k [r^k]_j − Σ_k b_k [r^{k−1} r']_j, the brackets only using u_i, i < j.
+    // Linear ε terms (k = 1): u_j' = ℓ u_j + a_1 u_j − b_1 u_j' + h_j. a_1, b_1 have ε-degree ≥ 1, so the fixed
+    // point is reached after nq passes u ← solve(h + a_1 u − b_1 u') inside the kept set.
+    let correct = |h: &Trig, init: Option<&Trig>, mut uj: Trig| -> Trig {
+        if !lin {
+            return uj;
+        }
+        for _ in 0..nq {
+            let mut h2 = h.clone();
+            if !a[1].is_null() {
+                h2.plus(&a[1].times_n(&uj, lim, nal));
+            }
+            if !b[1].is_null() {
+                h2.plus(&b[1].times_n(&uj.derive(nal), lim, nal).times_q(&Rational::from(-1)));
+            }
+            uj = solve_order(&h2, init, nl, nal);
+        }
+        uj
+    };
     let mut u: Vec<Trig> = vec![Trig::zero(); n + 1];
     let mut up: Vec<Trig> = vec![Trig::zero(); n + 1];
     {
@@ -469,6 +505,11 @@ pub fn expand_fn(ch: &Field, qc: &[Rational], n: usize, nl: usize, nq: usize, fn
             let mut al = z0.clone();
             al[0] = k as u8;
             u[1].add_q(k as u16, 0, 0, al, Rational::from(1) / &fact);
+        }
+        if lin {
+            let one = Trig::constant(z0.clone(), Rational::from(1));
+            let u1 = solve_order(&Trig::zero(), Some(&one), nl, nal);
+            u[1] = correct(&Trig::zero(), Some(&one), u1);
         }
         up[1] = u[1].derive(nal);
     }
@@ -507,25 +548,8 @@ pub fn expand_fn(ch: &Field, qc: &[Rational], n: usize, nl: usize, nq: usize, fn
             }
         }
         // u_j' = ℓ u_j + h, u_j(0) = 0, by degree in ℓ
-        let mut uj = Trig::zero();
-        for dl in 0..=nl {
-            let mut integrand = Trig::zero();
-            for (k, c) in &h.t {
-                if ((k >> 17) & 63) as usize == dl {
-                    integrand.t.insert(*k, *c);
-                }
-            }
-            if dl > 0 {
-                for (k, c) in &uj.t {
-                    if ((k >> 17) & 63) as usize == dl - 1 {
-                        let k2 = k + (1u64 << 17);
-                        let e = integrand.t.entry(k2).or_insert(Iv { lo: 0.0, hi: 0.0 });
-                        *e = e.add(c);
-                    }
-                }
-            }
-            uj.plus(&integrand.integrate(nal));
-        }
+        let uj = solve_order(&h, None, nl, nal);
+        let uj = correct(&h, None, uj);
         if std::env::var("DYNACERT_DEBUG_DEGENERATE").is_ok() {
             let tmax = uj.t.keys().map(|k| k & 0xff).max().unwrap_or(0);
             let width = uj.t.values().map(|c| c.hi - c.lo).fold(0.0f64, f64::max);
@@ -544,20 +568,53 @@ pub fn expand_fn(ch: &Field, qc: &[Rational], n: usize, nl: usize, nq: usize, fn
     Expansion { n, lim, nal, kmax, u, a, b, d, g }
 }
 
+/// Solution of u' = ℓ u + h, u(0) = init (constant in θ), by degree in ℓ: u_dl = init_dl + ∫_0^θ (h_dl + u_{dl−1}).
+fn solve_order(h: &Trig, init: Option<&Trig>, nl: usize, nal: usize) -> Trig {
+    let mut uj = Trig::zero();
+    for dl in 0..=nl {
+        let mut integrand = Trig::zero();
+        for (k, c) in &h.t {
+            if expo(*k, 0) == dl {
+                integrand.t.insert(*k, *c);
+            }
+        }
+        if dl > 0 {
+            for (k, c) in &uj.t {
+                if expo(*k, 0) == dl - 1 {
+                    let k2 = k + (1u128 << 17);
+                    let e = integrand.t.entry(k2).or_insert(Iv { lo: 0.0, hi: 0.0 });
+                    *e = e.add(c);
+                }
+            }
+        }
+        uj.plus(&integrand.integrate(nal));
+        if let Some(i0) = init {
+            for (k, c) in &i0.t {
+                if expo(*k, 0) == dl {
+                    uj.add_k(*k, *c);
+                }
+            }
+        }
+    }
+    uj
+}
+
 /// a_k = cos p_k + sin s_k; b_k = cos s_k − sin p_k (homogeneous of degree k in (cos, sin)), coefficients in ε = q − q_c.
 fn polars(ch: &Field, qc: &[Rational]) -> (Vec<Trig>, Vec<Trig>) {
     let m = ch.m;
     let nal = m + 1;
-    let kmax = ch.p.keys().chain(ch.s.keys()).map(|(i, j)| i + j).max().unwrap_or(2);
+    let kmax = ch.p.keys().chain(ch.s.keys()).map(|(i, j)| i + j).max().unwrap_or(2).max(2);
     let mut a: Vec<Trig> = vec![Trig::zero(); kmax + 1];
     let mut b: Vec<Trig> = vec![Trig::zero(); kmax + 1];
     let cs = cos_sin_power(1, 0, nal);
     let sn = cos_sin_power(0, 1, nal);
     for (which, poly) in [(0, &ch.p), (1, &ch.s)] {
         for ((i, j), c) in poly {
-            assert!(i + j >= 2, "terms of degree ≥ 2 only (linear part fixed)");
+            assert!(i + j >= 1, "no constant term");
             let mut mon = Trig::zero();
             for (al, x) in shifted(c, qc, m) {
+                // linear terms: perturbation of the fixed linear part only (no ε-free part at q_c)
+                assert!(i + j >= 2 || al[1..].iter().any(|&e| e > 0), "linear terms must vanish at q_c");
                 mon.add_q(0, 0, 0, al, x);
             }
             let base = cos_sin_power(*i, *j, nal).times_n(&mon, WITHOUT, nal);
@@ -733,7 +790,7 @@ pub struct Error {
 
 /// Table (j = 0, ℓ = 0, ε) of a polar coefficient a_k or b_k.
 fn coef_table(t: &Trig, nal: usize, nqmax: usize, two_pi_hi: &Rational, h: &[Rational]) -> Tab {
-    let nlm = t.t.keys().map(|k| ((k >> 17) & 63) as usize).max().unwrap_or(0);
+    let nlm = t.t.keys().map(|k| expo(*k, 0)).max().unwrap_or(0);
     let v = t.norms(nal, nlm, nqmax, two_pi_hi, h);
     let mut z = zero_table(1, nlm + 1, nqmax + 1);
     for l in 0..=nlm {
@@ -757,7 +814,7 @@ fn table_sum(t: &Tab, lmax: &Rational) -> Rational {
 }
 
 fn eps_degree(t: &Trig, nal: usize) -> usize {
-    t.t.keys().map(|k| (1..nal).map(|i| ((k >> (17 + 6 * i)) & 63) as usize).sum::<usize>()).max().unwrap_or(0)
+    t.t.keys().map(|k| (1..nal).map(|i| expo(*k, i)).sum::<usize>()).max().unwrap_or(0)
 }
 
 pub fn error_bound(dev: &Expansion, h: &[Rational], lmax: &Rational, rc: &Rational) -> Option<Error> {
@@ -807,7 +864,7 @@ pub fn error_bound(dev: &Expansion, h: &[Rational], lmax: &Rational, rc: &Ration
             }
         }
     }
-    for k in 2..=kmax {
+    for k in 1..=kmax {
         if ak[k] != 0 {
             add_table(&mut tdef, &conv(&ta[k], &pow_[k]));
         }
@@ -827,6 +884,12 @@ pub fn error_bound(dev: &Expansion, h: &[Rational], lmax: &Rational, rc: &Ration
         for k in 1..=nl {
             t = t * &x / Rational::from(k as u32);
             eta += &t;
+        }
+        // linear ε terms: the ε-dependent part of u_1 (zero otherwise)
+        for (k, row) in tp[1].iter().enumerate() {
+            for v in row.iter().skip(1) {
+                eta += Rational::from(v * &lmax.clone().pow(k as i32));
+            }
         }
     }
     if std::env::var("DYNACERT_DEBUG_DEGENERATE").is_ok() {
@@ -876,7 +939,7 @@ pub fn error_bound(dev: &Expansion, h: &[Rational], lmax: &Rational, rc: &Ration
         let rbar = &pbar + Rational::from(&phimax * w);
         let (mut beta, mut lg, mut b1, mut a2, mut b2) =
             (Rational::new(), lmax.clone(), Rational::new(), Rational::new(), Rational::new());
-        for k in 2..=kmax {
+        for k in 1..=kmax {
             let rk = |e: i32| -> Rational {
                 if e < 0 {
                     Rational::new()
@@ -980,6 +1043,8 @@ pub struct WallReport {
     pub center_value: f64,
     pub coeffs: Vec<String>,
     pub series_seconds: f64,
+    /// bound of the ε-dependent part of the wall polynomial, put into the margin (m > 6 only)
+    pub eps_margin: Rational,
 }
 
 fn empty(outcome: &str) -> WallReport {
@@ -1000,6 +1065,7 @@ fn empty(outcome: &str) -> WallReport {
         center_value: 0.0,
         coeffs: vec![],
         series_seconds: 0.0,
+        eps_margin: Rational::new(),
     }
 }
 
@@ -1079,7 +1145,7 @@ pub fn verify(ch: &Field, qc: &[Rational], h: &[Rational], lam: (&Rational, &Rat
     // real confinement: C = (λmax + Σ A_k ρ^{k−1}) / (1 − Σ B_k ρ^{k−1}); ρ0 = ρ e^{−2πC}
     let two_pi_hi = Rational::from(2) * Rational::from(&pi + &epi);
     let (mut beta, mut num) = (Rational::new(), lmax.clone());
-    for k in 2..=dev.kmax {
+    for k in 1..=dev.kmax {
         let pk = rho.clone().pow((k - 1) as i32);
         let na = table_sum(&coef_table(&dev.a[k], dev.nal, eps_degree(&dev.a[k], dev.nal), &two_pi_hi, h), &lmax);
         let nb = table_sum(&coef_table(&dev.b[k], dev.nal, eps_degree(&dev.b[k], dev.nal), &two_pi_hi, h), &lmax);
@@ -1122,20 +1188,43 @@ pub fn verify(ch: &Field, qc: &[Rational], h: &[Rational], lam: (&Rational, &Rat
         rap.outcome = "zero value at the center: k too small (or center)".into();
         return rap;
     }
+    // Above 6 parameters, the ε-dependent monomials go into the margin: |c r^a ℓ^b ε^α| ≤ |c| ρ^a λmax^b h^α.
+    let mut eps_margin = Rational::new();
+    let nvar = if m > 6 {
+        let mut kept = BTreeMap::new();
+        for (e, c) in mons.iter() {
+            if e[2..].iter().any(|&x| x > 0) {
+                let mut bm = c.clone().abs();
+                for (v, ex) in bounds.iter().zip(e) {
+                    bm *= v.clone().pow(*ex as i32);
+                }
+                eps_margin += bm;
+            } else {
+                kept.insert(e[..2].to_vec(), c.clone());
+            }
+        }
+        mons = kept;
+        2
+    } else {
+        nvar
+    };
+    rap.eps_margin = high(&eps_margin);
     let mut degv = vec![0usize; nvar];
     for e in mons.keys() {
         for (i, x) in e.iter().enumerate() {
             degv[i] = degv[i].max(*x);
         }
     }
-    let margin = Rational::from(&remainder + &pi_error);
+    let margin = Rational::from(&remainder + &pi_error) + &rap.eps_margin;
     let mut list: Vec<(Vec<usize>, Rational)> =
         mons.iter().map(|(e, c)| (e.clone(), Rational::from(c * sign))).collect();
     list.push((vec![0; nvar], -margin));
     let poly = Poly::<Rational>::from_monomials(degv, &list);
     let mut box_: BoxDomain = vec![(-rho.clone(), rho.clone()), (lam.0.clone(), lam.1.clone())];
-    for hi in h {
-        box_.push((-hi.clone(), hi.clone()));
+    if nvar > 2 {
+        for hi in h {
+            box_.push((-hi.clone(), hi.clone()));
+        }
     }
     let (ri, re) = positive_auto(&poly, &box_, wall.depth, wall.exact_depth);
     let end_ = re.as_ref().unwrap_or(&ri);
@@ -1317,6 +1406,77 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Hopf field plus m parameters: q_0 on the trace (x in ẋ and y in ẏ: ṙ = (λ + q_0) r − r³), the others on
+    /// cubic terms.
+    fn hopf_with_params(m: usize) -> Field {
+        let mut ch = hopf_field();
+        ch.m = m;
+        let lift = |z: &mut BTreeMap<(usize, usize), PolQ>| {
+            for c in z.values_mut() {
+                let v = c.remove(&vec![]).unwrap();
+                c.insert(vec![0; m], v);
+            }
+        };
+        lift(&mut ch.p);
+        lift(&mut ch.s);
+        let mut e = vec![0; m];
+        e[0] = 1;
+        let mut tr = PolQ::new();
+        tr.insert(e, Rational::from(1));
+        ch.p.insert((1, 0), tr.clone());
+        ch.s.insert((0, 1), tr);
+        let cubic = [(3, 0), (2, 1), (1, 2), (0, 3)];
+        for i in 1..m {
+            let mut e = vec![0; m];
+            e[i] = 1;
+            let (key, z) = if i % 2 == 0 { (cubic[i % 4], &mut ch.p) } else { (cubic[(i + 1) % 4], &mut ch.s) };
+            z.entry(key).or_default().insert(e, Rational::from(1));
+        }
+        ch
+    }
+
+    #[test]
+    fn linear_eps_is_a_trace_shift() {
+        // ṙ = (λ + q_0) r − r³: d_1 = (e^{2π(λ + q_0)} − 1) r0, so the coefficient of 2π q_0 r0 is 1, that of
+        // (2π)² ℓ q_0 r0 is 1 and that of (2π) q_0 r0³ is 0 at first order
+        let ch = hopf_with_params(1);
+        let d = expand_fn(&ch, &[Rational::new()], 5, 2, 2, false);
+        let c = d.d[1][&(1, vec![0, 1])];
+        assert!(c.lo <= 1.0 && 1.0 <= c.hi, "[{}, {}]", c.lo, c.hi);
+        let c = d.d[1][&(2, vec![1, 1])];
+        assert!(c.lo <= 1.0 && 1.0 <= c.hi, "[{}, {}]", c.lo, c.hi);
+        let c = d.d[1][&(2, vec![0, 2])];
+        assert!(c.lo <= 0.5 && 0.5 <= c.hi, "[{}, {}]", c.lo, c.hi);
+        // same displacement as the shift λ → λ + q_0 on the ℓ-only terms
+        let c3 = d.d[3][&(1, vec![0, 0])];
+        assert!(c3.lo <= -1.0 && -1.0 <= c3.hi);
+    }
+
+    #[test]
+    fn wall_with_many_parameters() {
+        // 9 parameters (more than the former limit of 6 ε), linear and cubic, small box: the wall k = 1 still holds
+        let m = 9;
+        let ch = hopf_with_params(m);
+        let lam = (Rational::from((-1, 100)), Rational::from((1, 100)));
+        let qc = vec![Rational::new(); m];
+        let h = vec![Rational::from((1, 1_000_000)); m];
+        let wall = Wall {
+            k: 1,
+            n: 15,
+            nl: 4,
+            nq: 1,
+            rc: Rational::from((1, 8)),
+            rho: Rational::from((1, 20)),
+            depth: 18,
+            exact_depth: 4,
+            fn2: false,
+        };
+        let r = verify(&ch, &qc, &h, (&lam.0, &lam.1), &wall);
+        assert!(r.ok, "{} eps {}", r.outcome, r.eps.to_f64());
+        assert_eq!(r.sign, -1);
+        assert!(r.eps_margin > 0);
     }
 
     #[test]
