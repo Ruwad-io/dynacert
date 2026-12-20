@@ -1,32 +1,32 @@
-//! Dulac–Cherkas paramétré : non-existence et borne supérieure du nombre de cycles limites, pour **tout** un pavé de
-//! paramètres, avec une fonction V qui dépend elle-même des paramètres.
+//! Parametrised Dulac–Cherkas: non-existence and upper bound on the number of limit cycles, for **a whole**
+//! parameter box, with a function V that itself depends on the parameters.
 //!
-//! Ajouté le 19 déc. 2026 par le fil « Doter G de bornes supérieures pour Hilbert 16 » (pistes/hilbert16-borne-sup).
-//! Prolonge `pistes/5b-H2-explicite/dulac-cherkas/code/dcexact.py` (V fixe par boîte) : ici V(x, y; q) est un polynôme
-//! en (x, y) dont les coefficients sont des polynômes en q = (q_1, …, q_m). Le champ X(x, y; q) est quelconque
-//! (degré quelconque en x, y ; coefficients polynomiaux en q).
+//! Added on 2026-12-19 (upper bounds for Hilbert 16).
+//! Extends an earlier checker (`dcexact.py`, V fixed per box): here V(x, y; q) is a polynomial
+//! in (x, y) whose coefficients are polynomials in q = (q_1, …, q_m). The field X(x, y; q) is arbitrary
+//! (any degree in x, y; coefficients polynomial in q).
 //!
-//! Énoncé vérifié. Soit M(x, y; q) = ⟨∇V, X⟩ + κ V div X, κ ≠ 0 rationnel fixe. Le vérificateur prouve
-//!   M(x, y; q) > 0 pour tout (x, y) ∈ Ω et tout q du pavé Π,
-//! où Ω est le plan entier (carré central [−R0, R0]² et quatre cartes à l'infini, bord à l'infini compris : la forme
-//! de plus haut degré de M est > 0 dans toutes les directions) ou le plan privé d'un carré ouvert |x|, |y| < ρ.
-//! Théorème de Cherkas (5b THEORIE.md th. 1–3) appliqué pour chaque q : les cycles du nid de 0 qui évitent le trou
-//! sont hyperboliques et en nombre ≤ ζ(V(·; q), θ) (+1 avec trou). La borne ζ est rendue **uniforme en q** par la
-//! règle de Descartes : si chaque coefficient c_k(q) de r ↦ V(r0 + r·d; q) a un signe strict constant sur Π (ou est
-//! identiquement nul), le nombre de changements de signe majore le nombre de zéros sur ]r0, ∞[ pour tout q ∈ Π.
+//! Statement checked. Let M(x, y; q) = ⟨∇V, X⟩ + κ V div X, κ ≠ 0 a fixed rational. The verifier proves
+//!   M(x, y; q) > 0 for every (x, y) ∈ Ω and every q in the box Π,
+//! where Ω is the whole plane (central square [−R0, R0]² and four charts at infinity, boundary at infinity included: the
+//! top-degree form of M is > 0 in every direction) or the plane minus an open square |x|, |y| < ρ.
+//! Cherkas' theorem applied for each q: the cycles of the nest of 0 that avoid the hole
+//! are hyperbolic and at most ζ(V(·; q), θ) in number (+1 with a hole). The bound ζ is made **uniform in q** by
+//! Descartes' rule: if each coefficient c_k(q) of r ↦ V(r0 + r·d; q) has a constant strict sign on Π (or is
+//! identically zero), the number of sign changes bounds the number of zeros on ]r0, ∞[ for every q ∈ Π.
 //!
-//! Cartes (u = s ∈ [0, 1], v = 2t − 1 ∈ [−1, 1]) :
-//!   rectangle [x0, x1] × [y0, y1] : x = x0 + (x1 − x0) s, y = y0 + (y1 − y0) t ;
-//!   à l'infini (axe x, signe σ) : x = σ R0 / u, y = R0 v / u, N = u^D M ; couvre {σx ≥ R0, |y| ≤ |x|} ;
-//!   à l'infini (axe y, signe σ) : y = σ R0 / u, x = R0 v / u.
-//! N > 0 sur [0, 1] × [−1, 1] (u = 0 compris) ⇔ M > 0 sur la région et forme dominante > 0.
-//! Positivité : `verdict::positif_auto` (Bernstein tensoriel en (s, t, q), intervalles puis exact cellule par cellule).
+//! Charts (u = s ∈ [0, 1], v = 2t − 1 ∈ [−1, 1]):
+//!   rectangle [x0, x1] × [y0, y1]: x = x0 + (x1 − x0) s, y = y0 + (y1 − y0) t;
+//!   at infinity (x axis, sign σ): x = σ R0 / u, y = R0 v / u, N = u^D M; covers {σx ≥ R0, |y| ≤ |x|};
+//!   at infinity (y axis, sign σ): y = σ R0 / u, x = R0 v / u.
+//! N > 0 on [0, 1] × [−1, 1] (u = 0 included) ⇔ M > 0 on the region and dominant form > 0.
+//! Positivity: `verdict::positif_auto` (tensor Bernstein in (s, t, q), intervals then exact cell by cell).
 use crate::poly::{Boite, Poly};
 use crate::verdict::{positif_auto, Issue};
 use rug::Rational;
 use std::collections::BTreeMap;
 
-/// Polynôme en (x, y) à coefficients polynomiaux en q : monôme (i, j, e) ↦ coefficient de x^i y^j q^e.
+/// Polynomial in (x, y) with coefficients polynomial in q: monomial (i, j, e) ↦ coefficient of x^i y^j q^e.
 #[derive(Clone, Debug, Default)]
 pub struct PolyXQ {
     pub m: usize,
@@ -37,7 +37,7 @@ impl PolyXQ {
     pub fn new(m: usize) -> Self {
         PolyXQ { m, t: BTreeMap::new() }
     }
-    /// Coefficient affine en q : c = [c0, c1, …, cm] ↦ c0 + Σ c_j q_j.
+    /// Coefficient affine in q: c = [c0, c1, …, cm] ↦ c0 + Σ c_j q_j.
     pub fn depuis_affine(m: usize, mon: &[((usize, usize), Vec<Rational>)]) -> Self {
         let mut p = PolyXQ::new(m);
         for ((i, j), c) in mon {
@@ -124,7 +124,7 @@ pub enum Carte {
     Infini { axe_x: bool, signe: i32, r0: Rational },
 }
 
-/// Puissances 0..=n de (a + b s), coefficients en s.
+/// Powers 0..=n of (a + b s), coefficients in s.
 fn puissances(a: &Rational, b: &Rational, n: usize) -> Vec<Vec<Rational>> {
     let mut out = vec![vec![Rational::from(1)]];
     for _ in 0..n {
@@ -139,7 +139,7 @@ fn puissances(a: &Rational, b: &Rational, n: usize) -> Vec<Vec<Rational>> {
     out
 }
 
-/// Polynôme tensoriel en (s, t, q_1, …, q_m) de degrés (dd, dd, dq…) représentant M sur la carte.
+/// Tensor polynomial in (s, t, q_1, …, q_m) of degrees (dd, dd, dq…) representing M on the chart.
 pub fn sur_carte(mpoly: &PolyXQ, dd: usize, carte: &Carte) -> Poly<Rational> {
     let dq = mpoly.degres_q();
     let mut deg = vec![dd, dd];
@@ -192,7 +192,7 @@ pub fn sur_carte(mpoly: &PolyXQ, dd: usize, carte: &Carte) -> Poly<Rational> {
     Poly::depuis_monomes(deg, &mon)
 }
 
-/// Cartes du plan entier (trou = None) ou du plan privé du carré ouvert |x|, |y| < ρ (trou = Some(ρ), ρ < R0).
+/// Charts of the whole plane (trou = None) or of the plane minus the open square |x|, |y| < ρ (trou = Some(ρ), ρ < R0).
 pub fn cartes_plan(r0: &Rational, trou: Option<&Rational>) -> Vec<(String, Carte)> {
     let mut v = vec![];
     let m = Rational::from(-r0);
@@ -222,16 +222,16 @@ pub struct RapportCarte {
     pub cellules: usize,
 }
 
-/// Voie rapide quand M est affine en q (V indépendant de q) : M = M_c + Σ (q_j − c_j) M_j, et sur une cellule
-/// en (s, t) les coefficients de Bernstein vérifient b(M_q) ≥ b(M_c) − Σ r_j |b(M_j)| (c_j centre, r_j demi-largeur).
-/// Seules s et t sont coupées (même test que 5b `dcexact.certify_arrays`). Témoin de « faux » : en un coin de cellule,
-/// M_c − Σ r_j |M_j| est exactement min_q M (atteint en un sommet du pavé). Rationnels exacts.
+/// Fast path when M is affine in q (V independent of q): M = M_c + Σ (q_j − c_j) M_j, and on a cell
+/// in (s, t) the Bernstein coefficients satisfy b(M_q) ≥ b(M_c) − Σ r_j |b(M_j)| (c_j centre, r_j half-width).
+/// Only s and t are split (same test as `dcexact.certify_arrays`). Witness of "false": at a cell corner,
+/// M_c − Σ r_j |M_j| is exactly min_q M (attained at a vertex of the box). Exact rationals.
 fn verifier_affine(mpoly: &PolyXQ, dd: usize, pave: &Boite, carte: &Carte, prof: usize) -> (Issue, usize) {
     use crate::bernstein::Prepare;
     let m = mpoly.m;
     let centre: Vec<Rational> = pave.iter().map(|(a, b)| Rational::from(a + b) / 2u32).collect();
     let rayon: Vec<Rational> = pave.iter().map(|(a, b)| Rational::from(b - a) / 2u32).collect();
-    // morceaux : M_c (en q = centre) et M_j
+    // pieces: M_c (at q = centre) and M_j
     let mut mc = PolyXQ::new(0);
     let mut mj = vec![PolyXQ::new(0); m];
     for ((i, j, e), c) in &mpoly.t {
@@ -270,7 +270,7 @@ fn verifier_affine(mpoly: &PolyXQ, dd: usize, pave: &Boite, carte: &Carte, prof:
             if borne(idx) <= 0 {
                 let mut t: Vec<Rational> =
                     b.iter().zip(&choix).map(|((lo, hi), &c)| if c { hi.clone() } else { lo.clone() }).collect();
-                // sommet du pavé où M est minimal en ce point (q_j = c_j − r_j sgn M_j)
+                // vertex of the box where M is minimal at this point (q_j = c_j − r_j sgn M_j)
                 for j in 0..m {
                     let sg = cs[j + 1].c[idx].clone();
                     let mut qj = centre[j].clone();
@@ -294,7 +294,7 @@ fn verifier_affine(mpoly: &PolyXQ, dd: usize, pave: &Boite, carte: &Carte, prof:
     (Issue::Prouve, n)
 }
 
-/// Prouve M > 0 sur chaque carte pour tout q ∈ pavé. Le degré dd des cartes est le degré total de M en (x, y).
+/// Prove M > 0 on every chart for every q in the box. The chart degree dd is the total degree of M in (x, y).
 pub fn verifier_m(
     mpoly: &PolyXQ,
     pave: &Boite,
@@ -304,8 +304,8 @@ pub fn verifier_m(
 ) -> (usize, Vec<RapportCarte>) {
     let dd = mpoly.degre_xy();
     let mut out = vec![];
-    // voie rapide seulement si chaque monôme est de degré TOTAL ≤ 1 en q (un terme q_j q_k exclut la voie affine ;
-    // correction C1 du rapporteur, pistes/hilbert16-borne-sup/referee/REPORT.md)
+    // fast path only if every monomial has TOTAL degree ≤ 1 in q (a q_j q_k term excludes the affine path;
+    // correction C1 from the referee report)
     let affine = mpoly.t.keys().all(|(_, _, e)| e.iter().sum::<usize>() <= 1);
     for (nom, c) in cartes {
         if affine && mpoly.m > 0 {
@@ -326,15 +326,15 @@ pub fn verifier_m(
     (dd, out)
 }
 
-/// Exact d'emblée : un coefficient de signe opposé est réfuté au premier sommet (les intervalles, eux, ne concluent
-/// jamais « faux » et subdiviseraient jusqu'à 2^prof cellules).
+/// Exact from the start: a coefficient of the opposite sign is refuted at the first vertex (intervals never conclude
+/// "false" and would subdivide up to 2^prof cells).
 fn prouve_positif(p: &Poly<Rational>, pave: &Boite, prof: usize) -> bool {
     let pr: crate::bernstein::Prepare<Rational> = crate::bernstein::Prepare::new(p);
     crate::verdict::positif(&pr, pave, prof).issue == Issue::Prouve
 }
 
-/// Borne de Descartes uniforme sur le pavé pour le nombre de zéros de r ↦ V(x0 + r dx, y0 + r dy; q) sur ]0, ∞[.
-/// None si le signe d'un coefficient n'est pas constant (prouvé) sur le pavé.
+/// Uniform Descartes bound on the box for the number of zeros of r ↦ V(x0 + r dx, y0 + r dy; q) on ]0, ∞[.
+/// None if the sign of some coefficient is not (provably) constant on the box.
 pub fn descartes_uniforme(
     v: &PolyXQ,
     depart: (&Rational, &Rational),
@@ -342,7 +342,7 @@ pub fn descartes_uniforme(
     pave: &Boite,
     prof: usize,
 ) -> Option<usize> {
-    // coefficients en r : polynômes en q
+    // coefficients in r: polynomials in q
     let n = v.degre_xy();
     let mut coefs: Vec<BTreeMap<Vec<usize>, Rational>> = vec![BTreeMap::new(); n + 1];
     for ((i, j, e), c) in &v.t {
@@ -364,7 +364,7 @@ pub fn descartes_uniforme(
         let mon: Vec<(Vec<usize>, Rational)> =
             ck.iter().filter(|(_, c)| **c != 0).map(|(e, c)| (e.clone(), c.clone())).collect();
         if mon.is_empty() {
-            continue; // identiquement nul
+            continue; // identically zero
         }
         if v.m == 0 {
             signes.push(if mon[0].1 > 0 { 1 } else { -1 });
@@ -392,15 +392,15 @@ mod tests {
         Rational::from((a, b))
     }
 
-    /// Champ linéaire ẋ = λx − y, ẏ = x + λy (λ ∈ [1/2, 1]), V = 1 : M = 2κλ > 0 si κ = 1. Pas de cycle.
-    /// Avec λ ∈ [−1/2, 1/2] le vérificateur doit refuser (M s'annule en λ = 0).
+    /// Linear field ẋ = λx − y, ẏ = x + λy (λ ∈ [1/2, 1]), V = 1: M = 2κλ > 0 if κ = 1. No cycle.
+    /// With λ ∈ [−1/2, 1/2] the verifier must refuse (M vanishes at λ = 0).
     #[test]
     fn foyer_lineaire() {
         let p = PolyXQ::depuis_affine(1, &[((1, 0), vec![q(0, 1), q(1, 1)]), ((0, 1), vec![q(-1, 1)])]);
         let qq = PolyXQ::depuis_affine(1, &[((1, 0), vec![q(1, 1)]), ((0, 1), vec![q(0, 1), q(1, 1)])]);
         let v = PolyXQ::depuis_affine(1, &[((0, 0), vec![q(1, 1)])]);
         let m = cherkas(&p, &qq, &v, &q(1, 1));
-        // M = 2λ, constant en (x, y) : degré 0, les cartes à l'infini sont de degré 0 aussi.
+        // M = 2λ, constant in (x, y): degree 0, the charts at infinity have degree 0 too.
         let cartes = cartes_plan(&q(1, 1), None);
         let (_, r) = verifier_m(&m, &vec![(q(1, 2), q(1, 1))], &cartes, 20, 4);
         assert!(r.iter().all(|c| c.issue == Issue::Prouve));
@@ -408,9 +408,9 @@ mod tests {
         assert!(r2.iter().any(|c| matches!(c.issue, Issue::Faux { .. })));
     }
 
-    /// Van der Pol ẋ = y, ẏ = −x + μ(1 − x²)y a exactement un cycle : avec V = x² + y² − c (Cherkas) on ne doit
-    /// jamais prouver M > 0 sur le plan entier pour tout V de degré 2 essayé ici (il existe un cycle et ζ ≥ 1 :
-    /// une réussite avec ζ = 0 serait une contradiction). Test de cohérence : V = 1 (Bendixson) doit échouer.
+    /// Van der Pol ẋ = y, ẏ = −x + μ(1 − x²)y has exactly one cycle: with V = x² + y² − c (Cherkas) we must
+    /// never prove M > 0 on the whole plane for any degree-2 V tried here (there is a cycle and ζ ≥ 1:
+    /// a success with ζ = 0 would be a contradiction). Consistency test: V = 1 (Bendixson) must fail.
     #[test]
     fn van_der_pol_bendixson_refuse() {
         let p = PolyXQ::depuis_affine(1, &[((0, 1), vec![q(1, 1)])]);
@@ -424,8 +424,8 @@ mod tests {
         assert!(r.iter().any(|c| c.issue != Issue::Prouve));
     }
 
-    /// Descartes uniforme : V = (x − 1 − q)(x − 3) sur le rayon y = 0, q ∈ [0, 1/2] : deux zéros positifs.
-    /// Correction C1 : M = 2 q2 (1 + q1) a un terme croisé ; sur q ∈ [−2, 2] × [1, 3] il vaut −6 en (−2, 3).
+    /// Uniform Descartes: V = (x − 1 − q)(x − 3) on the ray y = 0, q ∈ [0, 1/2]: two positive zeros.
+    /// Correction C1: M = 2 q2 (1 + q1) has a cross term; on q ∈ [−2, 2] × [1, 3] it equals −6 at (−2, 3).
     #[test]
     fn terme_croise_refuse() {
         let mut m = PolyXQ::new(2);

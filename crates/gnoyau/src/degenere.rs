@@ -1,25 +1,25 @@
-//! Mur de Rolle local près d'un foyer faible : « au plus k cycles limites dans un disque explicite » pour **tout** un
-//! pavé de paramètres, y compris un pavé qui traverse le foyer faible (trace nulle) — en tout degré.
+//! Local Rolle wall near a weak focus: "at most k limit cycles in an explicit disc" for **a whole**
+//! parameter box, including a box that crosses the weak focus (zero trace), in any degree.
 //!
-//! Ajouté le 19 déc. 2026 par le fil « Soulever Hilbert 16 avec la théorie G » (pistes/degenerescences-g, THEORIE-D.md).
-//! Ce module est le second type de mur que demande le dual D-N de THEORIE-B (obstacle (a), foyer faible) : là où aucune
-//! fonction de Dulac–Cherkas ne peut exister, on compte les petits cycles par la fonction de déplacement.
+//! Added on 2026-12-19 (THEORIE-ROLLE).
+//! This module is the second kind of wall required by the D-N dual of THEORIE-B (obstacle (a), weak focus): where no
+//! Dulac–Cherkas function can exist, small cycles are counted through the displacement function.
 //!
-//! Champ : ẋ = λx − y + p(x, y; q), ẏ = x + λy + s(x, y; q), p et s sans termes de degré < 2 en (x, y), coefficients
-//! polynomiaux en q = (q_1, …, q_m). λ ∈ [λ_lo, λ_hi] est un paramètre à part (variable ℓ, développée autour de 0) ;
-//! q est développé autour du centre q_c du pavé (variables ε = q − q_c).
+//! Field: ẋ = λx − y + p(x, y; q), ẏ = x + λy + s(x, y; q), p and s without terms of degree < 2 in (x, y), coefficients
+//! polynomial in q = (q_1, …, q_m). λ ∈ [λ_lo, λ_hi] is a separate parameter (variable ℓ, expanded around 0);
+//! q is expanded around the centre q_c of the box (variables ε = q − q_c).
 //!
-//! Polaires (r signé) : ṙ = λ r + Σ_{k≥2} r^k a_k(θ), θ̇ = 1 + Σ_{k≥2} r^{k−1} b_k(θ), dr/dθ = F(r, θ) = Σ_k f_k(θ) r^k.
-//! Approximation p(θ, r0) = Σ_{j ≤ N} u_j(θ) r0^j, u_j ∈ Q[ℓ, q][θ, cos bθ, sin bθ] calculé **exactement**
-//! (intégrations de θ^a cos bθ, θ^a sin bθ) ; tronqué à j ≤ N en r0 et à n ≤ Nℓ en ℓ ; exact (non tronqué) en q.
-//! v1 (reste « défaut + Grönwall sur l'erreur + Cauchy », THEORIE-D §2) : le défaut δ = B(p) ∂_θ p − A(p) n'a que des
-//! termes hors de l'ensemble gardé ; on le majore sur |r0| ≤ R' complexe ; l'erreur e = r − p vérifie
-//! |e(2π)| ≤ ε (Grönwall, amorçage) ; e est holomorphe en r0, donc |∂^s e| ≤ s! ε / (R' − ρ)^s sur [−ρ, ρ].
-//! (v0, reste de Cauchy sur tout le déplacement : commit b14cfd6, rayon 6·10⁻⁶ seulement sur le cas 63.)
-//! Mur : σ ∂_r^s d_N(r, ℓ, q) − s! ε/(R' − ρ)^s − E_π > 0 sur [−ρ, ρ] × [λ_lo, λ_hi] × ∏[qc_i − h_i, qc_i + h_i]
-//! (Bernstein exact), s = 2k + 1, d_N = p(2π, ·) − r0.
-//! Conséquence (THEORIE-D, théorème R) : toute orbite périodique qui rencontre le disque ouvert de rayon ρ0 = ρ e^{−2πC}
-//! est un cycle limite, contenu dans le disque de rayon ρ ; il y en a au plus k (somme des multiplicités ≤ k).
+//! Polar coordinates (signed r): ṙ = λ r + Σ_{k≥2} r^k a_k(θ), θ̇ = 1 + Σ_{k≥2} r^{k−1} b_k(θ), dr/dθ = F(r, θ) = Σ_k f_k(θ) r^k.
+//! Approximation p(θ, r0) = Σ_{j ≤ N} u_j(θ) r0^j, u_j ∈ Q[ℓ, q][θ, cos bθ, sin bθ] computed **exactly**
+//! (integrals of θ^a cos bθ, θ^a sin bθ); truncated at j ≤ N in r0 and n ≤ Nℓ in ℓ; exact (not truncated) in q.
+//! v1 (remainder "defect + Grönwall on the error + Cauchy", THEORIE-ROLLE §2): the defect δ = B(p) ∂_θ p − A(p) only has
+//! terms outside the kept set; it is bounded on complex |r0| ≤ R'; the error e = r − p satisfies
+//! |e(2π)| ≤ ε (Grönwall, bootstrap); e is holomorphic in r0, hence |∂^s e| ≤ s! ε / (R' − ρ)^s on [−ρ, ρ].
+//! (v0, Cauchy remainder on the whole displacement: radius only 6·10⁻⁶ on case 63.)
+//! Wall: σ ∂_r^s d_N(r, ℓ, q) − s! ε/(R' − ρ)^s − E_π > 0 on [−ρ, ρ] × [λ_lo, λ_hi] × ∏[qc_i − h_i, qc_i + h_i]
+//! (exact Bernstein), s = 2k + 1, d_N = p(2π, ·) − r0.
+//! Consequence (THEORIE-ROLLE, theorem R): every periodic orbit meeting the open disc of radius ρ0 = ρ e^{−2πC}
+//! is a limit cycle contained in the disc of radius ρ; there are at most k of them (sum of multiplicities ≤ k).
 use crate::arith::{Iv, Num};
 use crate::poly::{Boite, Poly};
 use crate::verdict::{positif_auto, Issue};
@@ -27,13 +27,13 @@ use rug::ops::Pow;
 use rug::{Integer, Rational};
 use std::collections::{BTreeMap, HashMap};
 
-/// Monôme en (ℓ, ε_1, …, ε_m) : exposants, ℓ en tête.
+/// Monomial in (ℓ, ε_1, …, ε_m): exponents, ℓ first.
 pub type Al = Vec<u8>;
 
-/// Élément de R[ℓ, ε][θ, cos bθ, sin bθ] : (a, genre, b, α) ↦ coefficient de θ^a · (cos bθ si genre 0, sin bθ si 1)
-/// · ℓ^α0 ε^α'. Coefficients : intervalles de doubles à arrondi dirigé (`Iv`), donc toute valeur calculée **contient**
-/// la valeur exacte ; les largeurs passent dans la marge du mur. Clé tassée dans un u64 (a : 8 bits, genre : 1,
-/// b : 8, puis 6 bits par exposant, au plus 7 variables).
+/// Element of R[ℓ, ε][θ, cos bθ, sin bθ]: (a, kind, b, α) ↦ coefficient of θ^a · (cos bθ if kind 0, sin bθ if 1)
+/// · ℓ^α0 ε^α'. Coefficients: intervals of doubles with directed rounding (`Iv`), so every computed value **contains**
+/// the exact value; the widths go into the wall's margin. Key packed in a u64 (a: 8 bits, kind: 1,
+/// b: 8, then 6 bits per exponent, at most 7 variables).
 #[derive(Clone, Debug, Default)]
 pub struct Trig {
     pub t: HashMap<u64, Iv>,
@@ -59,11 +59,11 @@ fn detasse(k: u64, nal: usize) -> (u16, u8, u16, Al) {
 }
 const MASQUE_AL: u64 = !((1u64 << 17) - 1);
 
-/// Limites de troncature : degré en ℓ ≤ lim.0, degré total en ε = q − q_c ≤ lim.1. L'ensemble gardé est stable vers le
-/// bas, donc le défaut de la série est nul sur lui (THEORIE-D §2).
+/// Truncation limits: degree in ℓ ≤ lim.0, total degree in ε = q − q_c ≤ lim.1. The kept set is closed
+/// downwards, so the defect of the series vanishes on it (THEORIE-ROLLE §2).
 pub type Lim = (usize, usize);
 pub const SANS: Lim = (usize::MAX, usize::MAX);
-#[allow(dead_code)] // version lisible de garde_k (THEORIE-D §2)
+#[allow(dead_code)] // readable version of garde_k (THEORIE-ROLLE §2)
 fn garde(al: &Al, lim: Lim) -> bool {
     (al[0] as usize) <= lim.0 && al[1..].iter().map(|&e| e as usize).sum::<usize>() <= lim.1
 }
@@ -92,7 +92,7 @@ impl Trig {
         self.t.is_empty()
     }
     pub fn nal(&self) -> usize {
-        // nombre de variables (ℓ, ε) : fixé par l'appelant ; on le déduit au besoin
+        // number of variables (ℓ, ε): fixed by the caller; inferred if needed
         7
     }
     #[inline]
@@ -128,7 +128,7 @@ impl Trig {
         let ci = iv(c);
         Trig { t: self.t.iter().map(|(k, x)| (*k, x.mul(&ci))).collect() }
     }
-    /// Produit tronqué à l'ensemble gardé `lim` (nal = nombre de variables ℓ, ε).
+    /// Product truncated to the kept set `lim` (nal = number of variables ℓ, ε).
     pub fn fois_n(&self, o: &Trig, lim: Lim, nal: usize) -> Trig {
         let mut z = Trig::zero();
         let demi = Iv { lo: 0.5, hi: 0.5 };
@@ -138,7 +138,7 @@ impl Trig {
             let (a1, g1, b1) = ((k1 & 0xff) as u16, ((k1 >> 8) & 1) as u8, ((k1 >> 9) & 0xff) as u16);
             let al1 = k1 & MASQUE_AL;
             for (k2, c2) in &v2 {
-                let al = al1 + (k2 & MASQUE_AL); // pas de retenue : exposants < 64 vérifiés par garde
+                let al = al1 + (k2 & MASQUE_AL); // no carry: exponents < 64 checked by garde
                 if !garde_k(al, nal, lim) {
                     continue;
                 }
@@ -176,7 +176,7 @@ impl Trig {
         }
         z
     }
-    /// ∫_0^θ, à intervalles.
+    /// ∫_0^θ, with intervals.
     pub fn integre(&self, nal: usize) -> Trig {
         let mut z = Trig::zero();
         for (k, c) in &self.t {
@@ -197,7 +197,7 @@ impl Trig {
         }
         z
     }
-    /// Dérivée en θ.
+    /// Derivative in θ.
     pub fn derive(&self, nal: usize) -> Trig {
         let mut z = Trig::zero();
         for (k, c) in &self.t {
@@ -216,7 +216,7 @@ impl Trig {
         }
         z
     }
-    /// Majorants par (degré en ℓ, degré en ε) : sup_{θ ∈ [0, 2π], |ε_i| ≤ h_i} |partie homogène| (θ^a ≤ (2π̄)^a,
+    /// Bounds per (degree in ℓ, degree in ε): sup_{θ ∈ [0, 2π], |ε_i| ≤ h_i} |homogeneous part| (θ^a ≤ (2π̄)^a,
     /// |cos|, |sin| ≤ 1, |ε^α| ≤ h^α).
     pub fn normes(
         &self,
@@ -239,7 +239,7 @@ impl Trig {
         }
         v
     }
-    /// Valeur en θ = 2π : (puissance de 2π, α) ↦ coefficient (intervalle).
+    /// Value at θ = 2π: (power of 2π, α) ↦ coefficient (interval).
     pub fn en_2pi(&self, nal: usize) -> BTreeMap<(u16, Al), Iv> {
         let mut z: BTreeMap<(u16, Al), Iv> = BTreeMap::new();
         for (k, c) in &self.t {
@@ -254,7 +254,7 @@ impl Trig {
     }
 }
 
-/// Primitive de θ^a (cos | sin)(bθ), b > 0, multipliée par `fac`.
+/// Antiderivative of θ^a (cos | sin)(bθ), b > 0, multiplied by `fac`.
 fn primitive(a: u16, g: u8, b: u16, fac: &Rational, out: &mut Vec<(u16, u8, u16, Rational)>) {
     let bq = Rational::from(b as u32);
     if g == 0 {
@@ -272,10 +272,10 @@ fn primitive(a: u16, g: u8, b: u16, fac: &Rational, out: &mut Vec<(u16, u8, u16,
     }
 }
 
-/// Polynôme en q (exposants ↦ coefficient).
+/// Polynomial in q (exponents ↦ coefficient).
 pub type PolQ = BTreeMap<Vec<usize>, Rational>;
 
-/// Champ : p, s comme (i, j) ↦ polynôme en q (termes de degré i + j ≥ 2).
+/// Field: p, s as (i, j) ↦ polynomial in q (terms of degree i + j ≥ 2).
 #[derive(Clone, Debug)]
 pub struct Champ {
     pub m: usize,
@@ -283,7 +283,7 @@ pub struct Champ {
     pub s: BTreeMap<(usize, usize), PolQ>,
 }
 
-/// c(q_c + ε) développé en ε, rangé en monômes Al (ℓ-exposant 0).
+/// c(q_c + ε) expanded in ε, stored as Al monomials (ℓ-exponent 0).
 fn decale(c: &PolQ, qc: &[Rational], m: usize) -> Vec<(Al, Rational)> {
     let mut z: BTreeMap<Al, Rational> = BTreeMap::new();
     for (e, coef) in c {
@@ -327,39 +327,39 @@ fn cos_sin_puissance(i: usize, j: usize, nal: usize) -> Trig {
     r
 }
 
-/// Développement exact : u_j (j = 1..=N), polynômes en (ℓ ≤ Nℓ, ε ≤ Nq) à coefficients en (θ, cos, sin).
+/// Exact expansion: u_j (j = 1..=N), polynomials in (ℓ ≤ Nℓ, ε ≤ Nq) with coefficients in (θ, cos, sin).
 pub struct Developpement {
     pub n: usize,
     pub lim: Lim,
     pub nal: usize,
     pub kmax: usize,
     pub u: Vec<Trig>,
-    /// a_k, b_k (polaires, développés en ε, non tronqués)
+    /// a_k, b_k (polar, expanded in ε, not truncated)
     pub a: Vec<Trig>,
     pub b: Vec<Trig>,
-    /// D_j (j = 0..=N) : (puissance de 2π, α) ↦ rationnel, d_N = Σ D_j r0^j = p(2π, r0) − r0.
+    /// D_j (j = 0..=N): (power of 2π, α) ↦ rational, d_N = Σ D_j r0^j = p(2π, r0) − r0.
     pub d: Vec<BTreeMap<(u16, Al), Iv>>,
-    /// g de la forme normale (zéro sinon)
+    /// g of the normal form (zero otherwise)
     pub g: Trig,
 }
 
-/// Développement exact de l'application de retour : r0-degré ≤ N, ℓ-degré ≤ Nℓ, ε-degré ≤ Nq (ε = q − q_c).
+/// Exact expansion of the return map: r0-degree ≤ N, ℓ-degree ≤ Nℓ, ε-degree ≤ Nq (ε = q − q_c).
 pub fn developper(ch: &Champ, qc: &[Rational], n: usize, nl: usize, nq: usize) -> Developpement {
     developper_fn(ch, qc, n, nl, nq, false)
 }
 
-/// Forme normale d'ordre 2. Avec r = s + g s², g' = a_2, g(0) = 0 et g(2π) = 0 (a_2 n'a que des harmoniques
-/// impaires), B(r) r' = A(r) devient B̃(s) s' = Ã(s) avec
+/// Normal form of order 2. With r = s + g s², g' = a_2, g(0) = 0 and g(2π) = 0 (a_2 only has odd
+/// harmonics), B(r) r' = A(r) becomes B̃(s) s' = Ã(s) with
 ///   B̃(s) = B(r)(1 + 2 g s),   Ã(s) = ℓ r + Σ a_k r^k − B(r) g' s².
-/// Le terme en s² de Ã vaut ℓ g (ordre ℓ). La section θ = 0 est inchangée (s = r en θ = 0 et 2π) : même
-/// application de retour, donc même déplacement d.
+/// The s² term of Ã equals ℓ g (order ℓ). The section θ = 0 is unchanged (s = r at θ = 0 and 2π): same
+/// return map, hence the same displacement d.
 fn forme_normale(a: &[Trig], b: &[Trig], nal: usize) -> (Vec<Trig>, Vec<Trig>, Trig) {
     let kmax = a.len() - 1;
     let g = a[2].integre(nal);
     for k in g.t.keys() {
         assert!(k & 0xff == 0, "a_2 de moyenne non nulle : terme séculaire");
     }
-    // rk[k][i] = coefficient de s^i dans r^k, r = s + g s²
+    // rk[k][i] = coefficient of s^i in r^k, r = s + g s²
     let deg = 2 * kmax;
     let mut rk: Vec<Vec<Trig>> = vec![vec![Trig::zero(); deg + 1]; kmax + 1];
     rk[0][0] = Trig::zero();
@@ -377,7 +377,7 @@ fn forme_normale(a: &[Trig], b: &[Trig], nal: usize) -> (Vec<Trig>, Vec<Trig>, T
             }
         }
     }
-    // B(r) = 1 + Σ b_k r^{k−1} en puissances de s
+    // B(r) = 1 + Σ b_k r^{k−1} in powers of s
     let mut bs: Vec<Trig> = vec![Trig::zero(); deg + 2];
     bs[0] = rk[0][0].clone();
     for k in 2..=kmax {
@@ -423,7 +423,7 @@ fn forme_normale(a: &[Trig], b: &[Trig], nal: usize) -> (Vec<Trig>, Vec<Trig>, T
             at[i + 2].plus(&ma2.fois_n(&bs[i], SANS, nal));
         }
     }
-    // nettoyage : coefficients nuls (intervalles contenant 0 de largeur ~0) gardés, sans risque
+    // cleanup: zero coefficients (intervals containing 0 of width ~0) kept, harmless
     let mut kn = 2;
     for i in 2..at.len() {
         if !at[i].est_nul() {
@@ -462,9 +462,9 @@ pub fn developper_fn(ch: &Champ, qc: &[Rational], n: usize, nl: usize, nq: usize
         }
     };
     let kmax = a.len() - 1;
-    // Récurrence sur B(r) r' = A(r), B = 1 + Σ_k b_k r^{k−1}, A = ℓ r + Σ_k a_k r^k (seules les puissances r^k,
-    // k ≤ kmax, interviennent : coût O(N² kmax) produits). À l'ordre j :
-    //   u_j' = ℓ u_j + Σ_k a_k [r^k]_j − Σ_k b_k [r^{k−1} r']_j, les crochets n'utilisant que u_i, i < j.
+    // Recurrence on B(r) r' = A(r), B = 1 + Σ_k b_k r^{k−1}, A = ℓ r + Σ_k a_k r^k (only the powers r^k,
+    // k ≤ kmax, occur: cost O(N² kmax) products). At order j:
+    //   u_j' = ℓ u_j + Σ_k a_k [r^k]_j − Σ_k b_k [r^{k−1} r']_j, the brackets only using u_i, i < j.
     let mut u: Vec<Trig> = vec![Trig::zero(); n + 1];
     let mut up: Vec<Trig> = vec![Trig::zero(); n + 1];
     {
@@ -513,7 +513,7 @@ pub fn developper_fn(ch: &Champ, qc: &[Rational], n: usize, nl: usize, nq: usize
                 }
             }
         }
-        // u_j' = ℓ u_j + h, u_j(0) = 0, par degré en ℓ
+        // u_j' = ℓ u_j + h, u_j(0) = 0, by degree in ℓ
         let mut uj = Trig::zero();
         for dl in 0..=nl {
             let mut integrande = Trig::zero();
@@ -551,7 +551,7 @@ pub fn developper_fn(ch: &Champ, qc: &[Rational], n: usize, nl: usize, nq: usize
     Developpement { n, lim, nal, kmax, u, a, b, d, g }
 }
 
-/// a_k = cos p_k + sin s_k ; b_k = cos s_k − sin p_k (homogènes de degré k en (cos, sin)), coefficients en ε = q − q_c.
+/// a_k = cos p_k + sin s_k; b_k = cos s_k − sin p_k (homogeneous of degree k in (cos, sin)), coefficients in ε = q − q_c.
 fn polaires(ch: &Champ, qc: &[Rational]) -> (Vec<Trig>, Vec<Trig>) {
     let m = ch.m;
     let nal = m + 1;
@@ -581,7 +581,7 @@ fn polaires(ch: &Champ, qc: &[Rational]) -> (Vec<Trig>, Vec<Trig>) {
     (a, b)
 }
 
-/// π à 10⁻⁵⁰ près (valeur rationnelle et borne de l'erreur).
+/// π to within 10⁻⁵⁰ (rational value and error bound).
 pub fn pi_rationnel() -> (Rational, Rational) {
     let s = "314159265358979323846264338327950288419716939937510";
     let num: Integer = s.parse().unwrap();
@@ -589,7 +589,7 @@ pub fn pi_rationnel() -> (Rational, Rational) {
     (Rational::from((num, den)), Rational::from((1, Integer::from(10).pow(50))))
 }
 
-/// Majorant rationnel de e^x, x ≥ 0.
+/// Rational upper bound of e^x, x ≥ 0.
 pub fn exp_majorant(x: &Rational) -> Rational {
     assert!(*x >= 0);
     let mut s = Rational::from(1);
@@ -606,9 +606,9 @@ pub fn exp_majorant(x: &Rational) -> Rational {
     }
 }
 
-/// Arrondi supérieur d'un rationnel positif à un dénominateur 2^40 (garde les tailles petites ; majorants seulement).
+/// Upward rounding of a positive rational to a denominator 2^40 (keeps sizes small; upper bounds only).
 fn haut(x: &Rational) -> Rational {
-    // majorant de x à 48 bits significatifs (relatif) : une grille absolue 2^−40 créait un plancher d'erreur ≈ 1e−11
+    // upper bound of x with 48 significant bits (relative): an absolute 2^−40 grid created an error floor ≈ 1e−11
     if x.cmp0() == std::cmp::Ordering::Equal {
         return Rational::new();
     }
@@ -628,7 +628,7 @@ fn haut(x: &Rational) -> Rational {
     }
 }
 
-/// Tableau de majorants indexé par (puissance de r0, puissance de ℓ, degré en ε) ; h^α déjà inclus.
+/// Table of upper bounds indexed by (power of r0, power of ℓ, degree in ε); h^α already included.
 type Tab = Vec<Vec<Vec<Rational>>>;
 
 fn tab_zero(j: usize, l: usize, e: usize) -> Tab {
@@ -669,8 +669,8 @@ fn conv(x: &Tab, y: &Tab) -> Tab {
     z
 }
 
-/// Σ T[j][n][e] R'^j λmax^n (ou, si `derivee`, Σ j T[j][n][e] R'^{j−1} λmax^n), sur les indices gardés
-/// (hors = false) ou hors de l'ensemble gardé (hors = true).
+/// Σ T[j][n][e] R'^j λmax^n (or, if `derivee`, Σ j T[j][n][e] R'^{j−1} λmax^n), over the kept indices
+/// (hors = false) or outside the kept set (hors = true).
 fn evalue_d(
     t: &Tab,
     r: &Rational,
@@ -727,7 +727,7 @@ fn ajoute_tab(acc: &mut Tab, t: &Tab) {
     }
 }
 
-/// Majorant de l'erreur |r(2π; r0) − p(2π, r0)| pour |r0| ≤ R' complexe, λ réel, |λ| ≤ λmax, q réel dans le pavé.
+/// Upper bound of the error |r(2π; r0) − p(2π, r0)| for complex |r0| ≤ R', real λ, |λ| ≤ λmax, real q in the box.
 pub struct Erreur {
     pub eps: Rational,
     pub defaut: Rational,
@@ -737,7 +737,7 @@ pub struct Erreur {
     pub b_min: Rational,
 }
 
-/// Tableau (j = 0, ℓ = 0, ε) d'un coefficient polaire a_k ou b_k.
+/// Table (j = 0, ℓ = 0, ε) of a polar coefficient a_k or b_k.
 fn tab_coef(t: &Trig, nal: usize, nqmax: usize, deux_pi_haut: &Rational, h: &[Rational]) -> Tab {
     let nlm = t.t.keys().map(|k| ((k >> 17) & 63) as usize).max().unwrap_or(0);
     let v = t.normes(nal, nlm, nqmax, deux_pi_haut, h);
@@ -750,7 +750,7 @@ fn tab_coef(t: &Trig, nal: usize, nqmax: usize, deux_pi_haut: &Rational, h: &[Ra
     z
 }
 
-/// Σ_{ℓ, e} T[0][ℓ][e] λmax^ℓ (norme scalaire sur le pavé).
+/// Σ_{ℓ, e} T[0][ℓ][e] λmax^ℓ (scalar norm on the box).
 fn somme_tab(t: &Tab, lmax: &Rational) -> Rational {
     let mut s = Rational::new();
     for (l, q) in t[0].iter().enumerate() {
@@ -770,7 +770,7 @@ pub fn borne_erreur(dev: &Developpement, h: &[Rational], lmax: &Rational, rc: &R
     let (n, (nl, nq), kmax, nal) = (dev.n, dev.lim, dev.kmax, dev.nal);
     let (pi, epi) = pi_rationnel();
     let deux_pi_haut = Rational::from(2) * Rational::from(&pi + &epi);
-    // majorants de p et de ∂_θ p
+    // upper bounds of p and ∂_θ p
     let mut tp: Tab = tab_zero(n + 1, nl + 1, nq + 1);
     let mut tpp: Tab = tab_zero(n + 1, nl + 1, nq + 1);
     for j in 1..=n {
@@ -783,7 +783,7 @@ pub fn borne_erreur(dev: &Developpement, h: &[Rational], lmax: &Rational, rc: &R
             }
         }
     }
-    // a_k, b_k : tableaux en ε (non tronqués) et normes scalaires sup sur le pavé
+    // a_k, b_k: tables in ε (not truncated) and scalar sup norms on the box
     let mut ta: Vec<Tab> = vec![];
     let mut tb: Vec<Tab> = vec![];
     let mut ak = vec![Rational::new(); kmax + 1];
@@ -795,7 +795,7 @@ pub fn borne_erreur(dev: &Developpement, h: &[Rational], lmax: &Rational, rc: &R
         bk[k] = somme_tab(&tb[k], lmax);
     }
     let g3 = Some((n, nl, nq));
-    // défaut δ = p' + Σ_k b_k p^{k−1} p' − ℓ p − Σ_k a_k p^k : seuls les indices hors de l'ensemble gardé comptent
+    // defect δ = p' + Σ_k b_k p^{k−1} p' − ℓ p − Σ_k a_k p^k: only the indices outside the kept set count
     let mut puiss: Vec<Tab> = vec![{
         let mut u = tab_zero(1, 1, 1);
         u[0][0][0] = Rational::from(1);
@@ -825,7 +825,7 @@ pub fn borne_erreur(dev: &Developpement, h: &[Rational], lmax: &Rational, rc: &R
     let defaut_r = haut(&evalue_d(&tdef, rc, lmax, g3, true, true));
     let pbar = haut(&evalue(&tp, rc, lmax, None, false));
     let ppbar = haut(&evalue(&tpp, rc, lmax, None, false));
-    // Φ̃ = ∂_{r0} p = u_1 + Σ_{j≥2} j u_j r0^{j−1} ; |u_1 − 1| ≤ η = Σ_{k=1}^{Nℓ} (2π λmax)^k / k!
+    // Φ̃ = ∂_{r0} p = u_1 + Σ_{j≥2} j u_j r0^{j−1}; |u_1 − 1| ≤ η = Σ_{k=1}^{Nℓ} (2π λmax)^k / k!
     let mut eta = Rational::new();
     {
         let x = Rational::from(&deux_pi_haut * lmax);
@@ -874,10 +874,10 @@ pub fn borne_erreur(dev: &Developpement, h: &[Rational], lmax: &Rational, rc: &R
     if phimin <= Rational::from((1, 10)) {
         return None;
     }
-    // Variation des constantes (THEORIE-D §2) : e = Φ̃ w, w(0) = 0,
+    // Variation of constants (THEORIE-ROLLE §2): e = Φ̃ w, w(0) = 0,
     //   |w'| ≤ [K |e|² + δ̄/b_min + δ̄_r |w|/b_min] / φ_min,  |e| ≤ Φ_max |w|,
-    //   K = (½ A'' + ½ B'' P̄')/b_min + L_G B'/b_min² sur |r| ≤ R̄ = P̄ + Φ_max W.
-    // Amorçage : f(W) = 2π/φ_min [K Φ_max² W² + (δ̄ + δ̄_r W)/b_min] < W ⇒ |w| ≤ W sur [0, 2π].
+    //   K = (½ A'' + ½ B'' P̄')/b_min + L_G B'/b_min² on |r| ≤ R̄ = P̄ + Φ_max W.
+    // Bootstrap: f(W) = 2π/φ_min [K Φ_max² W² + (δ̄ + δ̄_r W)/b_min] < W ⇒ |w| ≤ W on [0, 2π].
     let f = |w: &Rational| -> Option<(Rational, Rational, Rational, Rational)> {
         let rbar = &pbar + Rational::from(&phimax * w);
         let (mut beta, mut lg, mut b1, mut a2, mut b2) =
@@ -929,8 +929,8 @@ pub fn borne_erreur(dev: &Developpement, h: &[Rational], lmax: &Rational, rc: &R
             );
         }
         if w > 0 && nouveau < w {
-            // f croissante en W : de f(W) < W on tire |w| ≤ f(W) sur [0, 2π]. On resserre tant que f(W') < W'
-            // reste vrai pour W' = f(W) (chaque W' est alors une borne a priori valide), puis ε = Φ_max f(W').
+            // f increasing in W: from f(W) < W we get |w| ≤ f(W) on [0, 2π]. Tighten while f(W') < W'
+            // remains true for W' = f(W) (each W' is then a valid a priori bound), then ε = Φ_max f(W').
             let (mut wb, mut fb, mut extra) = (w.clone(), nouveau, (rbar, lg, bmin));
             for _ in 0..30 {
                 match f(&fb) {
@@ -954,17 +954,17 @@ pub fn borne_erreur(dev: &Developpement, h: &[Rational], lmax: &Rational, rc: &R
     None
 }
 
-/// Paramètres du mur.
+/// Wall parameters.
 pub struct Mur {
     pub k: usize,
     pub n: usize,
     pub nl: usize,
     pub nq: usize,
-    pub rc: Rational,  // R' : rayon complexe en r0
+    pub rc: Rational,  // R': complex radius in r0
     pub rho: Rational, // ρ < R'
     pub prof: usize,
     pub prof_exact: usize,
-    /// forme normale d'ordre 2 : r = s + g(θ) s², g = ∫_0^θ a_2 (a_2 de moyenne nulle)
+    /// normal form of order 2: r = s + g(θ) s², g = ∫_0^θ a_2 (a_2 has zero mean)
     pub fn2: bool,
 }
 
@@ -973,7 +973,7 @@ pub struct RapportMur {
     pub signe: i32,
     pub rho: Rational,
     pub rho0: Rational,
-    /// G ≥ sup|g| (forme normale) et rayon du disque garanti en coordonnée d'origine r : ρ0 (1 − G ρ0)
+    /// G ≥ sup|g| (normal form) and radius of the guaranteed disc in the original coordinate r: ρ0 (1 − G ρ0)
     pub gsup: Rational,
     pub rho0_r: Rational,
     pub c: Rational,
@@ -1009,7 +1009,7 @@ fn vide(issue: &str) -> RapportMur {
     }
 }
 
-/// Vérifie le mur sur le pavé : λ ∈ [lam.0, lam.1], q ∈ ∏[qc_i − h_i, qc_i + h_i].
+/// Check the wall on the box: λ ∈ [lam.0, lam.1], q ∈ ∏[qc_i − h_i, qc_i + h_i].
 pub fn verifier(ch: &Champ, qc: &[Rational], h: &[Rational], lam: (&Rational, &Rational), mur: &Mur) -> RapportMur {
     let m = ch.m;
     let s = 2 * mur.k + 1;
@@ -1051,7 +1051,7 @@ pub fn verifier(ch: &Champ, qc: &[Rational], h: &[Rational], lam: (&Rational, &R
             let p_lo = Rational::from(2 * &pi_lo).pow(*a as i32);
             let p_hi = Rational::from(2 * &pi_hi).pow(*a as i32);
             let errp = std::cmp::max(Rational::from(&p_hi - &pa), Rational::from(&pa - &p_lo));
-            // c ∈ [lo, hi] : milieu exact + rayon dans la marge
+            // c ∈ [lo, hi]: exact midpoint + radius in the margin
             let (lo, hi) = (Rational::from_f64(c.lo).unwrap(), Rational::from_f64(c.hi).unwrap());
             let mil = Rational::from(&lo + &hi) / 2;
             let ray = Rational::from(&hi - &lo) / 2;
@@ -1082,7 +1082,7 @@ pub fn verifier(ch: &Champ, qc: &[Rational], h: &[Rational], lam: (&Rational, &R
     } else {
         0
     };
-    // confinement réel : C = (λmax + Σ A_k ρ^{k−1}) / (1 − Σ B_k ρ^{k−1}) ; ρ0 = ρ e^{−2πC}
+    // real confinement: C = (λmax + Σ A_k ρ^{k−1}) / (1 − Σ B_k ρ^{k−1}); ρ0 = ρ e^{−2πC}
     let deux_pi_haut = Rational::from(2) * Rational::from(&pi + &epi);
     let (mut beta, mut num) = (Rational::new(), lmax.clone());
     for k in 2..=dev.kmax {
@@ -1110,8 +1110,8 @@ pub fn verifier(ch: &Champ, qc: &[Rational], h: &[Rational], lam: (&Rational, &R
     rap.c = c.clone();
     let x = Rational::from(&deux_pi_haut * &c);
     rap.rho0 = &rho / exp_majorant(&x);
-    // Coordonnée d'origine (forme normale r = s + g s²) : |r| ≥ |s|(1 − G|s|), croissant pour |s| ≤ 1/(2G).
-    // Si 2Gρ < 1, tout point de D_r(ρ0 (1 − G ρ0)) a son antécédent dans D_s(ρ0).
+    // Original coordinate (normal form r = s + g s²): |r| ≥ |s|(1 − G|s|), increasing for |s| ≤ 1/(2G).
+    // If 2Gρ < 1, every point of D_r(ρ0 (1 − G ρ0)) has its preimage in D_s(ρ0).
     {
         let gs = dev.g.normes(dev.nal, 0, degre_eps(&dev.g, dev.nal), &deux_pi_haut, h)[0]
             .iter()
@@ -1155,10 +1155,10 @@ pub fn verifier(ch: &Champ, qc: &[Rational], h: &[Rational], lam: (&Rational, &R
     rap
 }
 
-/// Trou en escalier inscrit dans le disque de rayon `rh` : H = ∪_i [−a_i, a_i] × [−b_i, b_i], (a_i, b_i) arrondis
-/// vers le bas (rationnels de dénominateur 2^20) sur le cercle aux angles φ_i = (i + ½)(π/2)/(K + 1). Renvoie les
-/// cartes rectangles fermées dont l'union est [−R0, R0]² privé de l'intérieur de H, plus les quatre cartes à l'infini,
-/// et les coins (a_i, b_i). H est connexe, contient 0 et est contenu dans le disque fermé de rayon rh.
+/// Staircase hole inscribed in the disc of radius `rh`: H = ∪_i [−a_i, a_i] × [−b_i, b_i], (a_i, b_i) rounded
+/// down (rationals with denominator 2^20) on the circle at angles φ_i = (i + ½)(π/2)/(K + 1). Returns the
+/// closed rectangular charts whose union is [−R0, R0]² minus the interior of H, plus the four charts at infinity,
+/// and the corners (a_i, b_i). H is connected, contains 0 and lies in the closed disc of radius rh.
 pub fn cartes_escalier(
     r0: &Rational,
     rh: f64,
@@ -1171,7 +1171,7 @@ pub fn cartes_escalier(
     let mut coins = vec![];
     for i in 0..k1 {
         let phi = (i as f64 + 0.5) * std::f64::consts::FRAC_PI_2 / k1 as f64;
-        // marge relative 1e-9 pour l'arrondi flottant de cos, sin
+        // relative margin 1e-9 for the floating-point rounding of cos, sin
         coins.push((bas(rh * phi.cos() * (1.0 - 1e-9)), bas(rh * phi.sin() * (1.0 - 1e-9))));
     }
     for (a, b) in &coins {
@@ -1188,7 +1188,7 @@ pub fn cartes_escalier(
     for i in 0..k1 {
         let (ai, bi) = &coins[i];
         let lo = if i + 1 < k1 { coins[i + 1].0.clone() } else { Rational::new() };
-        // colonnes |x| ∈ [lo, a_i], |y| ≥ b_i (la colonne centrale x ∈ [−a_K, a_K] d'un seul tenant)
+        // columns |x| ∈ [lo, a_i], |y| ≥ b_i (the central column x ∈ [−a_K, a_K] in one piece)
         let cols: Vec<(Rational, Rational)> =
             if i + 1 < k1 { vec![(lo.clone(), ai.clone()), (neg(ai), neg(&lo))] } else { vec![(neg(ai), ai.clone())] };
         for (j, (x0, x1)) in cols.into_iter().enumerate() {
@@ -1210,7 +1210,7 @@ mod tests {
     use super::*;
 
     fn champ_hopf() -> Champ {
-        // ẋ = λx − y − x(x² + y²), ẏ = x + λy − y(x² + y²) : ṙ = λr − r³, θ̇ = 1
+        // ẋ = λx − y − x(x² + y²), ẏ = x + λy − y(x² + y²): ṙ = λr − r³, θ̇ = 1
         let mut p = BTreeMap::new();
         let mut s = BTreeMap::new();
         let un = |c: i64| -> PolQ {
@@ -1244,7 +1244,7 @@ mod tests {
 
     #[test]
     fn hopf_series() {
-        // ṙ = λr − r³ à λ = 0 : r = r0 / sqrt(1 + 2 r0² θ) ⇒ P = r0 − 2π r0³ + 6π² r0⁵ − …
+        // ṙ = λr − r³ at λ = 0: r = r0 / sqrt(1 + 2 r0² θ) ⇒ P = r0 − 2π r0³ + 6π² r0⁵ − …
         let ch = champ_hopf();
         let d = developper(&ch, &[], 7, 3, 0);
         let c3 = d.d[3][&(1, vec![0])];
@@ -1283,7 +1283,7 @@ mod tests {
 
     #[test]
     fn forme_normale_meme_deplacement() {
-        // quadratique générique, un paramètre ε sur un coefficient : d identique (intervalles qui se recoupent)
+        // generic quadratic, one parameter ε on one coefficient: identical d (overlapping intervals)
         let mut p = BTreeMap::new();
         let mut q = BTreeMap::new();
         let pq = |c0: (i64, i64), c1: (i64, i64)| -> PolQ {

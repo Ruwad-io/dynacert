@@ -1,50 +1,50 @@
-//! Juge des seuils ε*_m d'une EDP réduite à m modes (fil « G à l'échelle », echelle-g/THEORIE-DC-EDP.md §3, §8.1).
+//! Judge of the thresholds ε*_m of a PDE reduced to m modes (THEORIE-DC-EDP §3, §8.1).
 //!
-//! Cadre : champ de Galerkin quadratique « impair »
+//! Setting: "odd" quadratic Galerkin field
 //!   a_k' = λ_k a_k + α k Σ_{n<k} a_n a_{k−n} + β k Σ_{n≥1} a_n a_{n+k},
-//! sur Z = (boîte des modes 1..m₀) × ∏_{k>m₀} [−C_k, C_k], C_k = c r^{k−m₀−1}.
-//! Inclusion réduite à m ≥ m₀ modes : a' ∈ f_m(a) + Π_m(a) + ε·cube, Π_m(a) = ∏_k [−π_k, π_k] avec
+//! on Z = (box of modes 1..m₀) × ∏_{k>m₀} [−C_k, C_k], C_k = c r^{k−m₀−1}.
+//! Inclusion reduced to m ≥ m₀ modes: a' ∈ f_m(a) + Π_m(a) + ε·cube, Π_m(a) = ∏_k [−π_k, π_k] with
 //!   π_k(a) = |β| k ( Σ_{n=max(1, m+1−k)}^{m} |a_n| C_{n+k} + Σ_{n>m} C_n C_{n+k} ).
-//! Certificat strict (forme S0, W = Z) : g polynôme en coordonnées réduites x = (a − centre)/demi-largeur,
-//!   E(a) = ∇g·f_m − Σ_k |∂_k g| (π_k + ε) > 0 sur Z_m.
-//! Le juge ne fait que prouver (`ok = true`) ; un échec ne conclut rien (règle des trois issues, voir `verdict.rs`).
-//! Le cube de rayon ε contient la boule : un certificat pour le cube vaut pour la boule.
+//! Strict certificate (form S0, W = Z): g polynomial in reduced coordinates x = (a − centre)/half-width,
+//!   E(a) = ∇g·f_m − Σ_k |∂_k g| (π_k + ε) > 0 on Z_m.
+//! The judge only proves (`ok = true`); a failure concludes nothing (three-outcome rule, see `verdict.rs`).
+//! The cube of radius ε contains the ball: a certificate for the cube holds for the ball.
 //!
-//! Recherche (LP, plans coupants) : hors du noyau, dans echelle-g/seuils_ks (façade).
+//! Search (LP, cutting planes): outside the kernel, in the Python front end.
 use crate::arith::{Iv, Num};
 
-/// Paramètres internes (REGLES-CODE §2) : échelles fixes, rendues dans le rapport.
+/// Internal parameters (zero-settings rule): fixed scales, returned in the report.
 #[derive(Clone, Debug)]
 pub struct Regles {
-    /// profondeur maximale de subdivision d'une boîte
+    /// maximum subdivision depth of a box
     pub profondeur: usize,
-    /// nombre maximal de boîtes examinées avant d'abandonner (le juge rend alors « non conclusif »)
+    /// maximum number of boxes examined before giving up (the judge then returns "not conclusive")
     pub budget: usize,
-    /// indices de la somme Σ_n A_n A_{n+k} évalués explicitement dans (Q⁺), avant la queue géométrique
+    /// indices of the sum Σ_n A_n A_{n+k} evaluated explicitly in (Q⁺), before the geometric tail
     pub termes_q: usize,
 }
 impl Regles {
     pub fn defaut() -> Self {
-        // profondeur 30 et budget 3·10⁶ : valeurs du test KS ν = 3/4 (THEORIE-DC-EDP §8.1), qui conclut en < 2 000 boîtes
+        // depth 30 and budget 3·10⁶: values of the KS test ν = 3/4 (THEORIE-DC-EDP §8.1), which concludes in < 2,000 boxes
         Regles { profondeur: 30, budget: 3_000_000, termes_q: 50 }
     }
 }
 
-/// Champ quadratique impair : λ_k (k = 1..), α, β. Toutes les constantes doivent être des doubles exacts.
+/// Odd quadratic field: λ_k (k = 1..), α, β. All constants must be exact doubles.
 #[derive(Clone, Debug)]
 pub struct ChampQuad {
-    /// lam[k − 1] = λ_k, au moins jusqu'au plus grand k demandé
+    /// lam[k − 1] = λ_k, at least up to the largest k requested
     pub lam: Vec<f64>,
     pub alpha: f64,
     pub beta: f64,
 }
 
-/// Ensemble Z à queue contrôlée.
+/// Set Z with a controlled tail.
 #[derive(Clone, Debug)]
 pub struct Queue {
-    /// boîtes des modes 1..m₀
+    /// boxes of modes 1..m₀
     pub boite: Vec<(f64, f64)>,
-    /// C_k = c r^{k − m₀ − 1} pour k > m₀ (c, r dyadiques conseillés : le calcul est alors exact)
+    /// C_k = c r^{k − m₀ − 1} for k > m₀ (dyadic c, r recommended: the computation is then exact)
     pub c: f64,
     pub r: f64,
 }
@@ -55,7 +55,7 @@ impl Queue {
     pub fn ck(&self, k: usize) -> f64 {
         self.c * self.r.powi(k as i32 - self.m0() as i32 - 1)
     }
-    /// bornes de Z_m = P_m Z
+    /// bounds of Z_m = P_m Z
     pub fn bornes(&self, m: usize) -> Vec<(f64, f64)> {
         let mut b = self.boite.clone();
         for k in self.m0() + 1..=m {
@@ -64,16 +64,16 @@ impl Queue {
         }
         b
     }
-    /// borne supérieure (intervalle) de Σ_{n>m} C_n C_{n+k} = C_{m+1} C_{m+1+k} / (1 − r²)
+    /// upper bound (interval) of Σ_{n>m} C_n C_{n+k} = C_{m+1} C_{m+1+k} / (1 − r²)
     fn queue_geo(&self, m: usize, k: usize) -> Iv {
         let n0 = (m + 1).max(self.m0() + 1);
         let num = iv(self.ck(n0)).mul(&iv(self.ck(n0 + k)));
         let den = iv(1.0).sub(&iv(self.r).mul(&iv(self.r)));
-        // division par un intervalle positif : borne supérieure seulement (on majore)
+        // division by a positive interval: upper bound only (we bound from above)
         let hi = (num.hi / den.lo).next_up();
         Iv { lo: 0.0, hi }
     }
-    /// module maximal du mode n sur Z
+    /// maximum modulus of mode n on Z
     fn amax(&self, n: usize) -> f64 {
         if n <= self.m0() {
             let (l, h) = self.boite[n - 1];
@@ -103,7 +103,7 @@ fn mag(x: &Iv) -> f64 {
     x.lo.abs().max(x.hi.abs())
 }
 
-/// Champ de Galerkin f_m sur une boîte (intervalles).
+/// Galerkin field f_m on a box (intervals).
 pub fn champ(ch: &ChampQuad, a: &[Iv]) -> Vec<Iv> {
     let m = a.len();
     (1..=m)
@@ -124,7 +124,7 @@ pub fn champ(ch: &ChampQuad, a: &[Iv]) -> Vec<Iv> {
         .collect()
 }
 
-/// Demi-longueurs π_k (majorées) sur une boîte.
+/// Half-lengths π_k (bounded above) on a box.
 pub fn pis(ch: &ChampQuad, q: &Queue, a: &[Iv]) -> Vec<f64> {
     let m = a.len();
     (1..=m)
@@ -140,8 +140,8 @@ pub fn pis(ch: &ChampQuad, q: &Queue, a: &[Iv]) -> Vec<f64> {
         .collect()
 }
 
-/// (Q⁺) queue entrante pour m₀ < k ≤ kmax : |λ_k| C_k − sup|N_k| > 0 sur Z. Rend la plus petite marge relative
-/// (borne inférieure). Au-delà de kmax : argument à la main (THEORIE-DC-EDP §8.1).
+/// (Q⁺) entering tail for m₀ < k ≤ kmax: |λ_k| C_k − sup|N_k| > 0 on Z. Returns the smallest relative margin
+/// (lower bound). Beyond kmax: argument by hand (THEORIE-DC-EDP §8.1).
 pub fn queue_entrante(ch: &ChampQuad, q: &Queue, kmax: usize, r: &Regles) -> f64 {
     let mut pire = f64::INFINITY;
     for k in q.m0() + 1..=kmax {
@@ -163,7 +163,7 @@ pub fn queue_entrante(ch: &ChampQuad, q: &Queue, kmax: usize, r: &Regles) -> f64
     pire
 }
 
-/// Exposants des monômes de degré ≤ d en m variables (ordre lexicographique fixe, partagé avec la façade).
+/// Exponents of the monomials of degree ≤ d in m variables (fixed lexicographic order, shared with the front end).
 pub fn exposants(m: usize, d: usize) -> Vec<Vec<usize>> {
     fn rec(i: usize, reste: usize, e: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
         if i == e.len() {
@@ -182,7 +182,7 @@ pub fn exposants(m: usize, d: usize) -> Vec<Vec<usize>> {
     out
 }
 
-/// Borne inférieure de E sur une boîte.
+/// Lower bound of E on a box.
 fn borne(
     ch: &ChampQuad,
     q: &Queue,
@@ -195,7 +195,7 @@ fn borne(
 ) -> f64 {
     let m = bx.len();
     let d = ex.iter().map(|e| e.iter().sum::<usize>()).max().unwrap_or(0);
-    // x = (a − centre)/demi-largeur ; 1/hw est exact si hw est dyadique, sinon on l'encadre
+    // x = (a − centre)/half-width; 1/hw is exact if hw is dyadic, otherwise it is enclosed
     let x: Vec<Iv> = (0..m)
         .map(|k| {
             let inv = Iv { lo: (1.0 / hw[k]).next_down(), hi: (1.0 / hw[k]).next_up() };
@@ -244,21 +244,21 @@ fn borne(
     s.sub(&pen).lo
 }
 
-/// Verdict du juge.
+/// Verdict of the judge.
 #[derive(Clone, Debug)]
 pub struct Verdict {
-    /// vrai : E > 0 est prouvé sur tout Z_m
+    /// true: E > 0 is proved on all of Z_m
     pub ok: bool,
-    /// boîtes prouvées
+    /// proved boxes
     pub boites: usize,
-    /// plus petite borne inférieure positive rencontrée (si ok), sinon la borne de la boîte qui a arrêté le juge
+    /// smallest positive lower bound met (if ok), otherwise the bound of the box that stopped the judge
     pub marge: f64,
-    /// centre de la boîte qui a arrêté le juge (vide si ok) : sert de plan coupant à la façade
+    /// centre of the box that stopped the judge (empty if ok): used as a cutting plane by the front end
     pub centre: Vec<f64>,
 }
 
-/// Juge : prouve E(a) = ∇g·f_m − Σ|∂_k g|(π_k + ε) > 0 sur Z_m, par subdivision. On ne coupe que les variables dont g
-/// dépend : les autres n'entrent que par le champ et la queue, et les couper ne resserre rien d'utile.
+/// Judge: proves E(a) = ∇g·f_m − Σ|∂_k g|(π_k + ε) > 0 on Z_m, by subdivision. Only the variables g depends on
+/// are split: the others enter only through the field and the tail, and splitting them tightens nothing useful.
 pub fn juge(ch: &ChampQuad, q: &Queue, m: usize, ex: &[Vec<usize>], coef: &[f64], eps: f64, r: &Regles) -> Verdict {
     let b = q.bornes(m);
     let cen: Vec<f64> = b.iter().map(|&(l, h)| (l + h) / 2.0).collect();
@@ -293,7 +293,7 @@ pub fn juge(ch: &ChampQuad, q: &Queue, m: usize, ex: &[Vec<usize>], coef: &[f64]
     Verdict { ok: true, boites: nb, marge: pire, centre: vec![] }
 }
 
-/// Relève un polynôme de m−1 variables vers m variables (nouvel exposant nul).
+/// Lift a polynomial in m−1 variables to m variables (new exponent zero).
 pub fn relever(ex_old: &[Vec<usize>], c_old: &[f64], ex_new: &[Vec<usize>]) -> Vec<f64> {
     ex_new
         .iter()
