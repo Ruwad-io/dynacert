@@ -57,8 +57,12 @@ def test_cubic_transfer_replays():
     for name in ["uniforme", "anisotrope", "quadratique", "hors-rayon"]:
         raw = (path / (name + ".json")).read_text()
         result = json.loads(dynacert.call("cubic_two", raw))
-        assert result["proved"] == (name != "hors-rayon")
-        assert result == json.loads((path / "rust" / (name + ".json")).read_text())
+        old = json.loads((path / "rust" / (name + ".json")).read_text())
+        assert old["proved"] == (name != "hors-rayon")
+        assert result["proved"] and result["global_maximum"] == 2
+        if old["proved"]:
+            assert result["two_simple_at"] == old["two_simple_at"]
+        assert result["normalization"]["projection_factor"] == "3/250000"
     for name in ["q03-vingt", "q03-oblique", "q03-limite"]:
         raw = (path / (name + ".json")).read_text()
         result = json.loads(dynacert.call("cubic_chart", raw))

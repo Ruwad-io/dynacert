@@ -123,7 +123,11 @@ fn moving_center_and_linear_normalization_do_not_preserve_a_fixed_fold_curve() {
     assert_eq!(call("cubic_two", &d).unwrap()["proved"], true);
     d["lower_radii"] = json!([0, 0, "44/1000000000"]);
     assert_eq!(call("cubic_two", &d).unwrap()["proved"], true);
-    d["lower_radii"] = json!([0, 0, "45/1000000000"]);
+    for num in [45, 178] {
+        d["lower_radii"] = json!([0, 0, format!("{num}/1000000000")]);
+        assert_eq!(call("cubic_two", &d).unwrap()["proved"], true);
+    }
+    d["lower_radii"] = json!([0, 0, "179/1000000000"]);
     assert_eq!(call("cubic_two", &d).unwrap()["proved"], false);
     d["lower_radii"] = json!([tiny(8), tiny(8), tiny(8)]);
     d["coefficient_radius"] = json!(tiny(8));

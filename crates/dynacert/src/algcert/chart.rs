@@ -1,6 +1,7 @@
 //! Inclusion of an affine-parameter cubic family (all 20 coefficients)
 //! in a normalized family (18 nonconstant coefficients), after moving
 //! a simple equilibrium. The target's dynamical conclusions are external.
+mod moving;
 use super::{rational_box, SPoly as Poly};
 use crate::api::{affine_terms, q};
 use crate::graph::{solves, Mat};
@@ -70,6 +71,17 @@ fn binom(n: u32, k: u32) -> u32 {
 }
 
 pub(crate) fn call(d: &Value) -> Result<Value, String> {
+    evaluate(d, false)
+}
+
+pub(crate) fn frame(d: &Value) -> Result<Value, String> {
+    evaluate(d, true)
+}
+
+fn evaluate(d: &Value, moving: bool) -> Result<Value, String> {
+    if !moving && d.get("frame").is_some() {
+        return Err("use cubic_frame for a moving frame".into());
+    }
     let target = &d["target"];
     if target["m"] != 1 {
         return Err("target must have one parameter".into());
@@ -165,8 +177,18 @@ pub(crate) fn call(d: &Value) -> Result<Value, String> {
         }
     }
     let root = displacement < r && lipschitz < 1;
-    Ok(json!({"proved":root && worst<=tol,"root":root,"mapping_bound":displacement.to_string(),
+    let mut out = json!({"proved":root && worst<=tol,"root":root,"mapping_bound":displacement.to_string(),
  "lipschitz":lipschitz.to_string(),"root_radius":r.to_string(),"source_radius":radii,
  "target_radius":tol.to_string(),"worst":worst.to_string(),"shift_bounds":bounds,
- "box":target["box"],"source":{"P":write(&source[0]),"Q":write(&source[1])}}))
+ "box":target["box"],"source":{"P":write(&source[0]),"Q":write(&source[1])}});
+    if moving {
+        out["proved"] = json!(false);
+        if root {
+            if field.iter().zip(&canonical).any(|(a, b)| !a.sub(b).is_zero()) {
+                return Err("moving frame requires matching nominal polynomials".into());
+            }
+            moving::verify(&mut out, &d["frame"], &canonical, &noise, &l, &displacement, &tol)?;
+        }
+    }
+    Ok(out)
 }

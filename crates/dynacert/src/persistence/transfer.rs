@@ -9,9 +9,15 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 mod discover;
+#[path = "transfer/graph.rs"]
+mod inference;
 
 pub(crate) fn discover(d: &Value) -> Result<Value, String> {
     discover::run(d)
+}
+
+pub(crate) fn infer_graph(d: &Value) -> Result<Value, String> {
+    inference::run(d)
 }
 
 const SCOPE: &str = "two_sided_orbits_in_boxes";

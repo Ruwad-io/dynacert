@@ -156,3 +156,94 @@ pub(crate) fn cyclicity(d: &Value) -> Result<Value, String> {
         "minimum_cyclicity":u8::from(all),"maximum_cyclicity":u8::from(any),
         "resonance_attained":any,"resonant_everywhere":all}))
 }
+/// Independent splittings for a single base field. The prefix signs give
+/// a lower bound, never a four-break upper bound. See h3-ruptures-mixtes.
+pub(crate) fn breaks(d: &Value) -> Result<Value, String> {
+    if d.as_object().ok_or("object expected")?.len() != 1 {
+        return Err("polycycle_breaks expects only speeds".into());
+    }
+    let [a, b, d0, u, v, w]: [R; 6] = d["speeds"]
+        .as_array()
+        .filter(|x| x.len() == 6)
+        .ok_or("expected [A,B,D,U,V,W]")?
+        .iter()
+        .map(q)
+        .collect::<Result<Vec<_>, _>>()?
+        .try_into()
+        .unwrap();
+    let c = a.clone() + &d0 - &b;
+    let z = u.clone() + &v - &w;
+    if [&a, &b, &c, &d0, &u, &v, &w, &z].iter().any(|x| *x <= &0) {
+        return Ok(json!({"proved":false,"reason":"corner orientation"}));
+    }
+    let factors = [b.clone() / &v, z / &c, d0.clone() / &w, u.clone() / &a];
+    let product: R = factors.iter().cloned().product();
+    let resonant = product == 1;
+    let alpha = R::from(1) + a.clone() * &v / &u / &b;
+    let beta = a.clone() / &u + d0.clone() / &w;
+    let sign = |x: R| {
+        if x > 0 {
+            1i32
+        } else if x < 0 {
+            -1
+        } else {
+            0
+        }
+    };
+    // At resonance K = (alpha-beta) log(BD/(AC)). No log rounding.
+    let drift = sign(alpha - beta) * sign(b.clone() * d0 - a.clone() * &c);
+    let zero_traces = factors.iter().all(|r| r == &1);
+    let mut best = 0;
+    let mut witness = Value::Null;
+    for start in 0..4 {
+        let mut p = R::from(1);
+        let prefix: Vec<_> = (0..4)
+            .map(|k| {
+                p *= &factors[(start + k) % 4];
+                p.clone()
+            })
+            .collect();
+        for first in [-1, 1] {
+            if !resonant && first != sign(R::from(1) - &product) {
+                continue;
+            }
+            let mut signs = vec![];
+            if resonant {
+                // Both drift signs occur arbitrarily close on the
+                // resonant hypersurface at an identity return.
+                signs.push(if drift == 0 { -first } else { drift });
+            }
+            signs.push(first);
+            let mut vary_v = 0;
+            for k in (0..3).rev() {
+                let mut s = sign(R::from(1) - &prefix[k]);
+                if k == 1 && s == 0 && start == 0 && resonant && drift != 0 && b != c {
+                    // On the resonant surface sign d(p2)/dV at p2=1 is sign(B-C).
+                    s = -*signs.last().unwrap();
+                    vary_v = -s * sign(b.clone() - &c);
+                }
+                if s != 0 {
+                    signs.push(s);
+                }
+            }
+            signs.push(-*signs.last().unwrap());
+            let n = signs.windows(2).filter(|v| v[0] != v[1]).count();
+            if n > best {
+                best = n;
+                witness = json!({"start":(["bottom_right","top_right","top_left","bottom_left"][start]),
+                "prefix_products":prefix.iter().map(ToString::to_string).collect::<Vec<_>>(),
+                "signs_outer_to_inner":signs,"sign_after_ratio_choice":first,"resonant_v_direction":vary_v});
+            }
+        }
+    }
+    if zero_traces {
+        // After a quarter turn if necessary, the explicit resonant
+        // approach in h3-ruptures-mixtes has prefixes below, above, below.
+        best = 5;
+        witness = json!({"zero_trace_arc":true,"quarter_turn":b<a,"signs_outer_to_inner":[1,-1,1,-1,1,-1]});
+    }
+    Ok(json!({"proved":true,"scope":"local_cyclicity_at_invariant_square",
+        "ratio_product":product.to_string(),"resonant_drift_sign":if resonant{json!(drift)}else{Value::Null},
+        "seven_parameter_one_break_cyclicity":if resonant{2}else{1},
+        "full_cubic_four_breaks_lower":best,"witness":witness}))
+}

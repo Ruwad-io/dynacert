@@ -6,7 +6,12 @@ use super::{names_json, poly_json, q_str, verdict_json, SPoly};
 use crate::input::q;
 use serde_json::{json, Value};
 
+mod basis;
 mod discover;
+
+pub(crate) fn basis(d: &Value) -> Result<Value, String> {
+    basis::run(d)
+}
 
 pub(crate) fn discover(d: &Value) -> Result<Value, String> {
     discover::run(d)
@@ -127,26 +132,36 @@ impl Domain {
     }
 }
 
-fn inputs(d: &Value) -> Result<(Domain, Vec<SPoly>, SPoly), String> {
-    let vars = names_json(d, "vars")?;
+fn identifiers(d: &Value, key: &str) -> Result<Vec<String>, String> {
+    let vars = names_json(d, key)?;
     for (i, name) in vars.iter().enumerate() {
         if name.is_empty()
             || name.as_bytes()[0].is_ascii_digit()
             || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
             || vars[..i].contains(name)
         {
-            return Err("vars: distinct polynomial identifiers expected".into());
+            return Err(format!("{key}: distinct polynomial identifiers expected"));
         }
     }
+    Ok(vars)
+}
+
+fn domain_and_f(d: &Value) -> Result<(Domain, SPoly), String> {
+    let vars = identifiers(d, "vars")?;
     let mut g = vec![SPoly::one(vars.len())];
     g.extend(list(&d["inequalities"], &vars, "inequalities")?);
     let e = list(&d["equalities"], &vars, "equalities")?;
-    let h = list(&d["h"], &vars, "h")?;
+    let f = poly(&d["f"], &vars)?;
+    Ok((Domain { vars, g, e }, f))
+}
+
+fn inputs(d: &Value) -> Result<(Domain, Vec<SPoly>, SPoly), String> {
+    let (domain, f) = domain_and_f(d)?;
+    let h = list(&d["h"], &domain.vars, "h")?;
     if h.is_empty() {
         return Err("h: nonempty vector expected".into());
     }
-    let f = poly(&d["f"], &vars)?;
-    Ok((Domain { vars, g, e }, h, f))
+    Ok((domain, h, f))
 }
 
 fn difference(sigma: &SPoly, f: &SPoly, h: &[SPoly], a: &Matrix) -> SPoly {

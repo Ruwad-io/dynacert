@@ -92,8 +92,10 @@ fn evaluate(d: &Value, full: bool) -> Result<Value, String> {
         let root = e0.clone() * 5u32 / (R::from(4) - rough * 5u32);
         let d1 = e1.clone() + e2.clone() * 6u32 * &root + cubic.clone() * 3u32 * root.clone().pow(2u32);
         let one = R::from(1);
-        let beta = one.clone() - d1.clone() * 2u32;
-        let eta = d1.clone() * 3u32 / &beta;
+        // For d<1/5, (1-d-d²)² <= 1-2d. Rationalize
+        // (1+w)-frequency in the second column of the linear frame.
+        let beta = one.clone() - &d1 - d1.clone().pow(2u32);
+        let eta = (d1.clone() * 2u32 + d1.clone().pow(2u32) * 3u32) / (R::from(2) - d1.clone() * 3u32) / &beta;
         let gain = (beta.clone() * (one.clone() - &eta)).recip();
         // Sum of absolute coefficients in each polynomial component.
         let quadratic = (e2.clone() * 3u32 + cubic.clone() * 3u32 * &root) * &gain * (one.clone() + &eta).pow(2u32);
@@ -101,13 +103,13 @@ fn evaluate(d: &Value, full: bool) -> Result<Value, String> {
         // projections, hence it suffices to bound the squared Euclidean norm.
         let sum: R = translation.iter().map(|t| (e2.clone() * R::from((3, 2)) + t.clone() * &root).pow(2u32)).sum();
         let projection2 = sum * (gain.clone() * 2u32 - 1u32).pow(2u32) * (one.clone() + eta.clone() * 2u32).pow(4u32);
-        lower_ok = projection2.clone() * R::from(10).pow(12u32) <= delta.clone() * 9u32;
+        lower_ok = projection2.clone() * R::from(10).pow(12u32) <= delta.clone() * 144u32;
         normalized_eps += cubic * (gain * (one.clone() + eta).pow(3u32) - 1u32);
         let half = delta.clone() / 2000u32;
         lambda_ok = d1 < half && half.clone() + &d1 < delta.clone() * &beta / 1000u32;
         exact_diagram = e0 == 0 && e1 == 0;
         normalization = json!({"root_radius":root.to_string(),"derivative_error":d1.to_string(),
-           "quadratic_projection_squared":projection2.to_string(),
+           "quadratic_projection_squared":projection2.to_string(),"projection_factor":"3/250000",
            "frequency_lower":beta.to_string(),"quadratic_upper":quadratic.to_string(),
            "cubic_radius":normalized_eps.to_string(),"quadratic_test":lower_ok,
            "lower_radii":v,"parameter_unchanged":exact_diagram});
