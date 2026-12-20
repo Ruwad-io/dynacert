@@ -828,7 +828,7 @@ fn zeros_upper(g: &P, lo: &Rational, hi: &Rational, pbox: &BoxDomain, r: &Rules)
 /// Theorem EX-2-I (THEORIE-EX §4): under the index hypothesis (I) on hole `j`, at most 1 + (h − 1) + N_ℓ periodic
 /// orbits avoid the holes, N_ℓ = zeros of V on a ray from the centre of H_j, outside the open holes. The 2n axis
 /// rays are tried; the smallest bound is kept (the theorem holds for every ray).
-pub fn index_bound(v: &P, pb: &Problem, holes: &[BoxDomain], j: usize, r: &Rules) -> Value {
+pub fn index_bound(v: &P, pb: &Problem, holes: &[BoxDomain], j: usize, with_eq: &[usize], r: &Rules) -> Value {
     let n = pb.n;
     let h1 = &holes[j];
     let c: Vec<Rational> = h1.iter().map(|(a, b)| Rational::from(a + b) / 2).collect();
@@ -887,8 +887,11 @@ pub fn index_bound(v: &P, pb: &Problem, holes: &[BoxDomain], j: usize, r: &Rules
     }
     let (nl, ray) = best.unwrap();
     let h = holes.len();
-    json!({"theorem": "EX-2-I", "index_hole": j, "n_ray": nl, "ray": ray, "bound": 1 + (h - 1) + nl,
-           "hypothesis": format!("(I) for every q in the box: the equilibria of positive index lie in the interior of hole {j} with total index +1, all other equilibria have index -1 (not checked by this module)")})
+    // a hole known to hold an equilibrium (of index −1 under (I)) never lies between two cycles (THEORIE-EX EX-2-I)
+    let k = with_eq.iter().filter(|&&i| i != j && i < h).count();
+    json!({"theorem": "EX-2-I", "index_hole": j, "holes_with_equilibrium": with_eq, "n_ray": nl, "ray": ray,
+           "bound": 1 + (h - 1 - k) + nl,
+           "hypothesis": format!("(I) for every q in the box: the equilibria of positive index lie in the interior of hole {j} with total index +1, all other equilibria have index -1 (not checked by this module); the holes listed in holes_with_equilibrium contain an equilibrium (not checked either)")})
 }
 
 /// JSON entry: {"problem": problem/1, "holes": [[[lo, hi] × n], …], "box": optional sub-box}. The keys of the
@@ -958,7 +961,7 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
                     out["multiplicity"] = json!(false);
                     if let (Some(j), true) = (index_hole, kappa < 0) {
                         let vv = read_polynomial(&rep["V"], pb.n, pb.m)?;
-                        out["index_bound"] = index_bound(&vv, &pb, &holes, j, &r);
+                        out["index_bound"] = index_bound(&vv, &pb, &holes, j, &holes_with_eq(d)?, &r);
                     }
                     return Ok(out);
                 }
@@ -995,6 +998,18 @@ fn index_hole(d: &Value, pb: &Problem, holes: &[BoxDomain]) -> Result<Option<usi
     }
 }
 
+/// Optional "holes_with_equilibrium": holes that the caller certifies to contain an equilibrium (EX-2-I).
+fn holes_with_eq(d: &Value) -> Result<Vec<usize>, String> {
+    match &d["holes_with_equilibrium"] {
+        Value::Null => Ok(vec![]),
+        Value::Array(a) => a
+            .iter()
+            .map(|x| x.as_u64().map(|k| k as usize).ok_or("holes_with_equilibrium: hole numbers expected".to_string()))
+            .collect(),
+        _ => Err("holes_with_equilibrium: list of hole numbers expected".into()),
+    }
+}
+
 /// Judge only: check a given certificate {"problem", "holes", "kappa", "V"} (no LP).
 pub fn judge_json(d: &Value) -> Result<Value, String> {
     let pb = read_problem_and_box(d)?;
@@ -1026,7 +1041,7 @@ pub fn judge_json(d: &Value) -> Result<Value, String> {
     let mut out =
         json!({"outcome": if ok { "proved" } else { "not_concluded" }, "pieces": res, "D": dd, "r0": r0.to_string()});
     if let (Some(j), true) = (index_hole(d, &pb, &holes)?, ok && kappa.cmp0() == std::cmp::Ordering::Less) {
-        out["index_bound"] = index_bound(&v, &pb, &holes, j, &r);
+        out["index_bound"] = index_bound(&v, &pb, &holes, j, &holes_with_eq(d)?, &r);
     }
     Ok(out)
 }

@@ -109,3 +109,15 @@ fn index_hole_is_refused_outside_the_plane() {
     let d = json!({"problem": theoreme_c(), "holes": [], "kappa": "-1", "V": v_theoreme_c(), "index_hole": 0});
     assert!(dynacert::api::call("exclusion_judge", &d).is_err());
 }
+
+#[test]
+fn a_hole_with_an_equilibrium_is_not_charged() {
+    // EX-2-I: a second hole declared to hold an equilibrium cannot sit between two cycles: bound 1 + 0 + N
+    let holes = json!([[["-1/16", "1/16"], ["-1/16", "1/16"]], [["2", "3"], ["2", "3"]]]);
+    let d = json!({"problem": theoreme_c(), "holes": holes, "kappa": "-1", "V": v_theoreme_c(), "index_hole": 0});
+    let r = dynacert::api::call("exclusion_judge", &d).unwrap();
+    assert_eq!(r["index_bound"]["bound"], 3);
+    let mut d2 = d.clone();
+    d2["holes_with_equilibrium"] = json!([1]);
+    assert_eq!(dynacert::api::call("exclusion_judge", &d2).unwrap()["index_bound"]["bound"], 2);
+}
