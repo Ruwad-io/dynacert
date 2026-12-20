@@ -1,0 +1,636 @@
+//! Invariant cone field over a cell cover, time-τ version (THEORIE-SH §2 ter, Lemma SH-Kτ).
+//!
+//! Planes are read by their normal n in the chart n = (1, s, t). Over the time-τ graph of `sh_cells` (edge i → j when
+//! φ_τ(C_i) meets C_j), each cell gets a box B_i of (s, t). Ψ(x) = Dφ_τ(x)^{−T} maps normals; it is enclosed once per
+//! cell by integrating the adjoint system ẋ = X, Ψ̇ = −A(x)ᵀΨ, Ψ(0) = I (dimension 12, Lohner sets of `flow`).
+//! Certificate: (Kτ1) for every edge i → j (loops included), the projective image of B_i by every Ψ ∈ [Ψ_i] lies in
+//! B_j; (Kτ2) the first normal component stays away from 0 on [0, τ] (tube enclosures). The boxes are found by a
+//! heuristic (contracting rounds, then an increasing fixed point); the final check is independent of the search.
+use crate::algebra::{self as al, P};
+use crate::arith::{Iv, Num};
+use crate::flow::{integrate_, Issue as FIssue, Set};
+use crate::sh_cells::{build_graph_tau, field_iv, parse_field, Cell, Grid};
+use rayon::prelude::*;
+use rug::Rational;
+use serde_json::{json, Value};
+
+/// Fixed settings (one value, one reason).
+#[derive(Clone, Debug)]
+pub struct Rules {
+    /// subdivision of a box (k × k pieces) in the projective image: limits the interval wrapping
+    pub split: usize,
+    /// contracting rounds (replace B_j by the hull of its images) before the increasing fixed point
+    pub rounds: usize,
+    /// cap on the increasing fixed point (passes over the worklist)
+    pub max_passes: usize,
+    /// a box wider than this has left any useful cone: failure
+    pub max_width: f64,
+    /// relative widening of an updated box, so that the increasing iteration ends in finitely many steps
+    pub widen: f64,
+}
+
+impl Rules {
+    pub fn standard() -> Self {
+        Rules { split: 4, rounds: 30, max_passes: 200, max_width: 50.0, widen: 1e-3 }
+    }
+}
+
+pub type Bx = [Iv; 2];
+
+/// Lift a 3-variable polynomial to `n` variables (the first three).
+fn lift(p: &P, n: usize) -> P {
+    let mut r = al::constant(n, Rational::new());
+    let d = &p.deg;
+    let total: usize = d.iter().map(|k| k + 1).product();
+    for k in 0..total {
+        let c = &p.c[k];
+        if c.cmp0() == std::cmp::Ordering::Equal {
+            continue;
+        }
+        // multi-index of k in the dense layout (last variable fastest)
+        let mut e = [0usize; 3];
+        let mut q = k;
+        for i in (0..3).rev() {
+            e[i] = q % (d[i] + 1);
+            q /= d[i] + 1;
+        }
+        let mut m = al::constant(n, c.clone());
+        for (i, &ei) in e.iter().enumerate() {
+            for _ in 0..ei {
+                m = al::product_(&m, &al::variable(n, i));
+            }
+        }
+        r = al::sum_(&r, &m);
+    }
+    al::compact(&r)
+}
+
+/// Adjoint system in 12 variables, read in the chart n = M n_c (rows of M⁻¹ given, exact): (x, Ψ_c) with
+/// Ψ_c = M⁻¹ Dφ^{−T} M, Ψ̇_c = −(M⁻¹ A(x)ᵀ M) Ψ_c, variable 3 + 3m + l for Ψ_c[m][l]. Identity rows: the plain adjoint.
+pub fn adjoint_field_chart(field: &[P], minv: &[[Rational; 3]; 3]) -> Option<Vec<P>> {
+    let n = 12;
+    let m = inverse3(minv)?;
+    let x: Vec<P> = field.iter().map(|p| lift(p, n)).collect();
+    // A[a][b] = ∂_b X_a ; Aᵀ[b][a] = A[a][b]
+    let a: Vec<Vec<P>> = (0..3).map(|i| (0..3).map(|j| al::derivative(&x[i], j)).collect()).collect();
+    // Bm = M⁻¹ Aᵀ M : Bm[k][m] = Σ_{p,q} minv[k][p] A[q][p] m[q][m]
+    let zero = || al::constant(n, Rational::new());
+    let mut bm: Vec<Vec<P>> =
+        vec![vec![zero(), zero(), zero()], vec![zero(), zero(), zero()], vec![zero(), zero(), zero()]];
+    for (k, row) in bm.iter_mut().enumerate() {
+        for (mm, cell) in row.iter_mut().enumerate() {
+            let mut acc = zero();
+            for p in 0..3 {
+                for q in 0..3 {
+                    let c = Rational::from(&minv[k][p] * &m[q][mm]);
+                    if c.cmp0() != std::cmp::Ordering::Equal {
+                        acc = al::sum_(&acc, &al::scale(&a[q][p], &c));
+                    }
+                }
+            }
+            *cell = al::compact(&acc);
+        }
+    }
+    let mut out = x.clone();
+    for k in 0..3 {
+        for l in 0..3 {
+            let mut s = zero();
+            for (mm, bkm) in bm[k].iter().enumerate() {
+                s = al::sum_(&s, &al::product_(bkm, &al::variable(n, 3 + 3 * mm + l)));
+            }
+            out.push(al::compact(&al::scale(&s, &Rational::from(-1))));
+        }
+    }
+    Some(out)
+}
+
+/// Plain adjoint (identity chart).
+pub fn adjoint_field(field: &[P]) -> Vec<P> {
+    let id: [[Rational; 3]; 3] = std::array::from_fn(|i| std::array::from_fn(|j| Rational::from((i == j) as i32)));
+    adjoint_field_chart(field, &id).unwrap()
+}
+
+/// Exact inverse of a rational 3 × 3 matrix.
+pub fn inverse3(a: &[[Rational; 3]; 3]) -> Option<[[Rational; 3]; 3]> {
+    let cof = |i: usize, j: usize| {
+        let (i1, i2, j1, j2) = ((i + 1) % 3, (i + 2) % 3, (j + 1) % 3, (j + 2) % 3);
+        Rational::from(&a[i1][j1] * &a[i2][j2]) - Rational::from(&a[i1][j2] * &a[i2][j1])
+    };
+    let det: Rational = (0..3).map(|j| &a[0][j] * cof(0, j)).sum();
+    if det.cmp0() == std::cmp::Ordering::Equal {
+        return None;
+    }
+    Some(std::array::from_fn(|i| std::array::from_fn(|j| cof(j, i) / &det)))
+}
+
+fn hull_of(set: &Set) -> Vec<Iv> {
+    match set {
+        Set::BoxDomain(u) => u.clone(),
+        Set::Doubleton { center, b, r } => (0..center.len())
+            .map(|k| (0..r.len()).fold(center[k], |acc, j| acc.add(&Iv { lo: b[k][j], hi: b[k][j] }.mul(&r[j]))))
+            .collect(),
+    }
+}
+
+/// Per cell: enclosure of Ψ at time τ and of Ψ over [0, τ] (row-major 3 × 3); None if the integration fails.
+pub struct CellPsi {
+    pub end: [Iv; 9],
+    pub tube: [Iv; 9],
+    /// affine Lohner form of Ψ at time τ: Ψ_q = c_q + Σ_j b_q[j] r_j (q = 3k + l), keeps the correlations
+    pub aff: Option<Aff>,
+}
+
+pub struct Aff {
+    pub c: [Iv; 9],
+    pub b: Vec<[f64; 12]>,
+    pub r: [Iv; 12],
+}
+
+const Z: Iv = Iv { lo: 0.0, hi: 0.0 };
+
+/// Affine form in r: value = cst + Σ coef_j r_j.
+#[derive(Clone, Copy)]
+struct Lin {
+    cst: Iv,
+    coef: [Iv; 12],
+}
+
+impl Lin {
+    fn axpy(&self, a: &Iv, o: &Lin) -> Lin {
+        let mut coef = self.coef;
+        for j in 0..12 {
+            coef[j] = coef[j].add(&a.mul(&o.coef[j]));
+        }
+        Lin { cst: self.cst.add(&a.mul(&o.cst)), coef }
+    }
+    fn eval(&self, r: &[Iv; 12]) -> Iv {
+        (0..12).fold(self.cst, |acc, j| acc.add(&self.coef[j].mul(&r[j])))
+    }
+}
+
+pub fn enclose_psi(adj: &crate::flow::Field, b: &[(Rational, Rational)], tau: &Iv) -> Option<CellPsi> {
+    let x0: Vec<Iv> = b.iter().map(|(a, z)| Iv { lo: Iv::from_q(a).lo, hi: Iv::from_q(z).hi }).collect();
+    let mut center: Vec<Iv> = x0.iter().map(|v| Iv { lo: 0.5 * (v.lo + v.hi), hi: 0.5 * (v.lo + v.hi) }).collect();
+    let mut r: Vec<Iv> = x0.iter().zip(&center).map(|(v, c)| v.sub(c)).collect();
+    for m in 0..3 {
+        for l in 0..3 {
+            let v = if m == l { 1.0 } else { 0.0 };
+            center.push(Iv { lo: v, hi: v });
+            r.push(Iv { lo: 0.0, hi: 0.0 });
+        }
+    }
+    let eye: Vec<Vec<f64>> = (0..12).map(|i| (0..12).map(|j| if i == j { 1.0 } else { 0.0 }).collect()).collect();
+    match integrate_(adj, &Set::Doubleton { center, b: eye, r }, tau, false) {
+        FIssue::Proved(e) => {
+            let u = hull_of(&e.end_);
+            let mut end = [Iv { lo: 0.0, hi: 0.0 }; 9];
+            let mut tube = [Iv { lo: 0.0, hi: 0.0 }; 9];
+            end.copy_from_slice(&u[3..12]);
+            tube.copy_from_slice(&u[3..12]);
+            for (bx, _) in &e.tubes {
+                for k in 0..9 {
+                    tube[k] = Iv { lo: tube[k].lo.min(bx[3 + k].lo), hi: tube[k].hi.max(bx[3 + k].hi) };
+                }
+            }
+            // Ψ(0) = I is in every tube; make sure
+            for k in [0, 4, 8] {
+                tube[k] = Iv { lo: tube[k].lo.min(1.0), hi: tube[k].hi.max(1.0) };
+            }
+            let aff = match e.end_ {
+                Set::Doubleton { center, b, r } => {
+                    let mut c = [Z; 9];
+                    let mut rr = [Z; 12];
+                    let mut bb = vec![[0.0; 12]; 9];
+                    for q in 0..9 {
+                        c[q] = center[3 + q];
+                        for j in 0..12 {
+                            bb[q][j] = b[3 + q][j];
+                        }
+                    }
+                    rr.copy_from_slice(&r[..12]);
+                    Some(Aff { c, b: bb, r: rr })
+                }
+                Set::BoxDomain(_) => None,
+            };
+            Some(CellPsi { end, tube, aff })
+        }
+        FIssue::NotConcluded(_) => None,
+    }
+}
+
+/// Chart n = M(1, s, t): given the rows of M⁻¹ (rational, exact), Ψ is read as M⁻¹ Ψ M (interval enclosure).
+pub struct Chart {
+    pub minv: [Iv; 9],
+    pub m: [Iv; 9],
+}
+
+impl Chart {
+    pub fn from_rows(rows: &[[Rational; 3]; 3]) -> Option<Chart> {
+        let e = |i: usize, j: usize| rows[i][j].clone();
+        let cof = |i: usize, j: usize| {
+            let (i1, i2, j1, j2) = ((i + 1) % 3, (i + 2) % 3, (j + 1) % 3, (j + 2) % 3);
+            e(i1, j1) * e(i2, j2) - e(i1, j2) * e(i2, j1)
+        };
+        let det: Rational = (0..3).map(|j| e(0, j) * cof(0, j)).sum();
+        if det.cmp0() == std::cmp::Ordering::Equal {
+            return None;
+        }
+        let mut minv = [Iv { lo: 0.0, hi: 0.0 }; 9];
+        let mut m = [Iv { lo: 0.0, hi: 0.0 }; 9];
+        for i in 0..3 {
+            for j in 0..3 {
+                minv[3 * i + j] = Iv::from_q(&e(i, j));
+                m[3 * i + j] = Iv::from_q(&(cof(j, i) / &det));
+            }
+        }
+        Some(Chart { minv, m })
+    }
+    fn mul(a: &[Iv; 9], b: &[Iv; 9]) -> [Iv; 9] {
+        let mut c = [Iv { lo: 0.0, hi: 0.0 }; 9];
+        for i in 0..3 {
+            for j in 0..3 {
+                c[3 * i + j] = (0..3).fold(Iv { lo: 0.0, hi: 0.0 }, |acc, k| acc.add(&a[3 * i + k].mul(&b[3 * k + j])));
+            }
+        }
+        c
+    }
+    pub fn read(&self, psi: &[Iv; 9]) -> [Iv; 9] {
+        Chart::mul(&Chart::mul(&self.minv, psi), &self.m)
+    }
+}
+
+/// Rigorous interval quotient a / b with 0 ∉ b.
+fn div(a: &Iv, b: &Iv) -> Option<Iv> {
+    if !(b.lo > 0.0 || b.hi < 0.0) {
+        return None;
+    }
+    let q = [a.lo / b.lo, a.lo / b.hi, a.hi / b.lo, a.hi / b.hi];
+    let lo = q.iter().cloned().fold(f64::INFINITY, f64::min).next_down();
+    let hi = q.iter().cloned().fold(f64::NEG_INFINITY, f64::max).next_up();
+    if lo.is_finite() && hi.is_finite() {
+        Some(Iv { lo, hi })
+    } else {
+        None
+    }
+}
+
+fn hull2(a: &Bx, b: &Bx) -> Bx {
+    [
+        Iv { lo: a[0].lo.min(b[0].lo), hi: a[0].hi.max(b[0].hi) },
+        Iv { lo: a[1].lo.min(b[1].lo), hi: a[1].hi.max(b[1].hi) },
+    ]
+}
+
+fn inside(a: &Bx, b: &Bx) -> bool {
+    (0..2).all(|k| b[k].lo <= a[k].lo && a[k].hi <= b[k].hi)
+}
+
+/// Pieces of a box (k × k).
+fn pieces(b: &Bx, k: usize) -> Vec<Bx> {
+    let cut = |v: &Iv, i: usize| {
+        let w = (v.hi - v.lo) / k as f64;
+        let lo = if i == 0 { v.lo } else { v.lo + w * i as f64 };
+        let hi = if i + 1 == k { v.hi } else { v.lo + w * (i + 1) as f64 };
+        Iv { lo: lo.next_down().max(v.lo), hi: hi.next_up().min(v.hi) }
+    };
+    let mut out = vec![];
+    for i in 0..k {
+        for j in 0..k {
+            out.push([cut(&b[0], i), cut(&b[1], j)]);
+        }
+    }
+    out
+}
+
+/// First normal component n₀ = Ψ₀₀ + Ψ₀₁ s + Ψ₀₂ t on the box (chart validity).
+fn n0(psi: &[Iv; 9], b: &Bx) -> Iv {
+    psi[0].add(&psi[1].mul(&b[0])).add(&psi[2].mul(&b[1]))
+}
+
+/// Projective image in the chart, from the affine Lohner form when present (centred quotients: s' = s₀ + (n₁ − s₀n₀)/n₀,
+/// the numerator kept affine in r so that its cancellations survive); otherwise from the interval matrix.
+pub fn image_cell(cp: &CellPsi, chart: &Chart, b: &Bx, split: usize) -> Option<Bx> {
+    // both enclosures are rigorous: keep their intersection (or the one that exists)
+    let m = image(&cp.end, b, split);
+    let a = image_affine(cp, chart, b, split);
+    match (m, a) {
+        (Some(x), Some(y)) => Some([
+            Iv { lo: x[0].lo.max(y[0].lo), hi: x[0].hi.min(y[0].hi) },
+            Iv { lo: x[1].lo.max(y[1].lo), hi: x[1].hi.min(y[1].hi) },
+        ]),
+        (x, y) => x.or(y),
+    }
+}
+
+fn image_affine(cp: &CellPsi, chart: &Chart, b: &Bx, split: usize) -> Option<Bx> {
+    let a = cp.aff.as_ref()?;
+    let mut out: Option<Bx> = None;
+    for p in pieces(b, split) {
+        let v = [Iv { lo: 1.0, hi: 1.0 }, p[0], p[1]];
+        // w = M v
+        let w: Vec<Iv> = (0..3).map(|k| (0..3).fold(Z, |acc, l| acc.add(&chart.m[3 * k + l].mul(&v[l])))).collect();
+        // n_k = Σ_l Ψ_{kl} w_l, affine in r
+        let nk: Vec<Lin> = (0..3)
+            .map(|k| {
+                let mut lin = Lin { cst: Z, coef: [Z; 12] };
+                for l in 0..3 {
+                    let q = 3 * k + l;
+                    lin.cst = lin.cst.add(&a.c[q].mul(&w[l]));
+                    for j in 0..12 {
+                        lin.coef[j] = lin.coef[j].add(&Iv { lo: a.b[q][j], hi: a.b[q][j] }.mul(&w[l]));
+                    }
+                }
+                lin
+            })
+            .collect();
+        // n' = M⁻¹ n
+        let np: Vec<Lin> = (0..3)
+            .map(|row| (0..3).fold(Lin { cst: Z, coef: [Z; 12] }, |acc, k| acc.axpy(&chart.minv[3 * row + k], &nk[k])))
+            .collect();
+        let n0 = np[0].eval(&a.r);
+        let mid = |v: &Iv| 0.5 * (v.lo + v.hi);
+        let mut q = [Z; 2];
+        for c in 0..2 {
+            let nc = np[c + 1].eval(&a.r);
+            let s0 = mid(&nc) / mid(&n0);
+            if !s0.is_finite() {
+                return None;
+            }
+            let num = np[c + 1].axpy(&Iv { lo: -s0, hi: -s0 }, &np[0]).eval(&a.r);
+            let d = div(&num, &n0)?;
+            q[c] = Iv { lo: s0, hi: s0 }.add(&d);
+        }
+        out = Some(match out {
+            None => q,
+            Some(o) => hull2(&o, &q),
+        });
+    }
+    out
+}
+
+/// Projective image of a box by every Ψ in the interval matrix; None if it leaves the chart.
+pub fn image(psi: &[Iv; 9], b: &Bx, split: usize) -> Option<Bx> {
+    let mut out: Option<Bx> = None;
+    for p in pieces(b, split) {
+        let n: Vec<Iv> =
+            (0..3).map(|r| psi[3 * r].add(&psi[3 * r + 1].mul(&p[0])).add(&psi[3 * r + 2].mul(&p[1]))).collect();
+        let s = div(&n[1], &n[0])?;
+        let t = div(&n[2], &n[0])?;
+        let q = [s, t];
+        out = Some(match out {
+            None => q,
+            Some(o) => hull2(&o, &q),
+        });
+    }
+    out
+}
+
+fn width(b: &Bx) -> f64 {
+    (b[0].hi - b[0].lo).max(b[1].hi - b[1].lo)
+}
+
+fn widen(b: &Bx, rel: f64) -> Bx {
+    let e = |v: &Iv| {
+        let w = rel * (v.hi - v.lo).max(1e-9);
+        Iv { lo: v.lo - w, hi: v.hi + w }
+    };
+    [e(&b[0]), e(&b[1])]
+}
+
+/// Search and check. Returns the boxes (None on failure) and a report.
+pub fn cones(
+    field: &[P],
+    grid: &Grid,
+    cells: Vec<Cell>,
+    tau: &Rational,
+    start: &Bx,
+    minv: &[[Rational; 3]; 3],
+    r: &Rules,
+) -> (Option<Vec<Bx>>, Value) {
+    let id: [[Rational; 3]; 3] = std::array::from_fn(|i| std::array::from_fn(|j| Rational::from((i == j) as i32)));
+    let chart = &Chart::from_rows(&id).unwrap();
+    let t0 = std::time::Instant::now();
+    let (g, failed_graph) = build_graph_tau(grid, cells, field, tau);
+    let n = g.cells.len();
+    if failed_graph > 0 {
+        return (None, json!({"verdict": "graph enclosure failed", "failed": failed_graph}));
+    }
+    let Some(adjp) = adjoint_field_chart(field, minv) else {
+        return (None, json!({"verdict": "chart matrix singular"}));
+    };
+    let adj = field_iv(&adjp);
+    let dur = Iv::from_q(tau);
+    let psi: Vec<Option<CellPsi>> = g.cells.par_iter().map(|c| enclose_psi(&adj, &grid.cell_box(c), &dur)).collect();
+    let failed_psi = psi.iter().filter(|p| p.is_none()).count();
+    let t_psi = t0.elapsed().as_secs_f64();
+    if failed_psi > 0 {
+        return (None, json!({"verdict": "adjoint enclosure failed", "failed": failed_psi, "cells": n}));
+    }
+    let psi: Vec<CellPsi> = psi.into_iter().map(|p| p.unwrap()).collect();
+    let mut pred: Vec<Vec<usize>> = vec![vec![]; n];
+    for (i, s) in g.succ.iter().enumerate() {
+        for &j in s {
+            pred[j].push(i);
+        }
+        if g.has_loop[i] {
+            pred[i].push(i);
+        }
+    }
+    // contracting rounds: B_j ← hull of the images of the predecessors (start box if none or out of chart)
+    let mut b: Vec<Bx> = vec![*start; n];
+    let mut round_fail = vec![];
+    for _ in 0..r.rounds {
+        let img: Vec<Option<Bx>> = (0..n).into_par_iter().map(|i| image_cell(&psi[i], chart, &b[i], r.split)).collect();
+        round_fail.push(img.iter().filter(|q| q.is_none()).count());
+        b = (0..n)
+            .into_par_iter()
+            .map(|j| {
+                let mut h: Option<Bx> = None;
+                for &i in &pred[j] {
+                    if let Some(q) = &img[i] {
+                        h = Some(h.map_or(*q, |o| hull2(&o, q)));
+                    }
+                }
+                h.unwrap_or(*start)
+            })
+            .collect();
+    }
+    // increasing fixed point (Jacobi passes)
+    let mut passes = 0;
+    let verdict;
+    let mut out_of_chart = 0;
+    let mut bad_cells: Vec<Cell> = vec![];
+    let mut bad_info: Vec<Value> = vec![];
+    loop {
+        passes += 1;
+        let img: Vec<Option<Bx>> = (0..n).into_par_iter().map(|i| image_cell(&psi[i], chart, &b[i], r.split)).collect();
+        if img.iter().any(|q| q.is_none()) {
+            verdict = "a cone left the chart";
+            out_of_chart = img.iter().filter(|q| q.is_none()).count();
+            bad_cells = (0..n).filter(|&i| img[i].is_none()).take(3000).map(|i| g.cells[i]).collect();
+            bad_info = (0..n)
+                .filter(|&i| img[i].is_none())
+                .take(3000)
+                .map(|i| {
+                    let pw = psi[i].end.iter().map(|v| v.hi - v.lo).fold(0.0, f64::max);
+                    json!([
+                        width(&b[i]),
+                        pw,
+                        0.5 * (b[i][0].lo + b[i][0].hi),
+                        0.5 * (b[i][1].lo + b[i][1].hi),
+                        pred[i].len()
+                    ])
+                })
+                .collect();
+            break;
+        }
+        let changed: Vec<Option<Bx>> = (0..n)
+            .into_par_iter()
+            .map(|j| {
+                let mut h = b[j];
+                let mut grow = false;
+                for &i in &pred[j] {
+                    let q = img[i].as_ref().unwrap();
+                    if !inside(q, &h) {
+                        h = hull2(&h, q);
+                        grow = true;
+                    }
+                }
+                if grow {
+                    Some(widen(&h, r.widen))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let mut any = false;
+        for (j, c) in changed.into_iter().enumerate() {
+            if let Some(h) = c {
+                b[j] = h;
+                any = true;
+            }
+        }
+        if b.iter().any(|x| width(x) > r.max_width) {
+            verdict = "cone too wide";
+            break;
+        }
+        if !any {
+            verdict = "fixed point";
+            break;
+        }
+        if passes >= r.max_passes {
+            verdict = "no fixed point within the pass cap";
+            break;
+        }
+    }
+    // independent final check: (Kτ1) on every edge and loop, (Kτ2) on the tubes
+    let ok1 = (0..n).into_par_iter().all(|i| {
+        let Some(q) = image_cell(&psi[i], chart, &b[i], r.split) else { return false };
+        g.succ[i].iter().all(|&j| inside(&q, &b[j])) && (!g.has_loop[i] || inside(&q, &b[i]))
+    });
+    let ok2 = (0..n).into_par_iter().all(|i| {
+        pieces(&b[i], r.split).iter().all(|p| {
+            let v = n0(&psi[i].tube, p);
+            v.lo > 0.0 || v.hi < 0.0
+        })
+    });
+    let proved = verdict == "fixed point" && ok1 && ok2;
+    let mut psi_w: Vec<f64> = psi.iter().map(|p| p.end.iter().map(|v| v.hi - v.lo).fold(0.0, f64::max)).collect();
+    psi_w.sort_by(|a, c| a.partial_cmp(c).unwrap());
+    let wmax = b.iter().map(width).fold(0.0, f64::max);
+    let mut ws: Vec<f64> = b.iter().map(width).collect();
+    ws.sort_by(|a, c| a.partial_cmp(c).unwrap());
+    let range = b.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |m, x| {
+        [m[0].min(x[0].lo), m[1].max(x[0].hi), m[2].min(x[1].lo), m[3].max(x[1].hi)]
+    });
+    let rep = json!({
+        "verdict": if proved { "proved" } else { verdict }, "search": verdict, "check_edges": ok1, "check_chart": ok2,
+        "cells": n, "passes": passes, "round_failures": round_fail, "out_of_chart": out_of_chart, "out_of_chart_cells": bad_cells, "out_of_chart_info": bad_info,
+        "psi_width_median": psi_w[n / 2], "psi_width_max": psi_w[n - 1], "width_max": wmax, "width_median": ws[n / 2],
+        "s_range": [range[0], range[1]], "t_range": [range[2], range[3]],
+        "seconds_psi": t_psi, "seconds": t0.elapsed().as_secs_f64(),
+        "rules": {"split": r.split, "rounds": r.rounds, "max_passes": r.max_passes, "max_width": r.max_width, "widen": r.widen}
+    });
+    (if proved { Some(b) } else { None }, rep)
+}
+
+fn rational(v: &Value) -> Result<Rational, String> {
+    let s = v.as_str().ok_or("rational as a string expected")?;
+    s.parse::<Rational>().map_err(|e| format!("{s}: {e}"))
+}
+
+/// JSON: {field, tau, grid: {lo: [q; 3], h: q}, cells: [[i, j, k], ...], start: [[s_lo, s_hi], [t_lo, t_hi]]}.
+pub fn call_json(d: &Value) -> Result<Value, String> {
+    let r = Rules::standard();
+    let field = parse_field(&d["field"])?;
+    if field.len() != 3 {
+        return Err("three components expected".into());
+    }
+    let tau = rational(&d["tau"])?;
+    if tau <= 0 {
+        return Err("tau must be positive".into());
+    }
+    let lo: Vec<Rational> =
+        d["grid"]["lo"].as_array().ok_or("grid.lo missing")?.iter().map(rational).collect::<Result<_, _>>()?;
+    if lo.len() != 3 {
+        return Err("grid.lo of length 3 expected".into());
+    }
+    let h = rational(&d["grid"]["h"])?;
+    if h <= 0 {
+        return Err("grid.h must be positive".into());
+    }
+    let grid = Grid { lo: [lo[0].clone(), lo[1].clone(), lo[2].clone()], h };
+    let cells: Vec<Cell> = d["cells"]
+        .as_array()
+        .ok_or("cells missing")?
+        .iter()
+        .map(|c| {
+            let v: Vec<i64> = c.as_array().ok_or("cell")?.iter().filter_map(|x| x.as_i64()).collect();
+            if v.len() == 3 {
+                Ok([v[0], v[1], v[2]])
+            } else {
+                Err("cell of three integers expected".to_string())
+            }
+        })
+        .collect::<Result<_, String>>()?;
+    if cells.is_empty() {
+        return Err("no cell".into());
+    }
+    let st = d["start"].as_array().ok_or("start box missing")?;
+    let iv = |v: &Value| -> Result<Iv, String> {
+        let a = v[0].as_f64().ok_or("start bound")?;
+        let b = v[1].as_f64().ok_or("start bound")?;
+        if a <= b {
+            Ok(Iv { lo: a, hi: b })
+        } else {
+            Err("start box with lo ≤ hi expected".into())
+        }
+    };
+    if st.len() != 2 {
+        return Err("start box of dimension 2 expected".into());
+    }
+    let start = [iv(&st[0])?, iv(&st[1])?];
+    let minv: [[Rational; 3]; 3] = match d.get("chart") {
+        Some(c) if !c.is_null() => {
+            let rows: Vec<Vec<Rational>> = c
+                .as_array()
+                .ok_or("chart: three rows of M⁻¹ expected")?
+                .iter()
+                .map(|row| row.as_array().ok_or("chart row")?.iter().map(rational).collect::<Result<Vec<_>, _>>())
+                .collect::<Result<_, _>>()?;
+            if rows.len() != 3 || rows.iter().any(|r| r.len() != 3) {
+                return Err("chart: 3 × 3 expected".into());
+            }
+            std::array::from_fn(|i| std::array::from_fn(|j| rows[i][j].clone()))
+        }
+        _ => std::array::from_fn(|i| std::array::from_fn(|j| Rational::from((i == j) as i32))),
+    };
+    if inverse3(&minv).is_none() {
+        return Err("chart matrix singular".into());
+    }
+    let (boxes, mut rep) = cones(&field, &grid, cells, &tau, &start, &minv, &r);
+    if let (Some(b), Some(true)) = (boxes, d["return_boxes"].as_bool()) {
+        rep["boxes"] = json!(b.iter().map(|x| [[x[0].lo, x[0].hi], [x[1].lo, x[1].hi]]).collect::<Vec<_>>());
+    }
+    Ok(rep)
+}
