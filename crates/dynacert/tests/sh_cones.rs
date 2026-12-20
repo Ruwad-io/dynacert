@@ -58,3 +58,14 @@ fn affine_and_matrix_images_agree_on_lorenz_cells() {
         }
     }
 }
+
+#[test]
+fn pruning_empties_the_saddle_once_the_origin_is_excluded() {
+    // Inv = {0}: once the cells near 0 are removed, no cell has both a predecessor and a successor for ever
+    let chart = json!([["0", "0", "1"], ["1", "0", "0"], ["0", "1", "0"]]);
+    let mut d = saddle(chart, json!([[-0.5, 0.5], [-0.5, 0.5]]));
+    d["exclude"] = json!([[["-1/10", "1/10"], ["-1/10", "1/10"], ["-1/10", "1/10"]]]);
+    let s = dynacert::sh_cones::call_json(&d).unwrap();
+    assert_eq!(s["cells_kept"], 0, "{s}");
+    assert!(s["cells_cover"].as_u64().unwrap() > 0, "{s}");
+}
