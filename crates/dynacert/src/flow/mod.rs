@@ -19,6 +19,7 @@ pub use jet::{eval_serie, taylor_sparse, JetNum, Sparse, SparseField};
 mod lohner;
 mod picard;
 pub mod polar;
+pub mod prim;
 pub mod section;
 #[cfg(test)]
 mod tests_lohner;
@@ -27,7 +28,7 @@ mod variational;
 use crate::arith::{Iv, Num};
 use crate::poly::Poly;
 pub use polar::{Count, Displacement, Return};
-pub use section::{first_return, Hyperplane, Section};
+pub use section::{first_return, hit, Hyperplane, Section};
 
 /// Fixed rules of the module (one value, one reason).
 #[derive(Clone, Debug)]
@@ -60,6 +61,13 @@ pub struct Rules {
     pub crossing_tries: usize,
     /// crossing of a section by a set long along the flow: steps allowed between the first contact and the end
     pub crossing_steps: usize,
+    /// crossing: Newton iterations for the centre's crossing time (quadratic convergence: 30 is ample)
+    pub newton_iterations: usize,
+    /// crossing: stop short of the centre's crossing time by this many times the set's own crossing spread
+    /// |g(X)| / S (2: every point is still before the section, checked)
+    pub centre_margin: f64,
+    /// crossing: length of the final mean-value step, in units of that margin (4 > 2 × 2 covers the spread)
+    pub centre_window: f64,
 }
 impl Rules {
     pub fn standard() -> Self {
@@ -78,6 +86,9 @@ impl Rules {
             refinements: 6,
             crossing_tries: 2,
             crossing_steps: 64,
+            newton_iterations: 30,
+            centre_margin: 2.0,
+            centre_window: 4.0,
         }
     }
 }
@@ -89,21 +100,53 @@ pub enum Issue<T> {
     NotConcluded(String),
 }
 
-/// Field u'_i = num_i / den_i (den_i = None: 1). All polynomials have `n` variables.
+/// Auxiliary analytic quantity w = φ(ℓ(u)), ℓ(u) = c + Σ_l a_l u_l (see `prim`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Aux {
+    pub f: prim::Prim,
+    pub a: Vec<Iv>,
+    pub c: Iv,
+}
+impl Aux {
+    pub(crate) fn arg(&self, u: &[Iv]) -> Iv {
+        self.a.iter().zip(u).fold(self.c, |s, (a, x)| s.add(&a.mul(x)))
+    }
+}
+
+/// Field u'_i = num_i / den_i (den_i = None: 1). The polynomials have `n + aux.len()` variables: the state u, then
+/// the auxiliary quantities w_j = φ_j(ℓ_j(u)) (empty `aux`: a rational field in u).
 #[derive(Clone, Debug)]
 pub struct Field {
     pub n: usize,
     pub num: Vec<Poly<Iv>>,
     pub den: Vec<Option<Poly<Iv>>>,
+    pub aux: Vec<Aux>,
 }
 impl Field {
+    /// rational field in u (no auxiliary quantity)
+    pub fn rational(n: usize, num: Vec<Poly<Iv>>, den: Vec<Option<Poly<Iv>>>) -> Self {
+        Field { n, num, den, aux: vec![] }
+    }
+    /// (u, w(u)) on a box
+    pub(crate) fn extended(&self, u: &[Iv]) -> Option<Vec<Iv>> {
+        let mut x = u.to_vec();
+        for a in &self.aux {
+            x.push(prim::eval_iv(a.f, &a.arg(u))?);
+        }
+        Some(x)
+    }
+    /// enclosure of the field on a box (None if a denominator may vanish)
+    pub fn value(&self, u: &[Iv]) -> Option<Vec<Iv>> {
+        self.f(u)
+    }
     pub(crate) fn f(&self, u: &[Iv]) -> Option<Vec<Iv>> {
+        let x = self.extended(u)?;
         (0..self.n)
             .map(|i| {
-                let a = jet::eval(&self.num[i], u);
+                let a = jet::eval(&self.num[i], &x);
                 match &self.den[i] {
                     None => Some(a),
-                    Some(d) => jet::div(&a, &jet::eval(d, u)),
+                    Some(d) => jet::div(&a, &jet::eval(d, &x)),
                 }
             })
             .collect()
@@ -210,6 +253,7 @@ mod tests {
             n: 2,
             num: vec![from_(2, &[(vec![0, 1], pt(1.0))]), from_(2, &[(vec![1, 0], pt(-1.0))])],
             den: vec![None, None],
+            aux: vec![],
         }
     }
     fn end_(e: Issue<Enclosure>) -> Vec<Iv> {
@@ -259,6 +303,7 @@ mod tests {
                 from_(3, &[(vec![1, 1, 0], pt(1.0)), (vec![0, 0, 1], Iv::from_q(&rug::Rational::from((-8, 3))))]),
             ],
             den: vec![None, None, None],
+            aux: vec![],
         };
         let u = end_(integrate_(&c, &Set::BoxDomain(vec![pt(1.0); 3]), &pt(0.5), false));
         let r = [1.198_272_968_049_544_8, -8.867_197_729_737_15, 32.454_740_211_503_754];

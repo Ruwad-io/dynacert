@@ -83,7 +83,7 @@ pub fn tangent_system(ch: &FloatField, k: usize) -> SparseField<f64> {
         }
     }
     let m = n + n * k;
-    SparseField { n: m, num, den: vec![None; m] }
+    SparseField { n: m, num, den: vec![None; m], aux: vec![] }
 }
 
 /// Flow of a polynomial field in dimension n, with optional variational equation.
@@ -96,7 +96,7 @@ pub struct Flow {
 impl Flow {
     pub fn new(field: FloatField) -> Self {
         let n = field.n;
-        let sys = SparseField { n, num: field.comp.clone(), den: vec![None; n] };
+        let sys = SparseField { n, num: field.comp.clone(), den: vec![None; n], aux: vec![] };
         let sys_var = tangent_system(&field, n);
         Flow { field, sys, sys_var, rules: Rules::standard() }
     }

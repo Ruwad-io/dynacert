@@ -169,7 +169,7 @@ pub fn field_iv(field: &[P]) -> crate::flow::Field {
         .iter()
         .map(|p| crate::poly::Poly { deg: p.deg.clone(), c: p.c.iter().map(Iv::from_q).collect() })
         .collect();
-    crate::flow::Field { n: field.len(), num, den: vec![None; field.len()] }
+    crate::flow::Field::rational(field.len(), num, vec![None; field.len()])
 }
 
 /// Field from JSON: three lists of [exponents, rational] monomials.

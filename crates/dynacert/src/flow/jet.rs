@@ -177,6 +177,8 @@ pub trait JetNum: Copy + Send + Sync + std::fmt::Debug {
     fn of_f64(a: f64) -> Self;
     /// a / b; None when b may vanish
     fn quotient(&self, b: &Self) -> Option<Self>;
+    /// φ(x) for an analytic primitive (enclosure for Iv, value for f64); None when it cannot be enclosed
+    fn prim(f: super::prim::Prim, x: &Self) -> Option<Self>;
 }
 impl JetNum for Iv {
     fn zero_() -> Self {
@@ -196,6 +198,9 @@ impl JetNum for Iv {
     }
     fn quotient(&self, b: &Self) -> Option<Self> {
         div(self, b)
+    }
+    fn prim(f: super::prim::Prim, x: &Self) -> Option<Self> {
+        super::prim::eval_iv(f, x)
     }
 }
 impl JetNum for f64 {
@@ -221,17 +226,30 @@ impl JetNum for f64 {
             Some(self / b)
         }
     }
+    fn prim(f: super::prim::Prim, x: &Self) -> Option<Self> {
+        super::prim::eval_f64(f, *x)
+    }
 }
 
 /// Sparse polynomial: list of (exponents, coefficient).
 pub type Sparse<T> = Vec<(Vec<usize>, T)>;
 
-/// Rational field u' = num / den, sparse, coefficients of type T.
+/// Auxiliary quantity w = φ(c + Σ a_l u_l) of a sparse field (see `flow::Aux`).
+#[derive(Clone, Debug)]
+pub struct SparseAux<T> {
+    pub f: super::prim::Prim,
+    pub a: Vec<T>,
+    pub c: T,
+}
+
+/// Field u' = num / den, sparse, coefficients of type T. Exponent vectors have n + aux.len() entries: the state,
+/// then the auxiliary quantities (empty `aux`: a rational field).
 #[derive(Clone, Debug)]
 pub struct SparseField<T> {
     pub n: usize,
     pub num: Vec<Sparse<T>>,
     pub den: Vec<Option<Sparse<T>>>,
+    pub aux: Vec<SparseAux<T>>,
 }
 impl SparseField<Iv> {
     pub(crate) fn from_field(c: &super::Field) -> Self {
@@ -239,6 +257,18 @@ impl SparseField<Iv> {
             n: c.n,
             num: c.num.iter().map(monomials).collect(),
             den: c.den.iter().map(|d| d.as_ref().map(monomials)).collect(),
+            aux: c.aux.iter().map(|a| SparseAux { f: a.f, a: a.a.clone(), c: a.c }).collect(),
+        }
+    }
+    /// the same field with f64 coefficients (midpoints): search layer
+    pub fn to_f64(&self) -> SparseField<f64> {
+        let m = |x: &Iv| 0.5 * (x.lo + x.hi);
+        let conv = |s: &Sparse<Iv>| s.iter().map(|(e, c)| (e.clone(), m(c))).collect();
+        SparseField {
+            n: self.n,
+            num: self.num.iter().map(conv).collect(),
+            den: self.den.iter().map(|d| d.as_ref().map(conv)).collect(),
+            aux: self.aux.iter().map(|a| SparseAux { f: a.f, a: a.a.iter().map(m).collect(), c: m(&a.c) }).collect(),
         }
     }
 }
@@ -246,7 +276,7 @@ impl SparseField<f64> {
     /// Polynomial field from exact terms (`input::field`), coefficients rounded to the nearest f64.
     pub fn from_exact(c: &crate::input::Field) -> Self {
         let conv = |m: &Vec<(Vec<usize>, rug::Rational)>| m.iter().map(|(e, q)| (e.clone(), q.to_f64())).collect();
-        SparseField { n: c.len(), num: c.iter().map(conv).collect(), den: vec![None; c.len()] }
+        SparseField { n: c.len(), num: c.iter().map(conv).collect(), den: vec![None; c.len()], aux: vec![] }
     }
 }
 
@@ -262,13 +292,18 @@ fn conv<T: JetNum>(a: &[T], b: &[T], k: usize) -> T {
 
 /// Taylor coefficients u_0..u_p of the solution of u' = f(u) starting at u0, in O(p²) per monomial factor.
 /// Powers u_v^q and partial products of each monomial are series extended by one coefficient per order.
+/// Auxiliary quantities w = φ(ℓ(u)) enter as extra variables whose series are computed, not integrated:
+/// with δ(t) = ℓ(u(t)) − ℓ(u_0), w_k = Σ_{q=1..k} φ^{(q)}(ℓ_0)/q! · [δ^q]_k (Taylor expansion of φ at ℓ_0; for an
+/// interval ℓ_0, the interval φ^{(q)}(ℓ_0) encloses every value, so the coefficients are enclosed).
 pub fn taylor_sparse<T: JetNum>(f: &SparseField<T>, u0: &[T], p: usize) -> Option<Vec<Vec<T>>> {
     let n = f.n;
+    let na = f.aux.len();
+    let nv = n + na;
     let polys: Vec<&Sparse<T>> = f.num.iter().chain(f.den.iter().flatten()).collect();
-    let mut maxp = vec![1usize; n];
+    let mut maxp = vec![1usize; nv];
     for poly in &polys {
         for (e, _) in poly.iter() {
-            for v in 0..n {
+            for v in 0..nv {
                 maxp[v] = maxp[v].max(e[v]);
             }
         }
@@ -281,12 +316,20 @@ pub fn taylor_sparse<T: JetNum>(f: &SparseField<T>, u0: &[T], p: usize) -> Optio
             s
         })
         .collect();
+    for _ in 0..na {
+        u.push(Vec::with_capacity(p + 1));
+    }
+    // auxiliary series: coefficients D_q = φ^{(q)}(ℓ_0)/q!, δ series and its powers dp[q] (index q − 1)
+    let mut dcoef: Vec<Vec<T>> = vec![vec![]; na];
+    let mut delta: Vec<Vec<T>> = (0..na).map(|_| vec![T::zero_(); p + 1]).collect();
+    let mut dp: Vec<Vec<Vec<T>>> = (0..na).map(|_| (0..p).map(|_| vec![T::zero_(); p + 1]).collect()).collect();
     // pw[v][q] = series of u_v^q for q ≥ 2 (index 0 and 1 unused)
-    let mut pw: Vec<Vec<Vec<T>>> = (0..n).map(|v| (0..=maxp[v]).map(|_| Vec::with_capacity(p + 1)).collect()).collect();
+    let mut pw: Vec<Vec<Vec<T>>> =
+        (0..nv).map(|v| (0..=maxp[v]).map(|_| Vec::with_capacity(p + 1)).collect()).collect();
     // factors of each monomial (variable, power), and its partial products after the first factor
     let factors: Vec<Vec<Vec<(usize, usize)>>> = polys
         .iter()
-        .map(|poly| poly.iter().map(|(e, _)| (0..n).filter(|&v| e[v] > 0).map(|v| (v, e[v])).collect()).collect())
+        .map(|poly| poly.iter().map(|(e, _)| (0..nv).filter(|&v| e[v] > 0).map(|v| (v, e[v])).collect()).collect())
         .collect();
     let mut chains: Vec<Vec<Vec<Vec<T>>>> = factors
         .iter()
@@ -303,7 +346,33 @@ pub fn taylor_sparse<T: JetNum>(f: &SparseField<T>, u0: &[T], p: usize) -> Optio
         }
     }
     for k in 0..p {
-        for v in 0..n {
+        for (j, ax) in f.aux.iter().enumerate() {
+            let lk =
+                ax.a.iter()
+                    .enumerate()
+                    .fold(if k == 0 { ax.c } else { T::zero_() }, |s, (l, a)| s.plus(&a.times(&u[l][k])));
+            let wk = if k == 0 {
+                let mut fact = 1.0f64;
+                for q in 0..=p {
+                    if q > 0 {
+                        fact *= q as f64;
+                    }
+                    dcoef[j].push(T::prim(ax.f.nth(q), &lk)?.quotient(&T::of_f64(fact))?);
+                }
+                dcoef[j][0]
+            } else {
+                delta[j][k] = lk;
+                let mut s = T::zero_();
+                for q in 1..=k {
+                    let c = if q == 1 { delta[j][k] } else { conv(&dp[j][q - 2], &delta[j], k) };
+                    dp[j][q - 1][k] = c;
+                    s = s.plus(&dcoef[j][q].times(&c));
+                }
+                s
+            };
+            u[n + j].push(wk);
+        }
+        for v in 0..nv {
             for q in 2..=maxp[v] {
                 let c = conv(if q == 2 { &u[v] } else { &pw[v][q - 1] }, &u[v], k);
                 pw[v][q].push(c);
@@ -362,6 +431,7 @@ pub fn taylor_sparse<T: JetNum>(f: &SparseField<T>, u0: &[T], p: usize) -> Optio
             u[i].push(c);
         }
     }
+    u.truncate(n);
     Some(u)
 }
 
@@ -388,6 +458,7 @@ mod tests {
                 from_(3, &[(vec![1, 1, 0], pt(1.0)), (vec![0, 0, 1], Iv::from_q(&rug::Rational::from((-8, 3))))]),
             ],
             den: vec![None, None, None],
+            aux: vec![],
         }
     }
 
@@ -405,6 +476,7 @@ mod tests {
                     from_(2, &[(vec![1, 0], pt(-1.0)), (vec![1, 2], pt(0.25))]),
                 ],
                 den: vec![Some(from_(2, &[(vec![0, 0], pt(2.0)), (vec![1, 0], pt(0.1))])), None],
+                aux: vec![],
             },
         ];
         for c in &fields {
@@ -435,6 +507,7 @@ mod tests {
             n: 3,
             num: sf.num.iter().map(|m| m.iter().map(|(e, x)| (e.clone(), (x.lo + x.hi) / 2.0)).collect()).collect(),
             den: vec![None; 3],
+            aux: vec![],
         };
         let b = taylor_sparse(&ff, &u0, 20).unwrap();
         for i in 0..3 {

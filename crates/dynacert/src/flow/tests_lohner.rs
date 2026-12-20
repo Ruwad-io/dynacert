@@ -9,6 +9,7 @@ fn rotation() -> Field {
         n: 2,
         num: vec![from_(2, &[(vec![0, 1], pt(1.0))]), from_(2, &[(vec![1, 0], pt(-1.0))])],
         den: vec![None, None],
+        aux: vec![],
     }
 }
 
@@ -58,6 +59,7 @@ fn lorenz() -> Field {
             from_(3, &[(vec![1, 1, 0], pt(1.0)), (vec![0, 0, 1], Iv::from_q(&rug::Rational::from((-8, 3))))]),
         ],
         den: vec![None, None, None],
+        aux: vec![],
     }
 }
 
@@ -131,7 +133,7 @@ fn hopf(power: u32) -> Field {
             }
         }
     }
-    Field { n, num: vec![from_(n, &px), from_(n, &py), from_(n, &[])], den: vec![None, None, None] }
+    Field { n, num: vec![from_(n, &px), from_(n, &py), from_(n, &[])], den: vec![None, None, None], aux: vec![] }
 }
 
 fn half_axis() -> Section {
@@ -200,6 +202,7 @@ fn section_dimension_2() {
         n,
         num: vec![from_(n, &px), from_(n, &py), from_(n, &[(vec![0, 0, 1], pt(-1.0))])],
         den: vec![None, None, None],
+        aux: vec![],
     };
     let sec = Section {
         plane: Hyperplane { a: vec![0.0, 1.0, 0.0], p0: vec![0.0; 3] },

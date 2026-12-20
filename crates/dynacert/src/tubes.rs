@@ -99,12 +99,13 @@ fn reversed(s: &SparseField<f64>) -> SparseField<f64> {
         n: s.n,
         num: s.num.iter().map(|c| c.iter().map(|(e, co)| (e.clone(), -co)).collect()).collect(),
         den: s.den.clone(),
+        aux: s.aux.clone(),
     }
 }
 impl Systems {
     pub fn new(field: FloatField) -> Self {
         let n = field.n;
-        let plain = SparseField { n, num: field.comp.clone(), den: vec![None; n] };
+        let plain = SparseField { n, num: field.comp.clone(), den: vec![None; n], aux: vec![] };
         let tangent = tangent_system(&field, 1);
         // (forward, reversed): integrate takes the forward system first
         let (plain_rev, tangent_rev) = (reversed(&plain), reversed(&tangent));

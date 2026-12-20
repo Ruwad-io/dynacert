@@ -56,7 +56,7 @@ impl Doubleton {
 }
 
 /// Q (columns orthonormal in f64) from the columns of m, sorted by decreasing weight.
-fn qr_q(m: &[Vec<f64>], weight: &[f64]) -> Option<Vec<Vec<f64>>> {
+pub(crate) fn qr_q(m: &[Vec<f64>], weight: &[f64]) -> Option<Vec<Vec<f64>>> {
     let n = m.len();
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by(|&a, &b| weight[b].partial_cmp(&weight[a]).unwrap_or(std::cmp::Ordering::Equal));

@@ -90,7 +90,9 @@ fn raw_return(
     let mut d = d0.clone();
     let mut t = Iv::zero();
     let mut z: Option<Vec<Vec<Iv>>> = None;
-    let mut left = false;
+    // a set entirely before H (g < 0) has nothing to leave: its first crossing is the first hit (a chain of
+    // sections); a set on H leaves it first (return to the same section)
+    let mut left = h_.g(&d0.hull()).hi < 0.0;
     let mut tubes = vec![];
     loop {
         if t.lo > tmax {
@@ -145,12 +147,23 @@ fn raw_return(
             return None;
         }
         let tau = super::jet::div(&gk.neg(), &sv)?;
-        if tau.lo > h {
+        let pre = if tau.lo <= h { pre_advance(c, der, h_, &d, &z, t, &sv, &tau, h, k, r) } else { None };
+        if let Some(PreAdvance::Exit) = pre {
+            return Some(End::Exit);
+        }
+        if pre.is_none() && gform(&p.d).hi < 0.0 {
+            // every point is still before H at the end of the step (the crossing estimate on the whole tube was
+            // only loose): take the step
             tubes.push((p.tube.clone(), hh));
             advance(&mut d, &mut t, &mut z, p);
             continue;
         }
-        if tau.hi > h && tau.lo > 0.0 && tau.hi - tau.lo < h {
+        if pre.is_none() && tau.lo > h {
+            tubes.push((p.tube.clone(), hh));
+            advance(&mut d, &mut t, &mut z, p);
+            continue;
+        }
+        if pre.is_none() && tau.hi > h && tau.lo > 0.0 && tau.hi - tau.lo < h {
             // a short set whose crossing straddles the end of the step: advance by τ.lo < h (before every
             // crossing) so that the whole crossing falls inside the next step; projecting over two steps would
             // pay the width of the step in every point.
@@ -168,7 +181,7 @@ fn raw_return(
                 continue;
             }
         }
-        if tau.hi > h {
+        if pre.is_none() && tau.hi > h {
             // the set crosses over several steps (it is long along the flow): integrate on until the whole set is
             // past H, and apply the same mean-value projection from the start of the first step, with the hull E
             // of the tubes; the orbit of every point from there to its crossing stays in E.
@@ -247,8 +260,10 @@ fn raw_return(
         }
         // Refinement: advance by τ.lo (before every crossing), then redo the mean-value step on a much shorter
         // tube; the excess ρ-width × |g| shrinks geometrically, down to the width of the set itself.
-        let (mut dc, mut zc, mut tc) = (d.clone(), z.clone(), t);
-        let (mut ec, mut svc, mut tauc, mut wc) = (p.tube.clone(), sv, tau, p.w.clone());
+        let (mut dc, mut zc, mut tc, mut ec, mut svc, mut tauc, mut wc) = match pre {
+            Some(PreAdvance::At { d, z, t, tube, s, tau, w }) => (d, z, t, tube, s, tau, w),
+            _ => (d.clone(), z.clone(), t, p.tube.clone(), sv, tau, p.w.clone()),
+        };
         for _ in 0..r.refinements {
             let t0 = tauc.lo;
             if !(t0 > 0.0) {
@@ -305,6 +320,109 @@ fn raw_return(
     }
 }
 
+/// Outcome of `pre_advance`.
+enum PreAdvance {
+    /// the set advanced by t_a, all its points still before H, and a short step of the set whose tube crosses H
+    At {
+        d: Doubleton,
+        z: Option<Vec<Vec<Iv>>>,
+        t: Iv,
+        tube: Vec<Iv>,
+        s: Iv,
+        tau: Iv,
+        w: Vec<Vec<Iv>>,
+    },
+    Exit,
+}
+
+/// Pre-advance to the centre's crossing time: Newton on the Taylor polynomial of the centre (search layer), then the
+/// set is advanced by t_a = t_c − δ (δ = margin × the set's own crossing spread |g(X)| / S, every point checked to be
+/// still before H) and one short Lohner step of length window × δ must contain the whole crossing (τ ⊂ [0, step]).
+/// A short final step gives a tight S, hence a tight projection. Without it, S(E) on a whole step can be several
+/// times wider than S itself (slow phases of a stiff field), and then τ is wide and the projection pays the width of
+/// the step. Returns None when a check fails (the caller then uses the step-sized crossing).
+#[allow(clippy::too_many_arguments)]
+fn pre_advance(
+    c: &Field,
+    der: &Derivatives,
+    h_: &Hyperplane,
+    d: &Doubleton,
+    z: &Option<Vec<Vec<Iv>>>,
+    t: Iv,
+    sv: &Iv,
+    tau: &Iv,
+    h: f64,
+    k: &Constraints,
+    r: &Rules,
+) -> Option<PreAdvance> {
+    let n = c.n;
+    let mid = |x: &Iv| 0.5 * (x.lo + x.hi);
+    let gform = |d: &Doubleton| -> Iv {
+        let ab = (0..n).map(|j| (0..n).fold(Iv::zero(), |s, i| s.add(&pt(h_.a[i]).mul(&pt(d.b[i][j])))));
+        ab.zip(&d.r).fold(h_.g(&d.c), |s, (a, r)| s.add(&a.mul(r)))
+    };
+    let cm: Vec<Iv> = d.c.iter().map(|x| pt(mid(x))).collect();
+    let jt = super::jet::taylor(c, &cm, r.order)?;
+    let gp: Vec<f64> = (0..=r.order)
+        .map(|kk| {
+            let base = if kk == 0 { -(0..n).map(|i| h_.a[i] * h_.p0[i]).sum::<f64>() } else { 0.0 };
+            base + (0..n).map(|i| h_.a[i] * mid(&jt[i][kk])).sum::<f64>()
+        })
+        .collect();
+    let (mut tn, mut ok) = (mid(tau).min(h), false);
+    for _ in 0..r.newton_iterations {
+        let (mut gv, mut dg) = (0.0, 0.0);
+        for kk in (0..=r.order).rev() {
+            dg = dg * tn + gv;
+            gv = gv * tn + gp[kk];
+        }
+        if !(dg > 0.0) {
+            return None;
+        }
+        let step = gv / dg;
+        tn -= step;
+        if step.abs() <= 1e-15 * (1.0 + tn.abs()) {
+            ok = true;
+            break;
+        }
+    }
+    if !ok || !(tn > 0.0 && tn <= tau.hi.max(h)) {
+        return None;
+    }
+    let gk = gform(d);
+    let delta = r.centre_margin * (gk.hi - gk.lo) / mid(sv).abs().max(f64::MIN_POSITIVE) + 1e-12 * (1.0 + t.hi);
+    let ta = tn - delta;
+    if !(ta > 0.0) {
+        return None;
+    }
+    let p0 = lohner::step(c, der, d, &pt(ta), r)?;
+    if k.zone.iter().any(|gi| super::jet::eval(gi, &p0.tube).hi < 0.0) {
+        return Some(PreAdvance::Exit);
+    }
+    let ga = gform(&p0.d);
+    if !(ga.hi < 0.0) {
+        return None;
+    }
+    let h2 = r.centre_window * delta;
+    let p2 = lohner::step(c, der, &p0.d, &pt(h2), r)?;
+    if k.zone.iter().any(|gi| super::jet::eval(gi, &p2.tube).hi < 0.0) {
+        return Some(PreAdvance::Exit);
+    }
+    let s2 = h_.s(&c.f(&p2.tube)?);
+    if !(s2.lo > 0.0) {
+        return None;
+    }
+    let tau2 = super::jet::div(&ga.neg(), &s2)?;
+    if !(tau2.hi <= h2) {
+        return None;
+    }
+    let z2 = Some(match z {
+        None => p0.z,
+        Some(zz) => mat_mat(&p0.z, zz),
+    });
+    Some(PreAdvance::At { d: p0.d, z: z2, t: t.add(&pt(ta)), tube: p2.tube, s: s2, tau: tau2, w: p2.w })
+}
+
 /// Mean-value projection along the flow onto H of the Lohner set d, when the orbit of every point of d up to its
 /// crossing stays in E and a·F > 0 on E (S(E) = sv): x* ∈ c − ρ g(c) + Σ_j (B_ij − ρ_i (aᵀB)_j) r_j, ρ = F(E)/S(E),
 /// intersected with E.
@@ -326,6 +444,61 @@ fn project(c: &Field, h_: &Hyperplane, dc: &Doubleton, ec: &[Iv], svc: &Iv) -> O
             })
             .collect(),
     )
+}
+
+/// First hit of the hyperplane by the set x0 (on H: first return; entirely before H: first crossing), as a Lohner
+/// set on H (`Set::Doubleton`, centre point + Q·r), the box of the crossing points and the time. C¹ form (THEORIE-HH,
+/// HH-S′): P(m + B·R) ⊂ [P(m)] + ([DP]·B)·R with m the centre, [DP] the first-passage derivative over the set, then
+/// a Lohner QR rearrangement. The set is thus never measured long along the flow: in a chain of hits its spread along
+/// the orbit exists within one passage only, and the error per passage is quadratic in the size of the set.
+pub fn hit(c: &Field, x0: &Set, h_: &Hyperplane, tmax: &Iv) -> Issue<(Set, Vec<Iv>, Iv)> {
+    let r = Rules::standard();
+    let d0 = match x0 {
+        Set::BoxDomain(x) => Doubleton::box_(x),
+        Set::Doubleton { center, b, r } => Doubleton { c: center.clone(), b: b.clone(), r: r.clone() },
+    };
+    let der = Derivatives::of(c);
+    let fail = || Issue::NotConcluded("hit not concluded: no transverse crossing proved before tmax".into());
+    let k = Constraints::default();
+    // [P(m)]: the centre alone (a box if the centre is not a point)
+    let pm = match crossing(c, &der, &Doubleton::box_(&d0.c), h_, &k, tmax.hi, &r) {
+        Some(End::Crossing(p)) => p.x,
+        _ => return fail(),
+    };
+    // [DP]·B over the set, its C⁰ box and its time
+    let (a, x, time) = match crossing(c, &der, &d0, h_, &k, tmax.hi, &r) {
+        Some(End::Crossing(p)) => (p.dp, p.x, p.time),
+        _ => return fail(),
+    };
+    let n = c.n;
+    let amid: Vec<Vec<f64>> = a.iter().map(|row| row.iter().map(mid).collect()).collect();
+    let weight: Vec<f64> = (0..n)
+        .map(|k| {
+            let nc = (0..n).map(|i| amid[i][k] * amid[i][k]).sum::<f64>().sqrt();
+            nc * (d0.r[k].hi - d0.r[k].lo)
+        })
+        .collect();
+    let set = (|| {
+        let q = lohner::qr_q(&amid, &weight)?;
+        let qinv = lohner::orthogonal_inverse(&q)?;
+        let m: Vec<Iv> = pm.iter().map(|v| pt(mid(v))).collect();
+        let rest: Vec<Iv> = pm.iter().zip(&m).map(|(a, b)| a.sub(b)).collect();
+        let mut rn = mat_vec(&mat_mat(&qinv, &a), &d0.r);
+        let rr = mat_vec(&qinv, &rest);
+        for k in 0..n {
+            rn[k] = rn[k].add(&rr[k]);
+        }
+        Some(Doubleton { c: m, b: q, r: rn })
+    })();
+    match set {
+        Some(set) => {
+            // the C¹ image and the C⁰ box both contain P(x0): keep their intersection as the box
+            let hull = set.hull();
+            let xb: Vec<Iv> = x.iter().zip(&hull).map(|(a, b)| Iv { lo: a.lo.max(b.lo), hi: a.hi.min(b.hi) }).collect();
+            Issue::Proved((Set::Doubleton { center: set.c, b: set.b, r: set.r }, xb, time))
+        }
+        None => fail(),
+    }
 }
 
 /// DP = (I − F aᵀ / (a·F)) DΦ at the crossing point x.
@@ -1035,26 +1208,64 @@ pub fn problem_field(d: &serde_json::Value) -> Result<(Field, usize, Vec<(Ration
         let s = v.as_str().ok_or("coefficient: string \"p/q\" expected")?;
         s.parse::<Rational>().map_err(|e| format!("coefficient illisible {s} : {e}"))
     };
+    // optional auxiliary quantities w_j = φ_j(c_j + Σ a_jl x_l), x = (state, parameters): see `flow::prim`
+    let mut aux = vec![];
+    if let Some(list) = d.get("aux").and_then(|a| a.as_array()) {
+        for a in list {
+            let f = match a["f"].as_str().ok_or("aux: f missing")? {
+                "exp" => super::prim::Prim::Exp,
+                g if g.starts_with('G') => {
+                    super::prim::Prim::G(g[1..].parse::<usize>().map_err(|_| format!("aux: unknown function {g}"))?)
+                }
+                g => return Err(format!("aux: unknown function {g}")),
+            };
+            let coef = a["a"].as_array().ok_or("aux: a missing")?;
+            if coef.len() != n + m {
+                return Err("aux: a must have n + (number of parameters) entries".into());
+            }
+            let av = coef.iter().map(|x| Ok(Iv::from_q(&q(x)?))).collect::<Result<Vec<_>, String>>()?;
+            aux.push(super::Aux { f, a: av, c: Iv::from_q(&q(&a["c"])?) });
+        }
+    }
+    let na = aux.len();
+    let poly = |comp: &serde_json::Value| -> Result<crate::poly::Poly<Iv>, String> {
+        let mut mon = vec![];
+        for t in comp.as_array().ok_or("polynomial: list of monomials")? {
+            let ex = t[0].as_array().ok_or("exponents of the variables")?;
+            let ep = t[1].as_array().ok_or("exponents of the parameters")?;
+            let ew = match t.get(3) {
+                Some(w) => w.as_array().ok_or("exponents of the auxiliary quantities")?.clone(),
+                None => vec![serde_json::json!(0); na],
+            };
+            if ex.len() != n || ep.len() != m || ew.len() != na {
+                return Err("length of the exponents".into());
+            }
+            let e: Vec<usize> = ex.iter().chain(ep).chain(&ew).map(|x| x.as_u64().unwrap_or(0) as usize).collect();
+            mon.push((e, Iv::from_q(&q(&t[2])?)));
+        }
+        Ok(super::jet::from_(n + m + na, &mon))
+    };
     let field = key("field", "champ").as_array().ok_or("field missing")?;
     if field.len() != n {
         return Err("the field must have n components".into());
     }
     let mut num = vec![];
     for comp in field {
-        let mut mon = vec![];
-        for t in comp.as_array().ok_or("polynomial: list of monomials")? {
-            let ex = t[0].as_array().ok_or("exponents of the variables")?;
-            let ep = t[1].as_array().ok_or("exponents of the parameters")?;
-            if ex.len() != n || ep.len() != m {
-                return Err("length of the exponents".into());
-            }
-            let e: Vec<usize> = ex.iter().chain(ep).map(|x| x.as_u64().unwrap_or(0) as usize).collect();
-            mon.push((e, Iv::from_q(&q(&t[2])?)));
-        }
-        num.push(super::jet::from_(n + m, &mon));
+        num.push(poly(comp)?);
     }
     for _ in 0..m {
-        num.push(super::jet::from_(n + m, &[]));
+        num.push(super::jet::from_(n + m + na, &[]));
+    }
+    let mut den = vec![None; n + m];
+    if let Some(list) = d.get("denominator").and_then(|a| a.as_array()) {
+        if list.len() != n {
+            return Err("the denominator must have n components (null for 1)".into());
+        }
+        for (i, comp) in list.iter().enumerate() {
+            if !comp.is_null() {
+                den[i] = Some(poly(comp)?);
+            }
+        }
     }
     let pbox = key("box", "pave")
         .as_array()
@@ -1062,7 +1273,7 @@ pub fn problem_field(d: &serde_json::Value) -> Result<(Field, usize, Vec<(Ration
         .iter()
         .map(|iv| Ok((q(&iv[0])?, q(&iv[1])?)))
         .collect::<Result<Vec<_>, String>>()?;
-    Ok((Field { n: n + m, num, den: vec![None; n + m] }, m, pbox))
+    Ok((Field { n: n + m, num, den, aux }, m, pbox))
 }
 
 /// What the count of one parameter part needs.

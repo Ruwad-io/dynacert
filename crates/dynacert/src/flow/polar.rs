@@ -130,6 +130,7 @@ impl Return {
             n: 4,
             num: vec![mc, ms, r.clone(), from_(4, &num)],
             den: vec![None, None, Some(t.clone()), Some(from_(4, &den))],
+            aux: vec![],
         };
         // second order: g_r = Nr/T², g_rr = N2/T³ with Nr = R_r T − R T_r, N2 = (R_rr T − R T_rr) T − 2 T_r Nr
         let pad = |l: &[Mon], extra: &[usize]| -> Vec<Mon> {
@@ -172,6 +173,7 @@ impl Return {
                 Some(from_(6, &pad(&den, &[0, 0]))),
                 Some(from_(6, &pad(&den3, &[0, 0]))),
             ],
+            aux: vec![],
         };
         Ok(Return { field, field2, t, rules: Rules::standard() })
     }

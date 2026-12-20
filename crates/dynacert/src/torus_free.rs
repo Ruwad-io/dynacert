@@ -122,7 +122,7 @@ impl Problem {
                 n: 4,
                 comp: comp.iter().map(|m| m.iter().map(|(e, c)| (e.clone(), c.to_f64())).collect()).collect(),
             };
-            (Field { n: 4, num, den: vec![None; 4] }, Flow::new(ff))
+            (Field::rational(4, num, vec![None; 4]), Flow::new(ff))
         };
         let (fwd, fwd_f) = make(1);
         let (bwd, bwd_f) = make(-1);
