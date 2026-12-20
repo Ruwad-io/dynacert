@@ -123,3 +123,42 @@ fn escape_measure_bound_decreases() {
     assert!(b.windows(2).all(|w| w[1] <= w[0]), "{b:?}");
     assert!(*b.last().unwrap() < 0.5, "{b:?}");
 }
+
+/// One non-atomic population on three links with costs k_s · load_s (kind "cost", "population": true).
+fn population_three_links(step: &str) -> Value {
+    let k = ["1", "2", "3"];
+    let mut p = vec![];
+    for (s, ks) in k.iter().enumerate() {
+        for f in 0..3 {
+            p.push(json!(if s == f { *ks } else { "0" }));
+        }
+    }
+    json!({"strategies": [3], "population": true, "steps": [step], "payoffs": [p], "kind": "cost"})
+}
+
+#[test]
+fn population_three_links_rotating_period_two_proved() {
+    // the repeller is a period-2 orbit whose multipliers are complex: two edges need the linear homotopy (J')
+    let g = population_three_links("10");
+    let r = dynacert::api::call("learning_cover", &json!({"task": "search", "game": g})).unwrap();
+    assert_eq!(r["proved"], true, "{r}");
+    assert_eq!(r["report"]["period"], 2, "{r}");
+    let h = r["entropy_lower_bound"].as_f64().unwrap();
+    assert!(h > 0.19 && h < 0.2, "{r}");
+    // the stored certificate verifies on its own, with its period
+    let v = json!({"task": "verify", "game": r["game"], "charts": r["charts"], "edges": r["edges"], "period": 2});
+    let rv = dynacert::api::call("learning_cover", &v).unwrap();
+    assert_eq!(rv["proved"], true, "{rv}");
+    // with the wrong period the same charts do not certify
+    let w = json!({"task": "verify", "game": r["game"], "charts": r["charts"], "edges": r["edges"], "period": 1});
+    let rw = dynacert::api::call("learning_cover", &w).unwrap();
+    assert_eq!(rw["proved"], false, "{rw}");
+}
+
+#[test]
+fn population_input_checked() {
+    // a population game has one strategy count and k*k payoffs
+    let g = json!({"strategies": [3, 3], "population": true, "steps": ["1", "1"],
+                   "payoffs": [vec!["0"; 9], vec!["0"; 9]], "kind": "cost"});
+    assert!(dynacert::api::call("learning_cover", &json!({"task": "search", "game": g})).is_err());
+}

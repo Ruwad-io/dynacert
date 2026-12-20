@@ -52,6 +52,8 @@ pub struct Rules {
     pub param_depth: usize,
     /// half-widths of the trap boxes around the pure profiles, tried in this order (mixed coordinates)
     pub trap_deltas: Vec<f64>,
+    /// periods p tried by the search (snap-back repellers of F^p), smallest first
+    pub max_period: usize,
 }
 
 impl Rules {
@@ -74,12 +76,15 @@ impl Rules {
             // 2^18 sub-boxes at most per box of games; deeper splits did not pay off on the prototypes
             param_depth: 18,
             trap_deltas: vec![0.25, 0.125, 0.0625, 0.03125, 0.015625],
+            // periodic repellers up to period 3: 2 agents on 3 links have no snap-back at the fixed point but have
+            // repelling orbits of period 2 and 3 (prototype, 20 Dec. 2026)
+            max_period: 3,
         }
     }
     fn to_json(&self) -> Value {
         json!({"depth": self.depth, "radii": self.radii, "thetas": self.thetas, "seed_box": self.seed_box,
                "seed_grid": self.seed_grid, "chain_max": self.chain_max, "start_radii": self.start_radii,
-               "directions": self.directions, "candidates": self.candidates, "samples": self.samples, "best_seeds": self.best_seeds, "param_depth": self.param_depth, "trap_deltas": self.trap_deltas})
+               "directions": self.directions, "candidates": self.candidates, "samples": self.samples, "best_seeds": self.best_seeds, "param_depth": self.param_depth, "trap_deltas": self.trap_deltas, "max_period": self.max_period})
     }
 }
 
@@ -94,6 +99,9 @@ pub struct Game {
     pub payoffs: Vec<Vec<QI>>,
     /// +1 for payoffs, −1 for costs
     pub sign: i32,
+    /// one population playing against itself (non-atomic game): strategies [k], payoffs[0][s·k + f] = payoff of
+    /// strategy s per unit share of the population on f (the payoff of s is Σ_f payoffs[0][s·k + f] x_f)
+    pub population: bool,
 }
 
 /// The learning map built from a game: n = Σ (k_i − 1) coordinates, np = Σ k_i probabilities.
@@ -159,6 +167,11 @@ impl Game {
             .iter()
             .map(|p| p.as_array().ok_or("learning_cover: payoffs[i] is a list".to_string())?.iter().map(qi).collect())
             .collect::<Result<_, String>>()?;
+        let population = g["population"].as_bool().unwrap_or(false);
+        let np = if population { k[0] * k[0] } else { np };
+        if population && k.len() != 1 {
+            return Err("learning_cover: a population game has one strategy count".into());
+        }
         if steps.len() != k.len() || payoffs.len() != k.len() || payoffs.iter().any(|p| p.len() != np) {
             return Err(format!("learning_cover: one step and {np} payoffs per player expected"));
         }
@@ -170,14 +183,14 @@ impl Game {
             "cost" => -1,
             o => return Err(format!("learning_cover: kind \"{o}\" (payoff | cost)")),
         };
-        Ok(Game { k, steps, payoffs, sign })
+        Ok(Game { k, steps, payoffs, sign, population })
     }
 
     pub fn to_json(&self) -> Value {
         let s = |a: &QI| if a.0 == a.1 { json!(a.0.to_string()) } else { json!([a.0.to_string(), a.1.to_string()]) };
         json!({"strategies": self.k, "steps": self.steps.iter().map(s).collect::<Vec<_>>(),
                "payoffs": self.payoffs.iter().map(|p| p.iter().map(s).collect::<Vec<_>>()).collect::<Vec<_>>(),
-               "kind": if self.sign > 0 { "payoff" } else { "cost" }})
+               "kind": if self.sign > 0 { "payoff" } else { "cost" }, "population": self.population})
     }
 
     /// Midpoint game (for the floating-point search).
@@ -191,6 +204,7 @@ impl Game {
             steps: self.steps.iter().map(m).collect(),
             payoffs: self.payoffs.iter().map(|p| p.iter().map(m).collect()).collect(),
             sign: self.sign,
+            population: self.population,
         }
     }
 
@@ -263,6 +277,24 @@ impl Game {
         };
         let sgn = (Rational::from(self.sign), Rational::from(self.sign));
         let mut inc = vec![vec![]; n];
+        if self.population {
+            // increment of s: step · (payoff(s) − payoff(0)), linear in the population's own shares x_f
+            let k = self.k[0];
+            let step = qmul(&self.steps[0], &sgn);
+            for s in 1..k {
+                for f in 0..k {
+                    let (a, a0) = (&self.payoffs[0][s * k + f], &self.payoffs[0][f]);
+                    let d = (Rational::from(&a.0 - &a0.1), Rational::from(&a.1 - &a0.0));
+                    let c = qmul(&step, &d);
+                    if c.0 == 0 && c.1 == 0 {
+                        continue;
+                    }
+                    let mid: f64 = (Rational::from(&c.0 + &c.1) / 2u32).to_f64();
+                    inc[s - 1].push((vec![f], iv_of(&c), mid));
+                }
+            }
+            return Map { k: self.k.clone(), off, poff, n, np, inc };
+        }
         for i in 0..nplay {
             let step = qmul(&self.steps[i], &sgn);
             for prof in others(i) {
@@ -436,6 +468,50 @@ impl CoverMap for Map {
     }
     fn jac_f(&self, x: &[f64]) -> Vec<Vec<f64>> {
         Map::jac_f(self, x)
+    }
+}
+
+/// The p-th iterate F^p of a map, judged like any map: enclosures composed step by step, DF^p enclosed by the
+/// product of the enclosures of DF on the successive image boxes (chain rule). h_top(F) ≥ h_top(F^p) / p.
+pub struct Power<'a, M: CoverMap> {
+    pub map: &'a M,
+    pub p: usize,
+}
+
+impl<M: CoverMap> CoverMap for Power<'_, M> {
+    fn dim(&self) -> usize {
+        self.map.dim()
+    }
+    fn eval_iv(&self, x: &[Iv]) -> Vec<Iv> {
+        (0..self.p).fold(x.to_vec(), |b, _| self.map.eval_iv(&b))
+    }
+    fn jac_box_iv(&self, x: &[Iv]) -> Vec<Vec<Iv>> {
+        let n = self.map.dim();
+        let mut b = x.to_vec();
+        let mut j: Vec<Vec<Iv>> =
+            (0..n).map(|a| (0..n).map(|c| Iv::point(if a == c { 1.0 } else { 0.0 })).collect()).collect();
+        for _ in 0..self.p {
+            let d = self.map.jac_box_iv(&b);
+            j = (0..n)
+                .map(|a| (0..n).map(|c| (0..n).fold(Iv::zero(), |s, k| s.add(&d[a][k].mul(&j[k][c])))).collect())
+                .collect();
+            b = self.map.eval_iv(&b);
+        }
+        j
+    }
+    fn step_f(&self, x: &[f64]) -> Vec<f64> {
+        (0..self.p).fold(x.to_vec(), |z, _| self.map.step_f(&z))
+    }
+    fn jac_f(&self, x: &[f64]) -> Vec<Vec<f64>> {
+        let n = self.map.dim();
+        let mut z = x.to_vec();
+        let mut j = DMatrix::<f64>::identity(n, n);
+        for _ in 0..self.p {
+            let d = self.map.jac_f(&z);
+            j = DMatrix::from_fn(n, n, |a, b| d[a][b]) * j;
+            z = self.map.step_f(&z);
+        }
+        (0..n).map(|a| (0..n).map(|b| j[(a, b)]).collect()).collect()
     }
 }
 
@@ -631,6 +707,68 @@ pub fn edge_margin<M: CoverMap>(map: &M, cv: &Chart, cw: &Chart, rules: &Rules) 
             }
         })
         .collect();
+    let direct = margins.into_iter().try_fold(f64::INFINITY, |a, m| Some(a.min(m?)));
+    if direct.is_some() || u != n {
+        return direct;
+    }
+    linear_homotopy_margin(map, cv, cw, rules)
+}
+
+/// Covering for u = n by a linear homotopy (THEORIE-CHAOS-JEUX §2, theorem J′): with L = M_w⁻¹ DF(c_v) M_v (any
+/// fixed matrix works; this one is the natural choice), if ‖L x‖_∞ − ‖f(x) − L x‖_∞ > 1 on the boundary of the cube,
+/// then h_t = (1 − t) f + t L never meets the cube on its boundary and ends at a linear map sending the boundary
+/// outside: a covering relation in the sense of ZG04 (def. 6, u = n). Handles rotations (complex eigenvalues), where
+/// the face-by-face test (M) fails. Returns the smallest margin ‖L x‖ − ‖f − L x‖ − 1.
+fn linear_homotopy_margin<M: CoverMap>(map: &M, cv: &Chart, cw: &Chart, rules: &Rules) -> Option<f64> {
+    let n = map.dim();
+    let mv = DMatrix::from_fn(n, n, |a, b| cv.m[a][b]);
+    let lw = inv_f(&cw.m)?;
+    let d = map.jac_f(&cv.c);
+    let lm = lw * DMatrix::from_fn(n, n, |a, b| d[a][b]) * mv;
+    let l: Vec<Vec<f64>> = (0..n).map(|a| (0..n).map(|b| lm[(a, b)]).collect()).collect();
+    let cube = vec![Iv { lo: -1.0, hi: 1.0 }; n];
+    let faces: Vec<(Vec<Iv>, Vec<usize>)> = (0..n)
+        .flat_map(|i| {
+            let cube = cube.clone();
+            [1.0, -1.0].into_iter().map(move |side| {
+                let mut z = cube.clone();
+                z[i] = Iv::point(side);
+                (z, (0..n).filter(|&j| j != i).collect::<Vec<usize>>())
+            })
+        })
+        .collect();
+    let margins: Vec<Option<f64>> = faces
+        .par_iter()
+        .map(|(z, free)| {
+            prove(z.clone(), free, rules.depth, &|zz: &[Iv]| {
+                let f = image(map, cv, cw, zz);
+                let lx: Vec<Iv> =
+                    (0..n).map(|a| (0..n).fold(Iv::zero(), |s, b| s.add(&Iv::point(l[a][b]).mul(&zz[b])))).collect();
+                // lower bound of ‖L x‖_∞ and upper bound of ‖f(x) − L x‖_∞ on the piece
+                let low = lx
+                    .iter()
+                    .map(|v| {
+                        if v.lo > 0.0 {
+                            v.lo
+                        } else if v.hi < 0.0 {
+                            -v.hi
+                        } else {
+                            0.0
+                        }
+                    })
+                    .fold(0.0, f64::max);
+                let up = (0..n)
+                    .map(|a| {
+                        let g = f[a].sub(&lx[a]);
+                        g.lo.abs().max(g.hi.abs())
+                    })
+                    .fold(0.0, f64::max);
+                // strict test with an outward-rounded threshold: low > up + 1 exactly
+                let thr = (up + 1.0).next_up();
+                (low > thr).then_some(low - thr)
+            })
+        })
+        .collect();
     margins.into_iter().try_fold(f64::INFINITY, |a, m| Some(a.min(m?)))
 }
 
@@ -824,29 +962,53 @@ pub fn fixed_points<M: CoverMap>(map: &M, rules: &Rules) -> Vec<Vec<f64>> {
 /// Real eigen-decomposition (columns = unit eigenvectors, unstable first). None if an eigenvalue is complex,
 /// repeated, or of modulus 1.
 pub fn eigen(j: &[Vec<f64>]) -> Option<(Vec<f64>, Vec<Vec<f64>>)> {
+    // Real Jordan basis: a real eigenvalue gives its eigenvector; a complex pair a ± ib gives Re v and Im v (the
+    // chart then rotates and scales inside the pair, handled by the linear-homotopy covering test). Returned
+    // "eigenvalues": the real eigenvalue, or the modulus (twice) for a pair; columns sorted by decreasing modulus.
     let n = j.len();
     let a = DMatrix::from_fn(n, n, |r, c| j[r][c]);
+    let ca = a.map(|x| nalgebra::Complex::new(x, 0.0));
     let ev = a.clone().complex_eigenvalues();
-    let mut lams: Vec<f64> = vec![];
-    for z in ev.iter() {
-        if z.im.abs() > 1e-9 * (1.0 + z.re.abs()) {
+    let mut items: Vec<(f64, f64, Vec<f64>)> = vec![]; // (modulus, value or modulus, column)
+    let mut used = vec![false; ev.len()];
+    for (idx, z) in ev.iter().enumerate() {
+        if used[idx] {
+            continue;
+        }
+        used[idx] = true;
+        if (z.norm() - 1.0).abs() < 1e-6 {
             return None;
         }
-        lams.push(z.re);
-    }
-    lams.sort_by(|x, y| y.abs().partial_cmp(&x.abs()).unwrap());
-    if lams.windows(2).any(|w| (w[0] - w[1]).abs() < 1e-9) || lams.iter().any(|l| (l.abs() - 1.0).abs() < 1e-6) {
-        return None;
-    }
-    let mut cols = vec![];
-    for &l in &lams {
-        let b = &a - DMatrix::<f64>::identity(n, n) * l;
+        let b = &ca - DMatrix::<nalgebra::Complex<f64>>::identity(n, n) * *z;
         let svd = b.svd(false, true);
         let vt = svd.v_t?;
         let (k, _) = svd.singular_values.iter().enumerate().min_by(|x, y| x.1.partial_cmp(y.1).unwrap())?;
-        cols.push((0..n).map(|r| vt[(k, r)]).collect::<Vec<f64>>());
+        let v: Vec<nalgebra::Complex<f64>> = (0..n).map(|r| vt[(k, r)].conj()).collect();
+        if z.im.abs() <= 1e-9 * (1.0 + z.re.abs()) {
+            // real eigenvalue: rotate the complex null vector to a real one
+            let (piv, _) = v.iter().enumerate().max_by(|x, y| x.1.norm().partial_cmp(&y.1.norm()).unwrap())?;
+            let ph = v[piv] / v[piv].norm();
+            items.push((z.re.abs(), z.re, v.iter().map(|c| (c / ph).re).collect()));
+        } else {
+            // mark the conjugate as used
+            let conj = (0..ev.len()).find(|&t| !used[t] && (ev[t] - z.conj()).norm() < 1e-9 * (1.0 + z.norm()))?;
+            used[conj] = true;
+            items.push((z.norm(), z.norm(), v.iter().map(|c| c.re).collect()));
+            items.push((z.norm(), z.norm(), v.iter().map(|c| c.im).collect()));
+        }
     }
-    Some((lams, cols))
+    items.sort_by(|x, y| y.0.partial_cmp(&x.0).unwrap());
+    let reals: Vec<f64> = items.iter().map(|t| t.1).collect();
+    // repeated real eigenvalues (not pairs) are refused
+    if ev.iter().enumerate().any(|(i, x)| {
+        x.im.abs() <= 1e-9 && ev.iter().skip(i + 1).any(|y| y.im.abs() <= 1e-9 && (x.re - y.re).abs() < 1e-9)
+    }) {
+        return None;
+    }
+    // the chosen basis must be invertible
+    let m = DMatrix::from_fn(n, n, |r, c| items[c].2[r]);
+    m.clone().try_inverse()?;
+    Some((reals, items.into_iter().map(|t| t.2).collect()))
 }
 
 fn inv_f(m: &[Vec<f64>]) -> Option<DMatrix<f64>> {
@@ -978,12 +1140,16 @@ pub fn snap_back_edges(m: usize) -> Vec<(usize, usize)> {
 /// Judge over a box of games, splitting the box when needed. Returns (all proved, leaves, worst report).
 fn judge_box(
     game: &Game,
+    period: usize,
     charts: &[Chart],
     edges: &[(usize, usize)],
     rules: &Rules,
     depth: usize,
 ) -> (bool, usize, Value) {
-    let rep = judge(&game.map(), charts, edges, rules);
+    let mut rep = judge(&Power { map: &game.map(), p: period }, charts, edges, rules);
+    // the graph is judged for F^p: h_top(F) ≥ h_top(F^p) / p
+    rep["entropy_lower_bound"] = json!(rep["entropy_lower_bound"].as_f64().unwrap_or(0.0) / period as f64);
+    rep["period"] = json!(period);
     if rep["proved"].as_bool() == Some(true) {
         return (true, 1, rep);
     }
@@ -993,11 +1159,11 @@ fn judge_box(
     match game.split() {
         None => (false, 1, rep),
         Some((g1, g2)) => {
-            let a = judge_box(&g1, charts, edges, rules, depth - 1);
+            let a = judge_box(&g1, period, charts, edges, rules, depth - 1);
             if !a.0 {
                 return a;
             }
-            let b = judge_box(&g2, charts, edges, rules, depth - 1);
+            let b = judge_box(&g2, period, charts, edges, rules, depth - 1);
             let h = a.2["entropy_lower_bound"]
                 .as_f64()
                 .unwrap_or(0.0)
@@ -1011,55 +1177,75 @@ fn judge_box(
 
 /// Search on the midpoint game, keep the charts with the largest midpoint margin, judge them on the whole box.
 fn search_one(game: &Game, rules: &Rules) -> Value {
-    let mid = game.midpoint().map();
-    let map = game.map();
+    let mid0 = game.midpoint().map();
+    let map0 = game.map();
     let mut tried = vec![];
-    for zs in &fixed_points(&mid, rules) {
-        let Some((lams, vecs)) = eigen(&mid.jac_f(zs)) else {
-            tried.push(json!({"fixed_point": zs, "skipped": "complex, repeated or unit eigenvalue"}));
-            continue;
-        };
-        let u = lams.iter().filter(|l| l.abs() > 1.0).count();
-        if u == 0 {
-            tried.push(json!({"fixed_point": zs, "eigenvalues": lams, "skipped": "attracting"}));
-            continue;
-        }
-        let chains = snap_back_chains(&mid, zs, rules);
-        let mut best: Option<(f64, Vec<Chart>, Vec<(usize, usize)>, Value)> = None;
-        for orb in chains.iter().take(rules.candidates) {
-            for &r in &rules.radii {
-                for &th in &rules.thetas {
-                    let Some(charts) = snap_back_charts(&mid, zs, &vecs, u, orb, r, th) else { continue };
-                    let edges = snap_back_edges(orb.len() - 1);
-                    let rep = judge(&mid, &charts, &edges, rules);
-                    if rep["proved"].as_bool() != Some(true) {
-                        continue;
-                    }
-                    let m = rep["edge_margins"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .map(|x| x.as_f64().unwrap())
-                        .fold(f64::INFINITY, f64::min);
-                    if best.as_ref().is_none_or(|b| m > b.0) {
-                        best = Some((
-                            m,
-                            charts,
-                            edges,
-                            json!({"fixed_point": zs, "eigenvalues": lams, "orbit": orb, "radius": r, "theta": th, "midpoint_margin": m}),
-                        ));
+    for p in 1..=rules.max_period {
+        let mid = Power { map: &mid0, p };
+        let map = Power { map: &map0, p };
+        let mut seen: Vec<Vec<f64>> = vec![];
+        for zs in &fixed_points(&mid, rules) {
+            // a point of smaller period, or of an orbit already tried, is skipped
+            let near = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6);
+            let mut orbit = vec![zs.clone()];
+            for _ in 1..p {
+                let z = mid0.step_f(orbit.last().unwrap());
+                orbit.push(z);
+            }
+            if orbit[1..].iter().any(|z| near(z, zs)) || seen.iter().any(|s| orbit.iter().any(|z| near(z, s))) {
+                continue;
+            }
+            seen.push(zs.clone());
+            let Some((lams, vecs)) = eigen(&mid.jac_f(zs)) else {
+                tried.push(json!({"period": p, "fixed_point": zs, "skipped": "complex, repeated or unit eigenvalue"}));
+                continue;
+            };
+            let u = lams.iter().filter(|l| l.abs() > 1.0).count();
+            if u == 0 {
+                tried.push(json!({"period": p, "fixed_point": zs, "eigenvalues": lams, "skipped": "attracting"}));
+                continue;
+            }
+            let chains = snap_back_chains(&mid, zs, rules);
+            let mut best: Option<(f64, Vec<Chart>, Vec<(usize, usize)>, Value)> = None;
+            for orb in chains.iter().take(rules.candidates) {
+                for &r in &rules.radii {
+                    for &th in &rules.thetas {
+                        let Some(charts) = snap_back_charts(&mid, zs, &vecs, u, orb, r, th) else { continue };
+                        let edges = snap_back_edges(orb.len() - 1);
+                        let rep = judge(&mid, &charts, &edges, rules);
+                        if rep["proved"].as_bool() != Some(true) {
+                            continue;
+                        }
+                        let m = rep["edge_margins"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|x| x.as_f64().unwrap())
+                            .fold(f64::INFINITY, f64::min);
+                        if best.as_ref().is_none_or(|b| m > b.0) {
+                            best = Some((
+                                m,
+                                charts,
+                                edges,
+                                json!({"period": p, "fixed_point": zs, "eigenvalues": lams, "orbit": orb, "radius": r,
+                                       "theta": th, "midpoint_margin": m}),
+                            ));
+                        }
                     }
                 }
             }
+            if let Some((_, charts, edges, extra)) = best {
+                let mut rep = judge(&map, &charts, &edges, rules);
+                let ok = rep["proved"] == true;
+                rep["entropy_lower_bound"] = json!(rep["entropy_lower_bound"].as_f64().unwrap_or(0.0) / p as f64);
+                rep["period"] = json!(p);
+                return json!({"proved": ok, "report": rep, "search": extra, "game": game.to_json(), "period": p,
+                              "charts": charts.iter().map(|c| c.to_json()).collect::<Vec<_>>(),
+                              "edges": edges.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>()});
+            }
+            tried.push(json!({"period": p, "fixed_point": zs, "eigenvalues": lams, "chains": chains.len(),
+                              "preimages": preimages(&mid, zs, rules).len()}));
         }
-        if let Some((_, charts, edges, extra)) = best {
-            let rep = judge(&map, &charts, &edges, rules);
-            let ok = rep["proved"] == true;
-            return json!({"proved": ok, "report": rep, "search": extra, "game": game.to_json(),
-                          "charts": charts.iter().map(|c| c.to_json()).collect::<Vec<_>>(),
-                          "edges": edges.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>()});
-        }
-        tried.push(json!({"fixed_point": zs, "eigenvalues": lams, "chains": chains.len(), "preimages": preimages(&mid, zs, rules).len()}));
     }
     json!({"proved": false, "tried": tried, "game": game.to_json()})
 }
@@ -1102,9 +1288,9 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
     let rules = Rules::standard();
     let game = Game::from_json(&d["game"])?;
     let task = d["task"].as_str().ok_or("learning_cover: task missing (search | verify)")?;
-    let report = |charts: &[Chart], edges: &[(usize, usize)], extra: Value| -> Value {
-        let (ok, leaves, worst) = judge_box(&game, charts, edges, &rules, rules.param_depth);
-        json!({"proved": ok, "parameter_leaves": leaves, "report": worst,
+    let report = |period: usize, charts: &[Chart], edges: &[(usize, usize)], extra: Value| -> Value {
+        let (ok, leaves, worst) = judge_box(&game, period, charts, edges, &rules, rules.param_depth);
+        json!({"proved": ok, "parameter_leaves": leaves, "report": worst, "period": period,
                "charts": charts.iter().map(|c| c.to_json()).collect::<Vec<_>>(),
                "edges": edges.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>(),
                "game": game.to_json(), "search": extra, "rules": rules.to_json()})
@@ -1123,7 +1309,12 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
             {
                 return Err("learning_cover: edges or chart dimensions do not match".into());
             }
-            Ok(report(&charts, &edges, Value::Null))
+            // the certificate is a graph for F^p (p = 1 when absent)
+            let period = d["period"].as_u64().unwrap_or(1) as usize;
+            if period == 0 {
+                return Err("learning_cover: period must be at least 1".into());
+            }
+            Ok(report(period, &charts, &edges, Value::Null))
         }
         "search" => {
             let mut leaves = vec![];
