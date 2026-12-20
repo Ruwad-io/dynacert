@@ -2,6 +2,11 @@
 
 ## 0.1.0 (unreleased)
 
+- One generic Taylor jet (`flow::taylor_sparse`, `JetNum` for `Iv` and `f64`): sparse fields, each order costs
+  O(k) per monomial factor (O(p²) in all, the former dense jet was O(p³)); `Iv` keeps directed rounding.
+- `walls`, `orbits` and `tubes` commands (search layer, floating point, never a proof): wall margins of a tube in
+  dimension n; Poincaré returns, saddle periodic orbits and homoclinic points; tube construction along an orbit
+  piece. Ported from the research code (gtubes, m17) and compared with it on Sprott B and G.
 - First version extracted from the research repository: arithmetic, Bernstein, verdicts, simplices, single LP
   builder (HiGHS, Clarabel), validated integrator (`flow`), single JSON API, Python bindings.
 - Library renamed from its working name to **dynacert** (crate `dynacert`, Python module `dynacert`, binaries

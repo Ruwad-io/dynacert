@@ -12,6 +12,7 @@
                exclusion
                                        |
  search        lp (HiGHS by default, Clarabel)          flow (validated Taylor integrator)
+               walls  orbits  tubes (floating-point orbit and tube search on the f64 jets of flow)
  (proves nothing)                      |
  judges        bernstein   verdict (three outcomes)   simplex
                                        |

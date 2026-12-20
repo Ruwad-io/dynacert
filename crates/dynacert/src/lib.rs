@@ -41,6 +41,7 @@ pub mod simplex;
 pub mod slice;
 pub mod slice_u;
 pub mod stage3;
+pub mod tubes;
 pub mod twist_cones;
 pub mod verdict;
 pub mod walls;
