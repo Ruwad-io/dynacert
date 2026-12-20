@@ -1,9 +1,12 @@
-//! Centre certified by the composition mechanism (THEORIE-COMPLETUDE §16.4), on a cubic centre that has no Darboux
-//! integrating factor and no rational reversibility (Nicklason, EJDE 2015; Giné–Llibre, Mosc. Math. J. 18, 2018):
+//! Centre certified by the composition mechanism (THEORIE-COMPLETUDE §16.4), on a cubic centre that is not Liouvillian
+//! integrable (Giné–Llibre, Mosc. Math. J. 18, 2018) and is absent from Żołądek's list of rationally reversible cubic
+//! centres (Nicklason, EJDE 2015; that it has no rational reversibility at all is not proved):
 //!   ẋ = −y − xy,   ẏ = x + x² − xy − x²y/3 − 2y²/3.
 //! Cherkas form ẋ = P3 y, ẏ = P0 + P1 y + P2 y² with P3 = −(1 + x), P2 = −2/3; ψ = (1 + x)^{−2/3}, y1 = ψ y and a time
-//! change give the Liénard system x' = y1, y1' = −g(x) − f(x) y1 with g = x (1+x)^{−4/3}, f = x (x + 3) / (3 (1+x)^{5/3}).
+//! change give the Liénard system x' = y1, y1' = −g(x) − f(x) y1 with g = x (1+x)^{−4/3}, f = −x (x + 3) / (3 (1+x)^{5/3}).
 //! On the curve w³ = 1 + x everything is rational in w. The judge checks, by exact polynomial products only:
+//! 0. the reduction itself: with x = w³ − 1 and y = w² y1, 3w³ ẏ − 2y ẋ = 3w¹⁰ (g + f y1) exactly (so ẏ1 = −w⁵ (−g − f y1)
+//!    and ẋ = −w⁵ y1: one common time change);
 //! 1. G'(w) = g(x(w)) x'(w) and F'(w) = f(x(w)) x'(w), with G = 3(w−1)²(w+2)/(2w), F = −(w−1)²(w+2)(w³+3w+2)/(4w²);
 //! 2. the involution component K(v, w) = v²w + vw² − 2 of {G(v) = G(w)} passes through (1, 1) with slope −1;
 //! 3. K divides the numerators of G(w) − G(v) and F(w) − F(v) (quotients are proposer data);
@@ -66,6 +69,23 @@ fn nicklason_centre_by_composition() {
     let d_g = mul(&c(2), &w);
     let n_f = mul(&c(-1), &mul(&pow(&wm1, 2), &mul(&add(&w, &c(2)), &add(&pow(&w, 3), &add(&mul(&c(3), &w), &c(2))))));
     let d_f = mul(&c(4), &pow(&w, 2));
+
+    // 0. reduction of the cubic system to the Liénard data, as an exact identity in (y, w) (variable 0 = y here)
+    let y = var(0);
+    let x = sub(&pow(&w, 3), &one);
+    let xdot = mul(&c(-1), &mul(&y, &pow(&w, 3)));
+    let ydot = sub(
+        &sub(&add(&x, &pow(&x, 2)), &mul(&x, &y)),
+        &add(
+            &algebra::scale(&mul(&pow(&x, 2), &y), &Rational::from((1, 3))),
+            &algebra::scale(&pow(&y, 2), &Rational::from((2, 3))),
+        ),
+    );
+    let lhs0 = sub(&mul(&mul(&c(3), &pow(&w, 3)), &ydot), &mul(&mul(&c(2), &y), &xdot));
+    // 3w¹⁰ (g + f y/w²) with g = (w³ − 1)/w⁴, f = −(w³ − 1)(w³ + 2)/(3w⁵)
+    let rhs0 = sub(&mul(&mul(&c(3), &pow(&w, 6)), &x), &mul(&mul(&pow(&w, 3), &x), &mul(&add(&pow(&w, 3), &c(2)), &y)));
+    assert!(is_zero(&sub(&lhs0, &rhs0)), "Cherkas -> Liénard reduction");
+    // also ẋ = −w⁵ y1 = −w³ y: true by definition of xdot (P3 = −w³)
 
     // 1. derivatives. x = w³ − 1, x' = 3w². g dx = 3(w³ − 1)/w² dw ; f dx = −(w³ − 1)(w³ + 2)/w³ dw.
     let dw = |p: &P| algebra::compact(&algebra::derivative(p, 1));
