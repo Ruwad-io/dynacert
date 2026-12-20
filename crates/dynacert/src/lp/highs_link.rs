@@ -64,6 +64,7 @@ pub(super) fn solve_lp(p: &LpProblem, r: &Rules) -> SolutionLp {
         bound_used: r.bound_a,
         interior_dual: false,
         engine: "highs",
+        fallback: None,
         seconds,
         rules: r.clone(),
     };
@@ -97,6 +98,7 @@ pub(super) fn solve_lp(p: &LpProblem, r: &Rules) -> SolutionLp {
         bound_used: r.bound_a,
         interior_dual: false,
         engine: "highs",
+        fallback: None,
         seconds,
         rules: r.clone(),
     }

@@ -3,7 +3,9 @@
 //! The calling module (stage 0, MH-F, faces, Dulac…) only provides a discretised instance of scheme A:
 //! the sparse matrix L (row = (cell, test point), column = basis function), the vector ψ, the threshold c and the
 //! form of the question. It never talks to the engine. No home-made solver: Clarabel (interior point,
-//! interior dual) is the second engine; HiGHS (dual simplex) is the default, chosen by benchmark. The LP **proves nothing**: it proposes; the exact judge (Bernstein, rationals) proves.
+//! interior dual) is the second engine; HiGHS (dual simplex) is tried first, chosen by benchmark. With `Engine::Auto`
+//! (the default), a HiGHS failure (status other than optimal, infeasible or unbounded) is retried with Clarabel, and
+//! the report names the engine used and the reason of the fallback. The LP **proves nothing**: it proposes; the exact judge (Bernstein, rationals) proves.
 //!
 //! Forms:
 //! - `Margin`     : max t  s.t.  ψ_i + (L a)_i ≥ c + t for each row,  |a_k| ≤ bound;
@@ -65,10 +67,25 @@ pub enum Status {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Engine {
-    /// engine fixed by the benchmark: HiGHS, dual simplex
+    /// default: HiGHS (dual simplex, fastest on the benchmark), then Clarabel if HiGHS fails
+    Auto,
+    /// old name of `Auto` (mistranslation of « défaut »), kept while callers move; same behaviour.
+    /// To be removed once no caller uses it.
     Defect,
     Highs,
     Clarabel,
+}
+
+impl Engine {
+    /// Engine named in a JSON input: "auto" (or absent), "highs", "clarabel".
+    pub fn from_name(s: Option<&str>) -> Result<Engine, String> {
+        match s {
+            None | Some("auto") => Ok(Engine::Auto),
+            Some("highs") => Ok(Engine::Highs),
+            Some("clarabel") => Ok(Engine::Clarabel),
+            Some(x) => Err(format!("engine: \"auto\", \"highs\" or \"clarabel\", not \"{}\"", x)),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -88,6 +105,8 @@ pub struct SolutionLp {
     pub bound_used: f64,
     pub interior_dual: bool,
     pub engine: &'static str,
+    /// with `Engine::Auto`: why the first engine was left (None if it answered)
+    pub fallback: Option<String>,
     pub seconds: f64,
     pub rules: Rules,
 }
@@ -140,6 +159,7 @@ pub fn solve_with(p: &LpProblem, engine: Engine, r: &Rules) -> SolutionLp {
             bound_used: r.bound_a,
             interior_dual: false,
             engine: "none",
+            fallback: None,
             seconds: 0.0,
             rules: r.clone(),
         };
@@ -150,8 +170,11 @@ pub fn solve_with(p: &LpProblem, engine: Engine, r: &Rules) -> SolutionLp {
     let mut k = 0;
     loop {
         s = match engine {
-            Engine::Defect | Engine::Highs => highs_link::solve_lp(p, &rr),
+            Engine::Highs => highs_link::solve_lp(p, &rr),
             Engine::Clarabel => clarabel_link::solve_lp(p, &rr),
+            Engine::Auto | Engine::Defect => {
+                fallback_rule(highs_link::solve_lp(p, &rr), "highs", || clarabel_link::solve_lp(p, &rr))
+            }
         };
         complete(p, &mut s);
         s.bound_used = rr.bound_a;
@@ -163,6 +186,20 @@ pub fn solve_with(p: &LpProblem, engine: Engine, r: &Rules) -> SolutionLp {
     }
     s.rules = r.clone();
     s
+}
+
+/// Rule of `Engine::Auto`: keep the first answer unless it is a failure (optimal, infeasible and unbounded are
+/// answers); on a failure, run the second engine and record why the first one was left.
+fn fallback_rule(first: SolutionLp, name: &str, second: impl FnOnce() -> SolutionLp) -> SolutionLp {
+    match &first.status {
+        Status::Failure(e) => {
+            let mut s = second();
+            s.fallback = Some(format!("{}: {}", name, e));
+            s.seconds += first.seconds;
+            s
+        }
+        _ => first,
+    }
 }
 
 /// Compute the defect ‖Lᵀy‖₁.
@@ -221,16 +258,18 @@ pub fn to_json_value(s: &SolutionLp) -> serde_json::Value {
                                      Status::Unbounded => "unbounded".into(), Status::Failure(e) => format!("failure: {}", e) },
         "primal": s.primal, "margin": s.margin, "dual": s.dual, "box_dual": s.box_dual, "defect": s.defect,
         "bound_used": s.bound_used, "interior_dual": s.interior_dual,
-        "engine": s.engine, "seconds": s.seconds,
+        "engine": s.engine, "fallback": s.fallback, "seconds": s.seconds,
         "rules": {"bound_a": s.rules.bound_a, "tolerance": s.rules.tolerance, "max_iterations": s.rules.max_iterations,
                    "defect_threshold": s.rules.defect_threshold, "max_doublings": s.rules.max_doublings},
     })
 }
 
-/// Full JSON door, for `api::call("lp", …)`: parse, solve with the default engine, output.
+/// Full JSON door, for `api::call("lp", …)`: parse, solve with the engine named by the optional key "engine"
+/// ("auto" by default), output.
 pub fn call_json(d: &serde_json::Value) -> Result<serde_json::Value, String> {
     let p = from_json(d)?;
-    Ok(to_json_value(&solve_lp(&p, Engine::Defect)))
+    let engine = Engine::from_name(d.get("engine").and_then(|x| x.as_str()))?;
+    Ok(to_json_value(&solve_lp(&p, engine)))
 }
 
 /// Write a LpProblem in the input format of `from_json` (benchmarks, exchanges with the bindings).
@@ -244,4 +283,49 @@ pub fn problem_to_json(p: &LpProblem) -> serde_json::Value {
     serde_json::json!({"n_rows": p.n_rows, "n_base": p.n_base,
         "l": p.l.iter().map(|&(i, j, v)| serde_json::json!([i, j, v])).collect::<Vec<_>>(),
         "psi": p.psi, "c": p.c, "form": form})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn answer(status: Status, engine: &'static str) -> SolutionLp {
+        SolutionLp {
+            status,
+            primal: vec![],
+            margin: 0.0,
+            dual: vec![],
+            box_dual: vec![],
+            defect: 0.0,
+            bound_used: 1.0,
+            interior_dual: false,
+            engine,
+            fallback: None,
+            seconds: 1.0,
+            rules: Rules::standard(),
+        }
+    }
+
+    #[test]
+    fn fallback_only_on_failure() {
+        for st in [Status::Optimal, Status::Infeasible, Status::Unbounded] {
+            let s = fallback_rule(answer(st.clone(), "highs"), "highs", || panic!("second engine must not run"));
+            assert_eq!((s.status, s.engine, s.fallback), (st, "highs", None));
+        }
+        let s = fallback_rule(answer(Status::Failure("Unknown".into()), "highs"), "highs", || {
+            answer(Status::Optimal, "clarabel")
+        });
+        assert_eq!((s.status, s.engine), (Status::Optimal, "clarabel"));
+        assert_eq!(s.fallback.as_deref(), Some("highs: Unknown"));
+        assert_eq!(s.seconds, 2.0);
+    }
+
+    #[test]
+    fn engine_names() {
+        assert_eq!(Engine::from_name(None), Ok(Engine::Auto));
+        assert_eq!(Engine::from_name(Some("auto")), Ok(Engine::Auto));
+        assert_eq!(Engine::from_name(Some("highs")), Ok(Engine::Highs));
+        assert_eq!(Engine::from_name(Some("clarabel")), Ok(Engine::Clarabel));
+        assert!(Engine::from_name(Some("glpk")).is_err());
+    }
 }

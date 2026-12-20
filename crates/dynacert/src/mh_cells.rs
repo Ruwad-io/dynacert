@@ -222,7 +222,7 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
     let c = rational(&d["c"])?;
     let (psi, gs) = polynomials(&field, &b, &scale);
     let pb = build_lp(&psi, &gs, &cells, c.to_f64());
-    let s = lp::solve_lp(&pb, Engine::Defect);
+    let s = lp::solve_lp(&pb, Engine::Auto);
     let mut output = json!({"lp": {"status": format!("{:?}", s.status), "margin": s.margin, "rows": pb.n_rows,
                                    "base": pb.n_base, "defect": s.defect, "bound_used": s.bound_used,
                                    "engine": s.engine, "seconds": s.seconds},

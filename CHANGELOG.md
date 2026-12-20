@@ -9,3 +9,6 @@
 - Everything in English: identifiers, module files, commands, JSON keys, error messages (`INPUT REFUSED`), comments
   and documentation. Old French command names, JSON keys and values are still accepted on input (`legacy` module,
   see GLOSSARY.md); outputs are English only.
+- LP builder: default engine `Engine::Auto` = HiGHS, then Clarabel when HiGHS fails (status other than optimal,
+  infeasible or unbounded); the report gives `engine` and `fallback`. The JSON door accepts `"engine"`: "auto",
+  "highs" or "clarabel". `Engine::Defect` is the old name of `Auto`, kept for callers. Case: division V6 of H(3).

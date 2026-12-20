@@ -86,6 +86,7 @@ pub(super) fn solve_lp(p: &LpProblem, r: &Rules) -> SolutionLp {
                 bound_used: r.bound_a,
                 interior_dual: false,
                 engine: "clarabel",
+                fallback: None,
                 seconds: 0.0,
                 rules: r.clone(),
             }
@@ -114,6 +115,7 @@ pub(super) fn solve_lp(p: &LpProblem, r: &Rules) -> SolutionLp {
         bound_used: r.bound_a,
         interior_dual: true,
         engine: "clarabel",
+        fallback: None,
         seconds: s.solve_time,
         rules: r.clone(),
     }

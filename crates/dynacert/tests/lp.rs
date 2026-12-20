@@ -1,4 +1,5 @@
 //! Tests of the single LP builder (INTERFACE-LP §5).
+mod common;
 use dynacert::lp::{dual_residual, solve_lp, Engine, Form, LpProblem, Status};
 
 /// Swap of two points: T(0) = 1, T(1) = 0, ψ = (1, 3), L φ = φ∘T − φ. Only invariant measure: (½, ½),
@@ -33,20 +34,20 @@ fn elastic_toy() {
     // c = 3 > c*: no wall; the smallest total violation for δ = 0 is 2 (mean: 2 rows × (3 − 2)).
     let mut p = swap_(3.0);
     p.form = Form::Elastic { delta: 0.0, cell: vec![0, 1], n_cells: 2 };
-    let s = solve_lp(&p, Engine::Defect);
+    let s = solve_lp(&p, Engine::Auto);
     assert_eq!(s.status, Status::Optimal);
     assert!((s.margin - 2.0).abs() < 1e-7, "Σ s = {}", s.margin);
     // c = 1 < c*: wall, zero violation
     let mut p = swap_(1.0);
     p.form = Form::Elastic { delta: 0.0, cell: vec![0, 1], n_cells: 2 };
-    assert!(solve_lp(&p, Engine::Defect).margin.abs() < 1e-7);
+    assert!(solve_lp(&p, Engine::Auto).margin.abs() < 1e-7);
 }
 
 #[test]
 fn invalid_input_refused() {
     let mut p = swap_(0.0);
     p.l.push((5, 0, 1.0));
-    assert!(matches!(solve_lp(&p, Engine::Defect).status, Status::Failure(_)));
+    assert!(matches!(solve_lp(&p, Engine::Auto).status, Status::Failure(_)));
 }
 
 /// Active box: ψ = (1, 3) with L = 10 × swap; c = 0. Without a box, sup t = +∞ does not occur here (the two rows
@@ -68,4 +69,24 @@ fn box_doublings() {
         let (lt, _) = dual_residual(&p, &s.dual);
         assert!(lt < 1e-6);
     }
+}
+
+/// Real case where HiGHS fails (status Unknown): the bounded division V6 of H(3), 4752 columns, 10868 rows, S = 10
+/// (built by pistes/hilbert-h3/code/division_lp.py). `Engine::Auto` must fall back to Clarabel and find the
+/// division (margin ≈ 0). The "engine" key of the JSON door selects the engine.
+#[test]
+fn auto_falls_back_to_clarabel_on_h3_v6() {
+    let Some(path) = common::data_root("hilbert-h3/sorties/lp/division_v6_S10.json") else { return };
+    let d: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let p = dynacert::lp::from_json(&d).unwrap();
+    assert!(matches!(solve_lp(&p, Engine::Highs).status, Status::Failure(_)), "HiGHS now solves V6: update this test");
+    let s = solve_lp(&p, Engine::Auto);
+    assert_eq!((s.status.clone(), s.engine), (Status::Optimal, "clarabel"));
+    assert!(s.fallback.as_deref().is_some_and(|f| f.starts_with("highs:")), "{:?}", s.fallback);
+    assert!(s.margin > -1e-7, "margin {}", s.margin);
+    let mut d2 = d.clone();
+    d2["engine"] = "clarabel".into();
+    let o = dynacert::lp::call_json(&d2).unwrap();
+    assert_eq!((o["status"].as_str(), o["engine"].as_str()), (Some("optimal"), Some("clarabel")));
+    assert!(o["fallback"].is_null());
 }
