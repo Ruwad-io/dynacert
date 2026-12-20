@@ -40,6 +40,7 @@ def test_cubic_transfer_replays():
         ("cubic_chart", ["vingt", "oblique", "debordement"]),
         ("darboux_rings", ["deux", "poids-nul"]),
         ("homogeneous_fold", ["emboites", "moments-refus"]),
+        ("cubic_two", ["six-termes", "vingt-emboites", "quadratique-refus"]),
     ]:
         for name in names:
             raw = (path / (name + ".json")).read_text()

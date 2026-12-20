@@ -103,3 +103,26 @@ fn match_all_external_cubic_witnesses() {
         }
     }
 }
+
+#[test]
+fn moving_center_and_linear_normalization_do_not_preserve_a_fixed_fold_curve() {
+    let tiny = |n| format!("1/1{}", "0".repeat(n));
+    let mut d = json!({"P":["9/8000","-3/2","-7/8000","-1/2"],"Q":["3/2","9/8000","1/2","-7/8000"],
+      "delta":"1/1000","coefficient_radius":"3/10000000",
+      "lower_radii":[tiny(75),"1/1000000000",tiny(73)]});
+    let r = call("cubic_two", &d).unwrap();
+    assert_eq!(r["proved"], true);
+    assert_eq!(r["global_maximum"], 2);
+    assert_eq!(r["two_simple_at"], "-1/2000000");
+    assert!(r.get("unique_fold_open").is_none());
+    assert!(call("homogeneous_fold", &d).is_err());
+    d["lower_radii"] = json!([0, 0, tiny(72)]);
+    let r = call("cubic_two", &d).unwrap();
+    assert_eq!(r["unique_fold_open"], json!(["-1/500", "-1/1000000"]));
+    d["lower_radii"] = json!([0, 0, tiny(70)]);
+    assert_eq!(call("cubic_two", &d).unwrap()["proved"], false);
+    d["lower_radii"] = json!([0, "1/10", 0]);
+    assert_eq!(call("cubic_two", &d).unwrap()["proved"], false);
+    d["lower_radii"] = json!([0, -1, 0]);
+    assert!(call("cubic_two", &d).is_err());
+}
