@@ -85,6 +85,34 @@ fn krawczyk_cercle_et_diagonale() {
     assert!(!rap2.prouve);
 }
 
+/// The same system without exact evaluation: F(m) is known only in floating-point intervals.
+struct SansExact(SystemeCreux);
+impl temoin::Systeme for SansExact {
+    fn dim(&self) -> usize {
+        self.0.dim()
+    }
+    fn evaluer(&self, x: &[gnoyau::arith::Iv]) -> Vec<temoin::IvGrad> {
+        self.0.evaluer(x)
+    }
+}
+
+/// f = (x² − 2) + 10⁸ (x² − 2)²: simple root √2, f′ ≈ 2.8 but f″ ≈ 1.6e9. In doubles, F(m) carries an absolute
+/// error ≈ 1e8 × ulp (cancellation of large terms): this needs r ≳ 1e-8, while the curvature needs r ≲ 1e-9.
+/// No radius window: the floating-point judge fails. With exact F(m) (rational point), the floor disappears.
+#[test]
+fn krawczyk_plancher_flottant_leve_par_f_exact() {
+    let f = Creux { n: 1, mon: vec![(vec![4], r("100000000")), (vec![2], r("-399999999")), (vec![0], r("399999998"))] };
+    let sx = Creux { n: 1, mon: vec![(vec![1], r("1"))] };
+    let m = vec![Rational::from_f64(std::f64::consts::SQRT_2).unwrap()];
+    let regles = temoin::Regles::defaut();
+    let flottant =
+        temoin::krawczyk(&SansExact(SystemeCreux(vec![f.clone()])), &m, None, None, std::slice::from_ref(&sx), &regles);
+    assert!(!flottant.unwrap().prouve, "the floating-point judge should not conclude");
+    let rap = temoin::krawczyk(&SystemeCreux(vec![f]), &m, None, None, &[sx], &regles).unwrap();
+    assert!(rap.prouve, "{rap:?}");
+    assert_eq!(rap.signes, vec![1]);
+}
+
 #[test]
 fn krawczyk_par_api() {
     let d = json!({"juge": "krawczyk", "m": ["7071067811865476/10000000000000000", "7071067811865476/10000000000000000"],

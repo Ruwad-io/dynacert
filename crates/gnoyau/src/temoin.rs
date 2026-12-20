@@ -282,6 +282,12 @@ pub trait Systeme: Sync {
     fn dim(&self) -> usize;
     /// composantes de F et leurs gradients, enveloppés sur la boîte x (intervalles)
     fn evaluer(&self, x: &[Iv]) -> Vec<IvGrad>;
+    /// Exact F(m) at a rational point, when the system allows it. Used for the Y F(m) term of Krawczyk: evaluated
+    /// in doubles, it carries an absolute error (sum of |terms| × ulp) that puts a floor on the radius (THEORIE-RZ,
+    /// REL-3); evaluated exactly, this floor disappears.
+    fn evaluer_exact(&self, _m: &[Rational]) -> Option<Vec<Rational>> {
+        None
+    }
 }
 
 /// Polynôme creux à n variables : liste de (exposants, coefficient rationnel).
@@ -300,6 +306,31 @@ fn puissance(x: &IvGrad, k: u32, n: usize) -> IvGrad {
 }
 
 impl Creux {
+    /// Exact value at a rational point (powers precomputed per variable).
+    pub fn evaluer_exact(&self, x: &[Rational]) -> Rational {
+        let dmax: Vec<u32> = (0..self.n).map(|i| self.mon.iter().map(|(e, _)| e[i]).max().unwrap_or(0)).collect();
+        let pw: Vec<Vec<Rational>> = (0..self.n)
+            .map(|i| {
+                let mut v = vec![Rational::from(1)];
+                for k in 1..=dmax[i] as usize {
+                    let t = Rational::from(&v[k - 1] * &x[i]);
+                    v.push(t);
+                }
+                v
+            })
+            .collect();
+        let mut s = Rational::new();
+        for (e, c) in &self.mon {
+            let mut t = c.clone();
+            for i in 0..self.n {
+                if e[i] > 0 {
+                    t *= &pw[i][e[i] as usize];
+                }
+            }
+            s += t;
+        }
+        s
+    }
     pub fn evaluer(&self, x: &[Iv]) -> IvGrad {
         let n = self.n;
         let vars: Vec<IvGrad> = x.iter().enumerate().map(|(i, xi)| IvGrad::variable(*xi, i, n)).collect();
@@ -328,6 +359,9 @@ impl Systeme for SystemeCreux {
     }
     fn evaluer(&self, x: &[Iv]) -> Vec<IvGrad> {
         self.0.iter().map(|p| p.evaluer(x)).collect()
+    }
+    fn evaluer_exact(&self, m: &[Rational]) -> Option<Vec<Rational>> {
+        Some(self.0.iter().map(|p| p.evaluer_exact(m)).collect())
     }
 }
 
@@ -404,7 +438,10 @@ pub fn krawczyk_test(
     let n = f.dim();
     assert!(m.len() == n && r.len() == n && y.len() == n, "dimensions");
     let pm: Vec<Iv> = m.iter().map(iv_q).collect();
-    let fm: Vec<Iv> = f.evaluer(&pm).into_iter().map(|g| g.v).collect();
+    let fm: Vec<Iv> = match f.evaluer_exact(m) {
+        Some(v) => v.iter().map(iv_q).collect(),
+        None => f.evaluer(&pm).into_iter().map(|g| g.v).collect(),
+    };
     let bq: Vec<(Rational, Rational)> =
         m.iter().zip(r).map(|(mi, ri)| (Rational::from(mi - ri), Rational::from(mi + ri))).collect();
     let b: Vec<Iv> = bq.iter().map(|(lo, hi)| iv_hull(lo, hi)).collect();
@@ -477,19 +514,35 @@ pub fn krawczyk(
     if let Some(r) = r {
         return Ok(krawczyk_test(f, m, r, &y, signes));
     }
-    let fm: Vec<f64> = ev.iter().map(|g| milieu(&g.v)).collect();
+    let fm: Vec<f64> = match f.evaluer_exact(m) {
+        Some(v) => v.iter().map(|x| x.to_f64()).collect(),
+        None => ev.iter().map(|g| milieu(&g.v)).collect(),
+    };
     let pas = (0..n).map(|i| (0..n).map(|j| y[i][j].to_f64() * fm[j]).sum::<f64>().abs()).fold(0.0, f64::max);
     let mmax = m.iter().map(|x| x.to_f64().abs()).fold(0.0, f64::max);
     let plancher = (1.0 + mmax) * 2f64.powi(-(regles.plancher_r_log2 as i32));
     let base = pas.max(plancher);
+    // Rump's epsilon-inflation: after a failure, the next radius covers K(B) around m, times the ladder factor;
+    // it thus follows the real interval evaluation error of F(m) (absolute floor of doubles), which the Newton
+    // step |Y F(m)| does not see.
+    let mut rv = vec![Rational::from_f64(base * regles.facteurs_r[0] as f64).unwrap(); n];
     let mut dernier = None;
     for fct in &regles.facteurs_r {
-        let rr = Rational::from_f64(base * *fct as f64).unwrap();
-        let rv = vec![rr; n];
         let rap = krawczyk_test(f, m, &rv, &y, signes);
         if rap.prouve {
             return Ok(rap);
         }
+        let ecart = rap
+            .k
+            .iter()
+            .zip(m)
+            .map(|(ki, mi)| {
+                let c = mi.to_f64();
+                (ki.hi - c).abs().max((c - ki.lo).abs())
+            })
+            .fold(0.0, f64::max);
+        let suivant = (ecart * *fct as f64).max(base * *fct as f64);
+        rv = vec![Rational::from_f64(suivant).unwrap(); n];
         dernier = Some(rap);
     }
     Ok(dernier.unwrap())
