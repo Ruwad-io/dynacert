@@ -234,3 +234,35 @@ fn return_timing() {
         }
     }
 }
+
+/// RP-M: ∂d/∂μ > 0 on S × Q and d < 0 on the upper face: no cycle through x ∈ [1/2, 3/2] for μ ∈ [1/10, 1/5]
+/// (the cycle r = √μ ≤ 0.45 lies inside)
+#[test]
+fn monotone_exclusion_circle() {
+    let c = hopf(1);
+    let (s, q) = ([Iv { lo: 0.5, hi: 1.5 }], [Iv { lo: 0.1, hi: 0.2 }]);
+    assert_eq!(half_axis().monotone(&c, &s, &q, 0, 0, 20.0).unwrap(), Some(1));
+    assert_eq!(half_axis().monotone_exclusion(&c, &s, &q, 0, 0, 20.0).unwrap(), Some(section::Face::Upper));
+    // a parameter with the cycle r = 1 through S is never excluded
+    let q1 = [Iv { lo: 1.0, hi: 1.0 }];
+    assert_eq!(half_axis().monotone_exclusion(&c, &s, &q1, 0, 0, 20.0).unwrap(), None);
+}
+
+/// the JSON front end: a `probleme/1` field, count task, exact count 1
+#[test]
+fn section_json_count() {
+    let d = serde_json::json!({
+        "problem": {"format": "probleme/1", "n": 2, "variables": ["x", "y"], "parametres": ["mu"],
+                    "pave": [["4/5", "6/5"]],
+                    "champ": [[[[1, 0], [1], "1"], [[0, 1], [0], "-1"], [[3, 0], [0], "-1"], [[1, 2], [0], "-1"]],
+                              [[[0, 1], [1], "1"], [[1, 0], [0], "1"], [[2, 1], [0], "-1"], [[0, 3], [0], "-1"]]]},
+        "section": {"p0": ["0", "0"], "a": ["0", "1"], "chart": [["1"], ["0"]], "piece": [["1/4", "3"]]},
+        "s": [["1/2", "3/2"]],
+        "q": [["4/5", "6/5"]],
+        "tmax": 20.0,
+        "task": "count"
+    });
+    let r = crate::api::call("section", &d).unwrap();
+    assert_eq!(r["outcome"], "proved", "{r}");
+    assert_eq!(r["exact"], 1, "{r}");
+}

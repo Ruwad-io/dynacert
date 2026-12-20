@@ -150,6 +150,24 @@ fn raw_return(
             advance(&mut d, &mut t, &mut z, p);
             continue;
         }
+        if tau.hi > h && tau.lo > 0.0 && tau.hi - tau.lo < h {
+            // a short set whose crossing straddles the end of the step: advance by τ.lo < h (before every
+            // crossing) so that the whole crossing falls inside the next step; projecting over two steps would
+            // pay the width of the step in every point.
+            if let Some(p0) = lohner::step(c, der, &d, &pt(tau.lo), r) {
+                if k.zone.iter().any(|gi| super::jet::eval(gi, &p0.tube).hi < 0.0) {
+                    return Some(End::Exit);
+                }
+                tubes.push((p0.tube.clone(), pt(tau.lo)));
+                z = Some(match z.take() {
+                    None => p0.z,
+                    Some(zz) => mat_mat(&p0.z, &zz),
+                });
+                d = p0.d;
+                t = t.add(&pt(tau.lo));
+                continue;
+            }
+        }
         if tau.hi > h {
             // the set crosses over several steps (it is long along the flow): integrate on until the whole set is
             // past H, and apply the same mean-value projection from the start of the first step, with the hull E
@@ -406,8 +424,8 @@ fn exact_section(s: &Section, n: usize) -> Result<(), String> {
 /// Value of the displacement on a box of s (for the fixed parameter box of a `Displacement`).
 #[derive(Clone, Debug)]
 enum Eval {
-    /// F(B), ∂F/∂s(B)
-    Val(Vec<Iv>, Vec<Vec<Iv>>),
+    /// F(B), ∂F/∂s(B), ∂F/∂q(B) (k × m)
+    Val(Vec<Iv>, Vec<Vec<Iv>>, Vec<Vec<Iv>>),
     /// every orbit from B leaves N before returning to Σ: no zero of the class in B
     Exit,
     Failure,
@@ -440,7 +458,23 @@ impl Displacement<'_> {
         if let Some(e) = self.memo.lock().unwrap().get(&key) {
             return e.clone();
         }
-        let e = self.compute_raw(s);
+        let mut e = self.compute_raw(s);
+        // mean-value form: F(B) ⊆ F(m) + J(B)·(B − m). The direct F = s′ − s pays the width of B twice, while
+        // F varies little when P is close to the identity (weak cycles): this form removes that dependency.
+        if let Eval::Val(f, j, ..) = &mut e {
+            if s.iter().any(|x| x.hi > x.lo) {
+                let m: Vec<Iv> = s.iter().map(|x| pt(mid(x))).collect();
+                if let Eval::Val(fm, ..) = self.compute(&m) {
+                    for i in 0..f.len() {
+                        let mut v = fm[i];
+                        for l in 0..s.len() {
+                            v = v.add(&j[i][l].mul(&s[l].sub(&m[l])));
+                        }
+                        f[i] = Iv { lo: f[i].lo.max(v.lo), hi: f[i].hi.min(v.hi) };
+                    }
+                }
+            }
+        }
         self.memo.lock().unwrap().insert(key, e.clone());
         e
     }
@@ -503,7 +537,10 @@ impl Displacement<'_> {
         let j = (0..k)
             .map(|i| (0..k).map(|l| if i == l { jac[i][l].sub(&pt(1.0)) } else { jac[i][l] }).collect())
             .collect();
-        Eval::Val(f, j)
+        // ∂F/∂q = Gi Vᵀ (DP·B₀)[:, k+1..]: the parameter columns of B₀ are the unit vectors e_q
+        let dpq: Vec<Vec<Iv>> = step.dp.iter().map(|row| row[k + 1..].to_vec()).collect();
+        let jq = mat_mat(&gvt, &dpq);
+        Eval::Val(f, j, jq)
     }
 }
 
@@ -515,7 +552,7 @@ impl System for Displacement<'_> {
     fn evaluate(&self, x: &[Iv]) -> Vec<IvGrad> {
         let k = x.len();
         match self.compute(x) {
-            Eval::Val(f, j) => f.into_iter().zip(j).map(|(v, d)| IvGrad { v, d }).collect(),
+            Eval::Val(f, j, ..) => f.into_iter().zip(j).map(|(v, d)| IvGrad { v, d }).collect(),
             _ => {
                 let all = Iv { lo: -1e300, hi: 1e300 };
                 (0..k).map(|_| IvGrad { v: all, d: vec![all; k] }).collect()
@@ -609,7 +646,7 @@ fn newton(dep: &Displacement, b: &[Iv]) -> Option<Vec<f64>> {
     let mut m: Vec<f64> = b.iter().map(mid).collect();
     for _ in 0..8 {
         let pm: Vec<Iv> = m.iter().map(|x| pt(*x)).collect();
-        let Eval::Val(f, j) = dep.compute(&pm) else { return None };
+        let Eval::Val(f, j, ..) = dep.compute(&pm) else { return None };
         let jm: Vec<Vec<f64>> = j.iter().map(|r| r.iter().map(mid).collect()).collect();
         let y = float_inverse(&jm)?;
         let fm: Vec<f64> = f.iter().map(mid).collect();
@@ -655,7 +692,7 @@ fn resolve(dep: &Displacement, s: &[Iv], r: &Rules, pieces: &mut usize) -> Optio
         let ev_b = dep.compute(&b);
         let val = match ev_b {
             Eval::Exit => continue,
-            Eval::Val(f, j) => {
+            Eval::Val(f, j, ..) => {
                 if f.iter().any(|v| v.lo > 0.0 || v.hi < 0.0) {
                     continue;
                 }
@@ -667,7 +704,7 @@ fn resolve(dep: &Displacement, s: &[Iv], r: &Rules, pieces: &mut usize) -> Optio
                 if dep.q.iter().any(|x| x.hi > x.lo) {
                     let pm: Vec<Iv> = b.iter().map(|x| pt(mid(x))).collect();
                     match dep.compute(&pm) {
-                        Eval::Val(fm, jm) => {
+                        Eval::Val(fm, jm, ..) => {
                             let jmid: Vec<Vec<f64>> = jm.iter().map(|r| r.iter().map(mid).collect()).collect();
                             if let Some(y) = float_inverse(&jmid) {
                                 if spread(&y, &fm, &b) {
@@ -688,7 +725,7 @@ fn resolve(dep: &Displacement, s: &[Iv], r: &Rules, pieces: &mut usize) -> Optio
             let m: Vec<Rational> = b.iter().map(|x| Rational::from_f64(mid(x)).unwrap()).collect();
             let rr: Vec<Rational> = b.iter().map(|x| Rational::from_f64(0.5 * (x.hi - x.lo)).unwrap()).collect();
             let pm: Vec<Iv> = m.iter().map(Iv::from_q).collect();
-            if let Eval::Val(fm, jm) = dep.compute(&pm) {
+            if let Eval::Val(fm, jm, ..) = dep.compute(&pm) {
                 let jmid: Vec<Vec<f64>> = jm.iter().map(|r| r.iter().map(mid).collect()).collect();
                 if let Some(y) = float_inverse(&jmid) {
                     // spread of the zero over the parameter box, seen at the centre: |Y|·w(F(m)); once it reaches
@@ -724,7 +761,7 @@ fn resolve(dep: &Displacement, s: &[Iv], r: &Rules, pieces: &mut usize) -> Optio
                         // neighbouring pieces, where F is too close to 0 for an interval exclusion
                         let mut rq = rep.r.clone();
                         let pmq: Vec<Iv> = mq.iter().map(Iv::from_q).collect();
-                        if let Eval::Val(_, jm) = dep.compute(&pmq) {
+                        if let Eval::Val(_, jm, ..) = dep.compute(&pmq) {
                             let jmid: Vec<Vec<f64>> = jm.iter().map(|r| r.iter().map(mid).collect()).collect();
                             if let Some(y) = float_inverse(&jmid) {
                                 let yq: Vec<Vec<Rational>> = y
@@ -743,7 +780,7 @@ fn resolve(dep: &Displacement, s: &[Iv], r: &Rules, pieces: &mut usize) -> Optio
                         }
                         let u = inner_box(&mq, &rq);
                         let jac = match dep.compute(&u) {
-                            Eval::Val(_, j) => j,
+                            Eval::Val(_, j, ..) => j,
                             _ => vec![],
                         };
                         if let Insert::New = insert(&mut zeros, s, u, rep.k, jac) {
@@ -842,17 +879,163 @@ impl Section {
     }
 }
 
+/// Which face of the parameter box gave the exclusion of RP-M.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Face {
+    Lower,
+    Upper,
+}
+
+/// Common sign of `test` on every piece of a bisection of S × Q, or None. A piece that `test` does not decide is
+/// split in s or in q: in q when the same s-piece at the centre of q is decided (or at least integrates while the
+/// whole piece fails), so the parameter width is the cause; in s otherwise. An exit piece (orbits leave N) has no
+/// displacement value: it is refused here (no sign).
+#[allow(clippy::too_many_arguments)]
+fn common_sign(
+    sec: &Section,
+    c: &Field,
+    der: &Derivatives,
+    gi: &[Vec<Iv>],
+    s: &[Iv],
+    q: &[Iv],
+    tmax: f64,
+    r: &Rules,
+    test: &(dyn Fn(&Eval) -> Option<i8> + Sync),
+) -> Option<i8> {
+    let eval = |b: &[Iv], qb: &[Iv]| -> Eval {
+        let dep = Displacement {
+            field: c,
+            der,
+            sec,
+            s: b.to_vec(),
+            gi: gi.to_vec(),
+            q: qb.to_vec(),
+            tmax,
+            rules: r.clone(),
+            memo: Default::default(),
+        };
+        dep.compute(b)
+    };
+    let widest = |b: &[Iv]| -> usize {
+        b.iter().enumerate().fold((0, -1.0), |acc, (i, x)| if x.hi - x.lo > acc.1 { (i, x.hi - x.lo) } else { acc }).0
+    };
+    let halves = |b: &[Iv], w: usize| -> (Vec<Iv>, Vec<Iv>) {
+        let m = mid(&b[w]);
+        let (mut b1, mut b2) = (b.to_vec(), b.to_vec());
+        b1[w].hi = m;
+        b2[w].lo = m;
+        (b1, b2)
+    };
+    let mut sign: Option<i8> = None;
+    let mut stack: Vec<(Vec<Iv>, Vec<Iv>, usize)> = vec![(s.to_vec(), q.to_vec(), 0)];
+    while let Some((b, qb, depth)) = stack.pop() {
+        let ev = eval(&b, &qb);
+        match test(&ev) {
+            Some(x) if sign.is_none() || sign == Some(x) => {
+                sign = Some(x);
+                continue;
+            }
+            Some(_) => return None,
+            None => {}
+        }
+        if depth >= r.count_depth + r.parameter_depth {
+            return None;
+        }
+        let split_q = qb.iter().any(|x| x.hi > x.lo) && {
+            let qm: Vec<Iv> = qb.iter().map(|x| pt(mid(x))).collect();
+            let probe = eval(&b, &qm);
+            test(&probe).is_some() || (matches!(ev, Eval::Failure) && matches!(probe, Eval::Val(..)))
+        };
+        let (b1, b2, q1, q2) = if split_q {
+            let (q1, q2) = halves(&qb, widest(&qb));
+            (b.clone(), b, q1, q2)
+        } else {
+            let (b1, b2) = halves(&b, widest(&b));
+            (b1, b2, qb.clone(), qb)
+        };
+        stack.push((b2, q2, depth + 1));
+        stack.push((b1, q1, depth + 1));
+    }
+    sign
+}
+
+impl Section {
+    fn prepare(&self, c: &Field, s: &[Iv], q: &[Iv]) -> Result<(Vec<Vec<Iv>>, Derivatives), String> {
+        exact_section(self, c.n)?;
+        if q.len() != self.parameters.len() {
+            return Err("number of parameters".into());
+        }
+        let k = s.len();
+        if self.piece.len() != k || !included(s, &self.piece) {
+            return Err("the counted box must lie inside the section piece".into());
+        }
+        if !self.transverse(c, q) {
+            return Err("transversality a·F > 0 not proved on the section piece".into());
+        }
+        let vt: Vec<Vec<Iv>> = (0..k).map(|j| (0..c.n).map(|i| pt(self.v[i][j])).collect()).collect();
+        let gi = iv_inverse(&mat_mat(&vt, &to_iv(&self.v))).ok_or("VᵀV singular")?;
+        Ok((gi, Derivatives::of(c)))
+    }
+
+    /// Sign of ∂F_i/∂q_l, proved constant on S × Q (hypothesis (a) of RP-M), or None.
+    pub fn monotone(&self, c: &Field, s: &[Iv], q: &[Iv], i: usize, l: usize, tmax: f64) -> Result<Option<i8>, String> {
+        let (gi, der) = self.prepare(c, s, q)?;
+        if i >= s.len() || l >= q.len() {
+            return Err("component or parameter index out of range".into());
+        }
+        let r = Rules::standard();
+        let test = |e: &Eval| match e {
+            Eval::Val(_, _, jq) if jq[i][l].lo > 0.0 => Some(1),
+            Eval::Val(_, _, jq) if jq[i][l].hi < 0.0 => Some(-1),
+            _ => None,
+        };
+        Ok(common_sign(self, c, &der, &gi, s, q, tmax, &r, &test))
+    }
+
+    /// RP-M (THEORIE-RETOUR §6): if ∂F_i/∂q_l has the constant sign σ on S × Q and F_i has the constant sign τ on
+    /// S × (face of Q in q_l), with σ·τ > 0 on the lower face or σ·τ < 0 on the upper face, then F_i ≠ 0 on S × Q:
+    /// no periodic orbit of the class through S, for any parameter of Q. Returns the face that gave the proof.
+    pub fn monotone_exclusion(
+        &self,
+        c: &Field,
+        s: &[Iv],
+        q: &[Iv],
+        i: usize,
+        l: usize,
+        tmax: f64,
+    ) -> Result<Option<Face>, String> {
+        let Some(sigma) = self.monotone(c, s, q, i, l, tmax)? else { return Ok(None) };
+        let (gi, der) = self.prepare(c, s, q)?;
+        let r = Rules::standard();
+        let test = |e: &Eval| match e {
+            Eval::Val(f, ..) if f[i].lo > 0.0 => Some(1),
+            Eval::Val(f, ..) if f[i].hi < 0.0 => Some(-1),
+            _ => None,
+        };
+        for (face, v, wanted) in [(Face::Lower, q[l].lo, sigma), (Face::Upper, q[l].hi, -sigma)] {
+            let mut qf = q.to_vec();
+            qf[l] = pt(v);
+            if common_sign(self, c, &der, &gi, s, &qf, tmax, &r, &test) == Some(wanted) {
+                return Ok(Some(face));
+            }
+        }
+        Ok(None)
+    }
+}
+
 /// Field of a `probleme/1` file (FORMAT-ZONES §1) as a `Field` in n + m variables: the n state variables, then
 /// the m parameters as state variables with zero derivative. Coefficients are enclosed from exact rationals.
 /// Returns (field, m, parameter box as rationals).
 pub fn problem_field(d: &serde_json::Value) -> Result<(Field, usize, Vec<(Rational, Rational)>), String> {
     let n = d["n"].as_u64().ok_or("n missing")? as usize;
-    let m = d["parameters"].as_array().map_or(0, |a| a.len());
+    // keys of the `probleme/1` file, or their English names after `legacy::normalize` (the API path)
+    let key = |en: &str, fr: &str| if d.get(en).is_some() { &d[en] } else { &d[fr] };
+    let m = key("parameters", "parametres").as_array().map_or(0, |a| a.len());
     let q = |v: &serde_json::Value| -> Result<Rational, String> {
         let s = v.as_str().ok_or("coefficient: string \"p/q\" expected")?;
         s.parse::<Rational>().map_err(|e| format!("coefficient illisible {s} : {e}"))
     };
-    let field = d["field"].as_array().ok_or("field missing")?;
+    let field = key("field", "champ").as_array().ok_or("field missing")?;
     if field.len() != n {
         return Err("the field must have n components".into());
     }
@@ -873,7 +1056,7 @@ pub fn problem_field(d: &serde_json::Value) -> Result<(Field, usize, Vec<(Ration
     for _ in 0..m {
         num.push(super::jet::from_(n + m, &[]));
     }
-    let pbox = d["pbox"]
+    let pbox = key("box", "pave")
         .as_array()
         .ok_or("parameter box missing")?
         .iter()
@@ -939,5 +1122,128 @@ impl Ctx<'_> {
             }
             None => Count { bound: None, parts: vec![], unresolved: vec![qb], pieces, integrations },
         }
+    }
+}
+
+/// JSON front end (`dynacert-call section …`). Input: `problem` (a `probleme/1` object), `section` = {`p0`, `a`
+/// (n state coordinates), `chart` (n × k), `piece` (k intervals)}, `s` (k intervals), `q` (m intervals), `tmax`,
+/// `task` = "count" | "monotone" | "monotone_exclusion" (then `component`, `parameter`). Section data must be exact in binary
+/// (checked); intervals are rationals « p/q », rounded outwards.
+pub fn section_json(d: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    let (c, m, _) = problem_field(&d["problem"])?;
+    let n = c.n - m;
+    let q = |v: &serde_json::Value| -> Result<Rational, String> {
+        match v {
+            serde_json::Value::String(s) => s.parse::<Rational>().map_err(|_| format!("unreadable rational: {s}")),
+            serde_json::Value::Number(x) => {
+                x.as_f64().and_then(Rational::from_f64).ok_or_else(|| format!("unreadable number: {x}"))
+            }
+            _ => Err(format!("rational expected: {v}")),
+        }
+    };
+    let exact = |v: &serde_json::Value| -> Result<f64, String> {
+        let r = q(v)?;
+        let f = r.to_f64();
+        if Rational::from_f64(f).as_ref() != Some(&r) {
+            return Err(format!("section data must be exact in binary: {v}"));
+        }
+        Ok(f)
+    };
+    let vec_ = |v: &serde_json::Value, len: usize| -> Result<Vec<f64>, String> {
+        let a = v.as_array().ok_or("list expected")?;
+        if a.len() != len {
+            return Err("length of a section vector".into());
+        }
+        a.iter().map(&exact).collect()
+    };
+    let boxes = |v: &serde_json::Value| -> Result<Vec<Iv>, String> {
+        v.as_array()
+            .ok_or("list of intervals expected")?
+            .iter()
+            .map(|iv| Ok(Iv { lo: Iv::from_q(&q(&iv[0])?).lo, hi: Iv::from_q(&q(&iv[1])?).hi }))
+            .collect()
+    };
+    let sd = &d["section"];
+    let piece = boxes(&sd["piece"])?;
+    let k = piece.len();
+    let mut p0 = vec_(&sd["p0"], n)?;
+    let mut a = vec_(&sd["a"], n)?;
+    p0.resize(n + m, 0.0);
+    a.resize(n + m, 0.0);
+    let rows = sd["chart"].as_array().ok_or("chart: n rows expected")?;
+    if rows.len() != n {
+        return Err("chart: n rows expected".into());
+    }
+    let mut v = rows.iter().map(|r| vec_(r, k)).collect::<Result<Vec<_>, _>>()?;
+    v.resize(n + m, vec![0.0; k]);
+    let sec = Section { plane: Hyperplane { a, p0 }, v, parameters: (n..n + m).collect(), zone: vec![], piece };
+    let s = boxes(&d["s"])?;
+    let qb = boxes(&d["q"])?;
+    let tmax = d["tmax"].as_f64().ok_or("tmax expected")?;
+    let ivs = |b: &[Iv]| b.iter().map(|x| json!([x.lo, x.hi])).collect::<Vec<_>>();
+    match d["task"].as_str().unwrap_or("count") {
+        "count" => {
+            let r = sec.count(&c, &s, &qb, tmax)?;
+            let counts: Vec<usize> = r.parts.iter().map(|p| p.1).collect();
+            let exact = match (r.bound, counts.first()) {
+                (Some(_), Some(&x)) if counts.iter().all(|&y| y == x) => json!(x),
+                _ => serde_json::Value::Null,
+            };
+            let zeros: Vec<_> = r
+                .parts
+                .iter()
+                .flat_map(|(qp, _, z)| {
+                    z.iter().filter(|z| z.count).map(move |z| {
+                        json!({"q": ivs(qp), "u": ivs(&z.u), "k": ivs(&z.k),
+                               "dfds": z.jac.iter().map(|row| ivs(row)).collect::<Vec<_>>()})
+                    })
+                })
+                .collect();
+            Ok(json!({
+                "task": "count",
+                "outcome": if r.bound.is_some() { "proved" } else { "not_concluded" },
+                "theorem": "RP-0",
+                "bound": r.bound,
+                "exact": exact,
+                "parts": r.parts.len(),
+                "zeros": zeros,
+                "unresolved": r.unresolved.iter().map(|b| ivs(b)).collect::<Vec<_>>(),
+                "pieces": r.pieces,
+                "integrations": r.integrations,
+                "transversality": "proved",
+            }))
+        }
+        "monotone_exclusion" => {
+            let i = d["component"].as_u64().unwrap_or(0) as usize;
+            let l = d["parameter"].as_u64().unwrap_or(0) as usize;
+            let face = sec.monotone_exclusion(&c, &s, &qb, i, l, tmax)?;
+            Ok(json!({
+                "task": "monotone_exclusion",
+                "outcome": if face.is_some() { "proved" } else { "not_concluded" },
+                "theorem": "RP-M",
+                "bound": face.map(|_| 0),
+                "exact": face.map(|_| 0),
+                "face": face.map(|f| if f == Face::Lower { "lower" } else { "upper" }),
+                "component": i,
+                "parameter": l,
+                "transversality": "proved",
+            }))
+        }
+        "monotone" => {
+            let i = d["component"].as_u64().unwrap_or(0) as usize;
+            let l = d["parameter"].as_u64().unwrap_or(0) as usize;
+            let sign = sec.monotone(&c, &s, &qb, i, l, tmax)?;
+            Ok(json!({
+                "task": "monotone",
+                "outcome": if sign.is_some() { "proved" } else { "not_concluded" },
+                "theorem": "RP-M (a)",
+                "sign": sign,
+                "component": i,
+                "parameter": l,
+                "transversality": "proved",
+            }))
+        }
+        t => Err(format!("unknown task \"{t}\": count, monotone, monotone_exclusion")),
     }
 }

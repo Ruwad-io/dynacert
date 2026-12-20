@@ -36,6 +36,7 @@ pub const COMMANDS: &[&str] = &[
     "gluing",
     "witness",
     "return_map",
+    "section",
     "lean_emul",
     "twist_cones",
     "exclusion",
@@ -71,6 +72,7 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         "witness" => crate::witness::call_json(d, &crate::witness::Rules::standard()),
         // certified first-return map around a focus (dynacert::flow::polar)
         "return_map" => return_(d),
+        "section" => crate::flow::section::section_json(d),
         "lean_emul" => crate::lean_emul::call_json(d, &crate::lean_emul::Rules::standard()),
         // certified cones of a twist map (conservative case, criterion C-K)
         "twist_cones" => crate::twist_cones::call_json(d),

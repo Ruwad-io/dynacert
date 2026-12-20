@@ -2,6 +2,11 @@
 
 ## 0.1.0 (unreleased)
 
+- `flow::section`: mean-value form of the displacement (F(m) + J(B)(B − m)); ∂F/∂q from the parameter columns of
+  DP; lemma RP-M (displacement monotone in a parameter: a face of the parameter box without zero excludes the whole
+  box), `Section::monotone` and `Section::monotone_exclusion`, with a joint bisection of S × Q steered by a probe at
+  the centre of Q; `section` command (tasks `count`, `monotone`, `monotone_exclusion`). Fix: `problem_field` reads
+  the keys of the `probleme/1` format (`champ`, `parametres`, `pave`) and their English names.
 - `flow`: Lohner sets (`Set::Doubleton`, C¹-Lohner with QR) and DΦ from the variational equation, through the
   sparse jet of the extended field (u, V); 100 turns of a rotation keep the enclosure tight. `flow::section`:
   validated first return to a hyperplane (crossing refined in time, crossing over several steps for long sets,
