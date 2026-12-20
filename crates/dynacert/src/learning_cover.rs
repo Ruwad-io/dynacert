@@ -518,13 +518,17 @@ impl<M: CoverMap> CoverMap for Power<'_, M> {
 // ---------------------------------------------------------------------------------------------------------------
 // Charts and the judge
 
-/// N = c + M [−1, 1]^n; `l` encloses M^{-1} (exact rational inverse, then outward rounding); u unstable coordinates.
+/// N = c + M [−1, 1]^n; `l` encloses M^{-1} (exact rational inverse, then outward rounding); u unstable coordinates
+/// (the first u); `fibre` parameter coordinates (the last `fibre`), carried by a lifted map (x, λ) ↦ (F(x; λ), λ):
+/// they are neither expanded nor contracted, so the covering test leaves them free and checks (S) only on the
+/// state coordinates u … n − fibre (THEORIE-GD, proposition H′: one covering relation for every λ of the box).
 #[derive(Clone, Debug)]
 pub struct Chart {
     pub c: Vec<f64>,
     pub m: Vec<Vec<f64>>,
     pub l: Vec<Vec<Iv>>,
     pub u: usize,
+    pub fibre: usize,
 }
 
 fn exact_inverse(m: &[Vec<f64>]) -> Option<Vec<Vec<Rational>>> {
@@ -563,7 +567,14 @@ impl Chart {
         }
         let inv = exact_inverse(&m)?;
         let l = inv.iter().map(|r| r.iter().map(Iv::from_q).collect()).collect();
-        Some(Chart { c, m, l, u })
+        Some(Chart { c, m, l, u, fibre: 0 })
+    }
+    /// The same chart with its last `fibre` coordinates declared as parameter coordinates.
+    pub fn with_fibre(mut self, fibre: usize) -> Option<Chart> {
+        (self.u + fibre <= self.c.len()).then(|| {
+            self.fibre = fibre;
+            self
+        })
     }
     fn point(&self, z: &[Iv]) -> Vec<Iv> {
         let n = self.c.len();
@@ -573,7 +584,7 @@ impl Chart {
         let s = |x: f64| Rational::from_f64(x).unwrap().to_string();
         json!({"c": self.c.iter().map(|&x| s(x)).collect::<Vec<_>>(),
                "m": self.m.iter().map(|r| r.iter().map(|&x| s(x)).collect::<Vec<_>>()).collect::<Vec<_>>(),
-               "c_f64": self.c, "u": self.u})
+               "c_f64": self.c, "u": self.u, "fibre": self.fibre})
     }
     pub fn from_json(v: &Value) -> Result<Chart, String> {
         let f = |x: &Value| -> Result<f64, String> {
@@ -596,7 +607,11 @@ impl Chart {
         if m.len() != c.len() || m.iter().any(|r| r.len() != c.len()) || u > c.len() {
             return Err("learning_cover: chart dimensions".into());
         }
-        Chart::new(c, m, u).ok_or_else(|| "learning_cover: singular chart".to_string())
+        let fibre = v["fibre"].as_u64().unwrap_or(0) as usize;
+        Chart::new(c, m, u)
+            .ok_or_else(|| "learning_cover: singular chart".to_string())?
+            .with_fibre(fibre)
+            .ok_or_else(|| "learning_cover: chart.fibre too large".to_string())
     }
 }
 
@@ -667,10 +682,11 @@ pub(crate) fn image_f<M: CoverMap>(map: &M, cv: &Chart, cw: &Chart, z: &[f64]) -
 /// Covering test of one edge: Some(min margin) if (M) and (S) are proved.
 pub fn edge_margin<M: CoverMap>(map: &M, cv: &Chart, cw: &Chart, rules: &Rules) -> Option<f64> {
     let n = map.dim();
-    if cv.u != cw.u {
+    if cv.u != cw.u || cv.fibre != cw.fibre {
         return None;
     }
     let u = cv.u;
+    let stable = n - u - cv.fibre;
     let cube = vec![Iv { lo: -1.0, hi: 1.0 }; n];
     let mut tests: Vec<(Vec<Iv>, Vec<usize>, usize, f64)> = vec![]; // (box, free coordinates, i, required sign)
     for i in 0..u {
@@ -685,7 +701,7 @@ pub fn edge_margin<M: CoverMap>(map: &M, cv: &Chart, cw: &Chart, rules: &Rules) 
             tests.push((z, (0..n).filter(|&j| j != i).collect(), i, s * side));
         }
     }
-    let margins: Vec<Option<f64>> = (0..tests.len() + (n - u))
+    let margins: Vec<Option<f64>> = (0..tests.len() + stable)
         .into_par_iter()
         .map(|t| {
             if t < tests.len() {

@@ -15,6 +15,7 @@ use crate::arith::{Iv, Num};
 use crate::learning_cover::{
     eigen, fixed_points, judge, preimages, snap_back_chains, snap_back_charts, snap_back_edges, Chart, CoverMap, Rules,
 };
+use rug::ops::Pow;
 use rug::Rational;
 use serde_json::{json, Value};
 
@@ -159,6 +160,60 @@ impl Family {
             *p = (m.clone(), m);
         }
         f
+    }
+
+    /// Parameters that range over an interval (lo < hi).
+    fn free(&self) -> Vec<usize> {
+        (0..self.params.len()).filter(|&k| self.params[k].0 < self.params[k].1).collect()
+    }
+
+    /// The lifted family (x, λ) ↦ (F(x; λ), λ) over the free parameters λ: a point family on R^{n+p} (THEORIE-GD,
+    /// proposition H′); fixed parameters are substituted exactly.
+    pub fn lifted(&self) -> Family {
+        let free = self.free();
+        let w = self.n + free.len();
+        let lift_term = |(e, q): &(Vec<u32>, Rational)| -> (Vec<u32>, Rational) {
+            let mut ee = e[..self.n].to_vec();
+            let mut qq = q.clone();
+            for (k, (lo, _)) in self.params.iter().enumerate() {
+                match free.iter().position(|&j| j == k) {
+                    Some(_) => {}
+                    None => qq *= Rational::from(lo.pow(e[self.n + k])),
+                }
+            }
+            ee.extend(free.iter().map(|&k| e[self.n + k]));
+            (ee, qq)
+        };
+        let mut components: Vec<Vec<(Vec<u32>, Rational)>> =
+            self.components.iter().map(|c| c.iter().map(lift_term).collect()).collect();
+        for k in 0..free.len() {
+            let mut e = vec![0u32; w];
+            e[self.n + k] = 1;
+            components.push(vec![(e, Rational::from(1))]);
+        }
+        Family { n: w, params: vec![], components }
+    }
+
+    /// Centre λ₀ and half-widths w (doubles) with λ₀ − w ≤ lo and hi ≤ λ₀ + w exactly, for every free parameter.
+    fn centre_halfwidths(&self) -> (Vec<f64>, Vec<f64>) {
+        self.free()
+            .into_iter()
+            .map(|k| {
+                let (lo, hi) = &self.params[k];
+                let c = (Rational::from(lo + hi) / 2u32).to_f64();
+                let mut w = (Rational::from(hi - lo) / 2u32).to_f64();
+                let cq = Rational::from_f64(c).unwrap();
+                loop {
+                    let wq = Rational::from_f64(w).unwrap();
+                    let (below, above): (Rational, Rational) = ((&cq - &wq).into(), (&cq + &wq).into());
+                    if below <= *lo && above >= *hi {
+                        break;
+                    }
+                    w = w.next_up();
+                }
+                (c, w)
+            })
+            .unzip()
     }
 
     /// Split along the widest parameter (None for a point family).
@@ -558,6 +613,142 @@ fn judge_box(
     }
 }
 
+/// Parameter-following charts (THEORIE-GD, proposition H′). For charts N_v = c_v + M_v B proved on the midpoint map
+/// F(·; λ₀), the lifted charts Ñ_v = (c_v, λ₀) + [[M_v, D_v W], [0, W]] B carry, over each λ of the box
+/// λ₀ + W[−1, 1], the chart c_v + D_v (λ − λ₀) + M_v B of F(·; λ). The slopes D_v (n × p) minimise the first-order
+/// defect Σ |M_w^{-1}(D_w − ∂ₓF(c_v) D_v − ∂_λF(c_v))|² over the tracking edges v → w (those with F(c_v) in N_w);
+/// an edge whose target is far from F(c_v) has a margin of order one and needs no tracking. Floating point (search
+/// only): the judge on the lifted map decides. Returns the lifted charts and the slopes.
+fn follow_charts(f: &Family, charts: &[Chart], edges: &[(usize, usize)]) -> Option<(Vec<Chart>, Vec<Vec<Vec<f64>>>)> {
+    let (n, p) = (f.n, f.free().len());
+    let lift = f.lifted().map();
+    let (lam0, w) = f.centre_halfwidths();
+    let nv = charts.len();
+    let at = |c: &[f64]| -> Vec<f64> { c.iter().chain(lam0.iter()).copied().collect() };
+    let lmid = |ch: &Chart| nalgebra::DMatrix::from_fn(n, n, |i, j| ch.l[i][j].mid());
+    let tracking: Vec<(usize, usize)> = edges
+        .iter()
+        .copied()
+        .filter(|&(v, wv)| {
+            let y = lift.step_f(&at(&charts[v].c));
+            let d = nalgebra::DVector::from_fn(n, |i, _| y[i] - charts[wv].c[i]);
+            (lmid(&charts[wv]) * d).amax() <= 1.0
+        })
+        .collect();
+    // one least-squares problem per parameter: unknowns D_v[·, k] stacked, rows L_w (D_w − A_v D_v − b_v)
+    let rows = n * tracking.len().max(1);
+    let mut d: Vec<Vec<Vec<f64>>> = vec![vec![vec![0.0; p]; n]; nv];
+    for k in 0..p {
+        let mut a = nalgebra::DMatrix::<f64>::zeros(rows, n * nv);
+        let mut rhs = nalgebra::DVector::<f64>::zeros(rows);
+        for (e, &(v, wv)) in tracking.iter().enumerate() {
+            let jac = lift.jac_f(&at(&charts[v].c));
+            let lw = lmid(&charts[wv]);
+            let av = nalgebra::DMatrix::from_fn(n, n, |i, j| jac[i][j]);
+            let bv = nalgebra::DVector::from_fn(n, |i, _| jac[i][n + k]);
+            let la = &lw * &av;
+            for i in 0..n {
+                for j in 0..n {
+                    a[(e * n + i, wv * n + j)] += lw[(i, j)];
+                    a[(e * n + i, v * n + j)] -= la[(i, j)];
+                }
+            }
+            let lb = &lw * bv;
+            for i in 0..n {
+                rhs[e * n + i] = lb[i];
+            }
+        }
+        let sol = a.svd(true, true).solve(&rhs, 1e-12).ok()?;
+        for v in 0..nv {
+            for i in 0..n {
+                d[v][i][k] = sol[v * n + i];
+            }
+        }
+    }
+    let lifted = charts
+        .iter()
+        .enumerate()
+        .map(|(v, ch)| {
+            let m: Vec<Vec<f64>> = (0..n + p)
+                .map(|i| {
+                    (0..n + p)
+                        .map(|j| match (i < n, j < n) {
+                            (true, true) => ch.m[i][j],
+                            (true, false) => d[v][i][j - n] * w[j - n],
+                            (false, true) => 0.0,
+                            (false, false) => {
+                                if i == j {
+                                    w[i - n]
+                                } else {
+                                    0.0
+                                }
+                            }
+                        })
+                        .collect()
+                })
+                .collect();
+            Chart::new(at(&ch.c), m, ch.u)?.with_fibre(p)
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some((lifted, d))
+}
+
+/// Judge over the parameter box with parameter-following charts (proposition H′), splitting the box when needed; on
+/// a half box the centres move to first order, c_v + D_v (λ₀′ − λ₀). (all proved, leaves, worst report, lifted
+/// charts of the first leaf).
+fn judge_follow(
+    f: &Family,
+    charts: &[Chart],
+    edges: &[(usize, usize)],
+    rules: &Rules,
+    depth: usize,
+) -> (bool, usize, Value, Vec<Value>) {
+    if f.params.iter().all(|(lo, hi)| lo == hi) {
+        let (ok, leaves, rep) = judge_box(f, charts, edges, rules, 0);
+        return (ok, leaves, rep, vec![]);
+    }
+    let Some((lifted, d)) = follow_charts(f, charts, edges) else {
+        return (false, 1, json!({"proved": false, "follow": "singular"}), vec![]);
+    };
+    let rep = judge(&f.lifted().map(), &lifted, edges, rules);
+    if rep["proved"] == true {
+        let leaf = json!({"family": f.to_json(), "charts": lifted.iter().map(|c| c.to_json()).collect::<Vec<_>>()});
+        return (true, 1, rep, vec![leaf]);
+    }
+    let Some((a, b)) = f.split().filter(|_| depth > 0) else { return (false, 1, rep, vec![]) };
+    let (lam0, _) = f.centre_halfwidths();
+    let moved = |g: &Family| -> Option<Vec<Chart>> {
+        let (l1, _) = g.centre_halfwidths();
+        charts
+            .iter()
+            .enumerate()
+            .map(|(v, ch)| {
+                let c = (0..f.n)
+                    .map(|i| ch.c[i] + (0..l1.len()).map(|k| d[v][i][k] * (l1[k] - lam0[k])).sum::<f64>())
+                    .collect();
+                Chart::new(c, ch.m.clone(), ch.u)
+            })
+            .collect()
+    };
+    let mut leaves = vec![];
+    let mut count = 0;
+    let mut worst = Value::Null;
+    let mut h = f64::INFINITY;
+    for g in [a, b] {
+        let Some(cg) = moved(&g) else { return (false, count + 1, rep, vec![]) };
+        let (ok, k, r, lv) = judge_follow(&g, &cg, edges, rules, depth - 1);
+        count += k;
+        if !ok {
+            return (false, count, r, vec![]);
+        }
+        h = h.min(r["entropy_lower_bound"].as_f64().unwrap_or(0.0));
+        worst = r;
+        leaves.extend(lv);
+    }
+    worst["entropy_lower_bound"] = json!(h);
+    (true, count, worst, leaves)
+}
+
 /// Snap-back search on the midpoint map; the chart set with the largest absolute margin (midpoint margin times
 /// chart radius) is judged on the whole box.
 fn search_one(f: &Family, rules: &Rules) -> Value {
@@ -578,10 +769,11 @@ fn search_one(f: &Family, rules: &Rules) -> Value {
             let found = homoclinic_found(&mid, zs, &lams, &vecs, rules);
             let mut first: Option<Value> = None;
             for (_, charts, edges, extra) in found {
-                let (ok, leaves, rep) = judge_box(f, &charts, &edges, rules, rules.param_depth);
+                let (ok, leaves, rep, lifted) = judge_follow(f, &charts, &edges, rules, rules.param_depth);
                 let r = json!({"proved": ok, "parameter_leaves": leaves, "report": rep, "search": extra,
                                "family": f.to_json(),
                                "charts": charts.iter().map(|c| c.to_json()).collect::<Vec<_>>(),
+                               "lifted_leaves": lifted,
                                "edges": edges.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>()});
                 if ok {
                     return r;
@@ -628,10 +820,11 @@ fn search_one(f: &Family, rules: &Rules) -> Value {
             }
         }
         if let Some((_, charts, edges, extra)) = best {
-            let (ok, leaves, rep) = judge_box(f, &charts, &edges, rules, rules.param_depth);
+            let (ok, leaves, rep, lifted) = judge_follow(f, &charts, &edges, rules, rules.param_depth);
             return json!({"proved": ok, "parameter_leaves": leaves, "report": rep, "search": extra,
                           "family": f.to_json(),
                           "charts": charts.iter().map(|c| c.to_json()).collect::<Vec<_>>(),
+                          "lifted_leaves": lifted,
                           "edges": edges.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>()});
         }
         tried.push(json!({"fixed_point": zs, "eigenvalues": lams, "chains": chains.len(),
@@ -950,7 +1143,13 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
                 .iter()
                 .map(Chart::from_json)
                 .collect::<Result<Vec<_>, String>>()?;
-            if charts.iter().any(|c| c.c.len() != fam.n) {
+            // charts of the lifted map (x, λ) ↦ (F(x; λ), λ) carry the free parameters as fibre coordinates
+            let p = fam.free().len();
+            let lifted = charts.iter().any(|c| c.fibre > 0);
+            if lifted && charts.iter().any(|c| c.c.len() != fam.n + p || c.fibre != p) {
+                return Err("poly_cover: lifted chart dimension or fibre".into());
+            }
+            if !lifted && charts.iter().any(|c| c.c.len() != fam.n) {
                 return Err("poly_cover: chart dimension".into());
             }
             let edges = d["edges"]
@@ -964,6 +1163,22 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
                     _ => Err("poly_cover: edge [v, w]".to_string()),
                 })
                 .collect::<Result<Vec<_>, String>>()?;
+            if lifted {
+                // the λ-range of every chart must contain the parameter box
+                let (lam0, w) = fam.centre_halfwidths();
+                let inside = charts.iter().all(|c| {
+                    (0..p).all(|k| {
+                        let i = fam.n + k;
+                        c.c[i] == lam0[k]
+                            && c.m[i].iter().enumerate().all(|(j, &x)| if j == i { x >= w[k] } else { x == 0.0 })
+                    })
+                });
+                if !inside {
+                    return Err("poly_cover: lifted charts do not cover the parameter box".into());
+                }
+                let rep = judge(&fam.lifted().map(), &charts, &edges, &rules);
+                return Ok(json!({"proved": rep["proved"], "parameter_leaves": 1, "report": rep}));
+            }
             let (ok, leaves, rep) = judge_box(&fam, &charts, &edges, &rules, rules.param_depth);
             Ok(json!({"proved": ok, "parameter_leaves": leaves, "report": rep}))
         }
