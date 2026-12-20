@@ -1,7 +1,7 @@
-// Comparaison de gnoyau::lean_emul avec le second juge Python (pistes/lean-dynamique/gen/gen_g.py, juge_py).
-// Entrée réelle : le certificat de Sprott S (11 sommets), réduit aux nœuds 0..6 et aux 2 derniers de chaque sommet.
-// La tranche 6 relie le nœud 6 à l'avant-dernier nœud : elle est fausse exprès, pour que des verdicts « 0 » soient
-// comparés aussi. Attendu = sortie de juge_py sur la même entrée (fichier produit le 20 déc. 2026).
+// Comparison of gnoyau::lean_emul with the second Python judge (gen_g.py, juge_py).
+// Real input: the Sprott S certificate (11 vertices), reduced to nodes 0..6 and the last 2 of each vertex.
+// Slice 6 links node 6 to the second-to-last node: it is false on purpose, so that "0" verdicts are
+// compared too. Expected = output of juge_py on the same input (file produced on 2026-12-20).
 use serde_json::Value;
 
 fn donnees() -> Value {
@@ -27,7 +27,7 @@ fn memes_verdicts_que_python() {
 
 #[test]
 fn noeud_modifie_change_le_verdict() {
-    // Mutation : on déplace un nœud intérieur de A0 ; les tranches voisines ne doivent plus toutes passer.
+    // Mutation: move an interior node of A0; the neighbouring slices must no longer all pass.
     let mut d = donnees();
     let r0 = gnoyau::api::appeler("lean_emul", &d["entree"]).unwrap();
     let g = &mut d["entree"]["cert"]["sommets"]["A0"]["noeuds"][3]["g"][0];

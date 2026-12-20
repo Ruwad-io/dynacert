@@ -1,9 +1,9 @@
-//! Benchmarks sans dépendance externe (harness = false) : `cargo bench -p gnoyau`.
-//! Chaque mesure répète le calcul et rend la médiane, pour comparer deux versions sur la même machine.
+//! Benchmarks without external dependencies (harness = false): `cargo bench -p gnoyau`.
+//! Each measurement repeats the computation and returns the median, to compare two versions on the same machine.
 use std::time::{Duration, Instant};
 
 fn mediane<F: FnMut()>(nom: &str, repetitions: usize, mut f: F) {
-    f(); // échauffement
+    f(); // warm-up
     let mut t: Vec<Duration> = (0..repetitions)
         .map(|_| {
             let t0 = Instant::now();
@@ -17,13 +17,13 @@ fn mediane<F: FnMut()>(nom: &str, repetitions: usize, mut f: F) {
 
 fn main() {
     use serde_json::json;
-    // Commande « lp » : petit LP de marge (forme du schéma A), moteur par défaut.
+    // Command "lp": small margin LP (scheme A form), default engine.
     let lp = json!({"n_lignes": 3, "n_base": 2, "l": [[0, 0, 1.0], [1, 1, 1.0], [2, 0, -1.0], [2, 1, -1.0]],
                     "psi": [0.0, 0.0, 0.0], "c": 0.0, "forme": "marge"});
     mediane("api::appeler(\"lp\") 3×2", 50, || {
         gnoyau::api::appeler("lp", &lp).expect("LP du benchmark refusé");
     });
-    // Refus d'une entrée : coût du chemin d'erreur.
+    // Refused input: cost of the error path.
     mediane("api::appeler(commande inconnue)", 1000, || {
         let _ = gnoyau::api::appeler("inconnue", &json!({}));
     });

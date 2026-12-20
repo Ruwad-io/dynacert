@@ -1,4 +1,4 @@
-//! Tests du volet non-existence (pistes/non-existence, THEORIE-N.md).
+//! Tests of the non-existence part (THEORIE-N).
 mod commun;
 use gnoyau::algebre::{constante, difference, produit, variable, P};
 use gnoyau::nonexistence::*;
@@ -13,7 +13,7 @@ fn logistique(r: &Rational) -> P {
     Poly { deg: vec![2], c: vec![Rational::new(), r.clone(), Rational::from(-r)] }
 }
 
-/// N2 : logistique r = 19/5 = 3,8 : aucune orbite de période 3 dans [0, 1] (Sharkovskii : la période 3 naît à 1+√8).
+/// N2: logistic r = 19/5 = 3.8: no orbit of period 3 in [0, 1] (Sharkovskii: period 3 appears at 1+√8).
 #[test]
 fn logistique_sans_periode_3() {
     let r = q(19, 5);
@@ -41,7 +41,7 @@ fn logistique_sans_periode_3() {
     assert!(fait, "certificat de non-existence non trouvé");
 }
 
-/// Témoin : r = 96/25 = 3,84 > 1+√8 : une orbite de période 3 existe, des marches restent toujours.
+/// Witness: r = 96/25 = 3.84 > 1+√8: an orbit of period 3 exists, some walks always remain.
 #[test]
 fn logistique_periode_3_temoin() {
     let r = q(96, 25);
@@ -74,7 +74,7 @@ fn boite(v: &[(i64, i64)]) -> Boite {
     v.iter().map(|&(a, b)| (q(a, 1), q(b, 1))).collect()
 }
 
-/// N3 : Lorenz r = 1/2, P = I : Q ≺ 0 sur [−1, 1]³ ; r = 7 : échoue près de l'origine (λ1+λ2 = 4/3 > 0 en 0).
+/// N3: Lorenz r = 1/2, P = I: Q ≺ 0 on [−1, 1]³; r = 7: fails near the origin (λ1+λ2 = 4/3 > 0 at 0).
 #[test]
 fn n3_lorenz() {
     let id: Vec<Vec<Rational>> = (0..3).map(|i| (0..3).map(|j| Rational::from((i == j) as i64)).collect()).collect();
@@ -103,9 +103,9 @@ fn lire_g(chemin: &str) -> P {
     Poly::depuis_monomes(deg, &mons)
 }
 
-/// N4 : Lorenz (σ = 10, b = 8/3), ρ et C± = (±SC, ±SC, ρ − 1) lus dans le fichier de g : L_V g > 0 hors des équilibres
-/// sur la boule absorbante x² + y² + (z − c)² ≤ 16c²/15, c = ρ + σ (THEORIE-N §5.1).
-/// Lourd : `G_R=chemin.json cargo test --release --test nonexistence n4 -- --ignored --nocapture`.
+/// N4: Lorenz (σ = 10, b = 8/3), ρ and C± = (±SC, ±SC, ρ − 1) read from the g file: L_V g > 0 outside the equilibria
+/// on the absorbing ball x² + y² + (z − c)² ≤ 16c²/15, c = ρ + σ (THEORIE-N §5.1).
+/// Heavy: `G_R=path.json cargo test --release --test nonexistence n4 -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn n4_lorenz() {

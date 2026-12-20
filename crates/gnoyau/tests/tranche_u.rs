@@ -1,4 +1,4 @@
-//! tranche_u (u directions de sortie) : cas connus du fil instables-multiples (certificat jouet u = 2, §1033).
+//! tranche_u (u exit directions): known cases (toy certificate u = 2).
 mod commun;
 use gnoyau::tranche::{verifier, Tranche};
 use gnoyau::tranche_u::{tout_prouve, verifier_rond, verifier_u};
@@ -36,7 +36,7 @@ fn u1_egale_tranche_verifier_et_refuse_le_jouet() {
 
 #[test]
 fn rond_sans_multiplicateur_echoue_au_centre() {
-    // σ = 0 : FU vaut 0 en z_U = 0, donc le test strict doit échouer (S-procédure : σ > 0 nécessaire).
+    // σ = 0: FU equals 0 at z_U = 0, so the strict test must fail (S-procedure: σ > 0 required).
     let v = jouet(1);
     let Some(tr) = v.first() else { return };
     let r = verifier_rond(tr, 2, &Rational::new(), &Rational::new(), 6, 2);

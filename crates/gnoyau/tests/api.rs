@@ -1,5 +1,5 @@
-//! API JSON unique (src/api.rs) : refus des commandes inconnues et des entrées illisibles ; un cas réel (plage).
-//! Les binaires (gdegenere, gdulac, gplage, gtranche) donnent des sorties identiques avant et après le passage par api.rs.
+//! Single JSON API (src/api.rs): unknown commands and unreadable inputs are refused; one real case (plage).
+//! The binaries (gdegenere, gdulac, gplage, gtranche) give identical outputs before and after going through api.rs.
 mod commun;
 use serde_json::json;
 

@@ -10,7 +10,7 @@ impl Lcg {
     }
 }
 
-/// champ réel aléatoire : ω_{−k} = conj(ω_k), coefficients rationnels
+/// random real field: ω_{−k} = conj(ω_k), rational coefficients
 fn champ(m: &Modes<Rational>, g: &mut Lcg) -> Vec<Cx<Rational>> {
     let mut w: Vec<Option<Cx<Rational>>> = vec![None; m.len()];
     for i in 0..m.len() {
@@ -40,7 +40,7 @@ fn somme(
 
 #[test]
 fn galerkin_conserve_energie_et_enstrophie() {
-    // Propre à la 2D : la projection de Galerkin sur K conserve exactement l'enstrophie Σ|ω_k|² et l'énergie Σ|ω_k|²/|k|².
+    // Specific to 2D: the Galerkin projection on K exactly conserves the enstrophy Σ|ω_k|² and the energy Σ|ω_k|²/|k|².
     let mut g = Lcg(5);
     for km2 in [2, 5, 10, 17] {
         let m = Modes::<Rational>::new(km2);
@@ -70,16 +70,16 @@ fn intervalles_encadrent_le_produit_exact() {
 
 #[test]
 fn triade_a_la_main() {
-    // ω non nul seulement en ±(1, 0) et ±(0, 1) : B en k = (1, 1) vaut (c((1,0),(0,1)) + c((0,1),(1,0))) ω_(1,0) ω_(0,1)
-    // = (1 − 1) ω ω = 0 ; en k = (1, −1) : ((1,0)×(0,−1) = −1) + ((0,−1)×(1,0) = 1) = 0. Les triades d'égale norme s'annulent.
+    // ω non-zero only at ±(1, 0) and ±(0, 1): B at k = (1, 1) equals (c((1,0),(0,1)) + c((0,1),(1,0))) ω_(1,0) ω_(0,1)
+    // = (1 − 1) ω ω = 0; at k = (1, −1): ((1,0)×(0,−1) = −1) + ((0,−1)×(1,0) = 1) = 0. Triads of equal norm cancel.
     let m = Modes::<Rational>::new(2);
     let mut w = vec![Cx::<Rational>::zero(); m.len()];
     for (k, v) in [((1, 0), 3), ((-1, 0), 3), ((0, 1), 5), ((0, -1), 5)] {
         w[m.index[&k]] = Cx { re: Rational::from(v), im: Rational::new() };
     }
     assert!(m.produit(&w).iter().all(|c| *c == Cx::zero()));
-    // (1, 0) et (1, 1) : en k = (2, 1) hors de K (|k|² = 5 > 2) ; en k = (0, 1) : p = (1, 1), q = (−1, 0) : (1·0 − 1·(−1))/2 = 1/2,
-    // et p = (−1, 0), q = (1, 1) : (−1·1 − 0)/1 = −1 ; somme −1/2 · ω_(1,1) ω_(−1,0).
+    // (1, 0) and (1, 1): at k = (2, 1) outside K (|k|² = 5 > 2); at k = (0, 1): p = (1, 1), q = (−1, 0): (1·0 − 1·(−1))/2 = 1/2,
+    // and p = (−1, 0), q = (1, 1): (−1·1 − 0)/1 = −1; sum −1/2 · ω_(1,1) ω_(−1,0).
     let mut w = vec![Cx::<Rational>::zero(); m.len()];
     for (k, v) in [((1, 0), 2), ((-1, 0), 2), ((1, 1), 3), ((-1, -1), 3)] {
         w[m.index[&k]] = Cx { re: Rational::from(v), im: Rational::new() };

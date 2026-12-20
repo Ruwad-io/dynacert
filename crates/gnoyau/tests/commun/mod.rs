@@ -1,6 +1,6 @@
-//! Données externes des tests de non-régression (dépôt de recherche, hors de ce dépôt).
-//! `GNOYAU_PISTES` donne le dossier racine. Absent : le test est sauté (CI). Présent : un fichier manquant fait
-//! échouer le test, il ne passe jamais à vide.
+//! External data for the non-regression tests (research repository, outside this repository).
+//! `GNOYAU_PISTES` gives the root folder. Unset: the test is skipped (CI). Set: a missing file makes
+//! the test fail; it never passes vacuously.
 #![allow(dead_code)]
 use std::path::PathBuf;
 

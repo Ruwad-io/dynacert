@@ -1,4 +1,4 @@
-// Cas connu calculé à la main : Φ = 1 + s² + δ s sur [-1, 1], |δ| ≤ r ; min = 2 − r en s = ±1 (r ≤ 2).
+// Known case computed by hand: Φ = 1 + s² + δ s on [-1, 1], |δ| ≤ r; min = 2 − r at s = ±1 (r ≤ 2).
 use gnoyau::plage::{pire_valeur, verifier, Tache, Verdict};
 use rug::Rational;
 fn q(a: i64, b: i64) -> Rational {

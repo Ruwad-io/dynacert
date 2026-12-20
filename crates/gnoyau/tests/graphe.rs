@@ -28,7 +28,7 @@ fn recollement_et_jonctions() {
         a: vec![vec![q(1, 1), q(1, 1)], vec![q(1, 1)]],
         c_min: None,
     }; // a_u(1) = 2
-       // tranche suivante : γ(0) = (1, 0, 0), a_u(0) = 2 puis 3 (J1 faux), a_s(0) = 1 puis 1/2 (J2 faux)
+       // next slice: γ(0) = (1, 0, 0), a_u(0) = 2 then 3 (J1 false), a_s(0) = 1 then 1/2 (J2 false)
     for (au, as_, j1_ok, j2_ok) in [(2, (1, 1), true, true), (3, (1, 1), false, true), (2, (1, 2), true, false)] {
         let t2 = Tranche {
             gamma: vec![vec![q(1, 1), q(1, 1)], vec![q(0, 1)], vec![q(0, 1)]],
@@ -40,7 +40,7 @@ fn recollement_et_jonctions() {
         assert_eq!(j1(&lin, &cst), j1_ok, "a_u = {au}");
         assert_eq!(j2(&lin, &cst), j2_ok, "a_s = {:?}", as_);
     }
-    // plans différents : pas de recollement
+    // different planes: no gluing
     let t3 = Tranche { gamma: vec![vec![q(2, 1)], vec![q(0, 1)], vec![q(0, 1)]], ..t1_clone(&t1) };
     assert!(recollement(&Affine::identite(3), &bout(&t1, &q(1, 1)), &bout(&t3, &q(0, 1))).is_none());
 }
@@ -81,8 +81,8 @@ fn symetries_et_groupe() {
 
 #[test]
 fn graphe_complet_translation_refusee() {
-    // V = (1, x2, −x3) ; un tube d'une tranche de x1 = 0 à x1 = 1 ; arête 0 → 0 par la translation x1 ↦ x1 − 1.
-    // Tout est vérifié sauf le groupe (test 12) : contre-exemple CE4 du rapporteur, une translation ne doit pas passer.
+    // V = (1, x2, −x3); one tube of one slice from x1 = 0 to x1 = 1; edge 0 → 0 by the translation x1 ↦ x1 − 1.
+    // Everything is checked except the group (test 12): referee counterexample CE4, a translation must not pass.
     let un = |i: usize| {
         let mut e = vec![0; 3];
         e[i] = 1;
@@ -107,16 +107,16 @@ fn graphe_complet_translation_refusee() {
         "{:?}",
         r
     );
-    assert!(r.aretes_en_defaut.is_empty(), "{:?}", r.aretes_en_defaut); // A = identité : J1, J2 sont des égalités
+    assert!(r.aretes_en_defaut.is_empty(), "{:?}", r.aretes_en_defaut); // A = identity: J1, J2 are equalities
     assert_eq!(r.ordre_du_groupe, None);
     assert!(!r.ok());
 }
 
 #[test]
 fn jonction_interne_renversee_compte_dans_le_signe() {
-    // V = (1, x2, −x3), symétrique par (x2, x3) ↦ (−x2, −x3). Tube de deux tranches : A sur x1 ∈ [0, 1/2] avec E = (e2, e3),
-    // B sur x1 ∈ [1/2, 1] avec E = (−e2, −e3) (image de A par la symétrie). Jonction interne A → B renversée (−1) ;
-    // arête 0 → 0 par x1 ↦ x1 − 1 : A_ε = −I, renversée aussi (−1). Signe de l'arête : (−1)(−1) = +1.
+    // V = (1, x2, −x3), symmetric under (x2, x3) ↦ (−x2, −x3). Tube of two slices: A on x1 ∈ [0, 1/2] with E = (e2, e3),
+    // B on x1 ∈ [1/2, 1] with E = (−e2, −e3) (image of A by the symmetry). Internal junction A → B reversed (−1);
+    // edge 0 → 0 by x1 ↦ x1 − 1: A_ε = −I, also reversed (−1). Sign of the edge: (−1)(−1) = +1.
     let un = |i: usize| {
         let mut e = vec![0; 3];
         e[i] = 1;

@@ -1,5 +1,5 @@
-//! Test de `seuils_edp` sur KS impair ν = 3/4 (echelle-g/THEORIE-DC-EDP §8.1) : queue entrante, certificat m = 2
-//! gelé, relèvement à m = 3, 4 (lemme d'emboîtement).
+//! Test of `seuils_edp` on odd KS ν = 3/4 (THEORIE-DC-EDP §8.1): entering tail, frozen certificate m = 2,
+//! lifted to m = 3, 4 (nesting lemma).
 use gnoyau::seuils_edp::*;
 
 fn cas() -> (ChampQuad, Queue) {
@@ -32,7 +32,7 @@ fn certificat_gele_et_releve() {
     assert_eq!(ex, exposants(2, 3));
     let r = Regles::defaut();
     assert!(juge(&ch, &q, 2, &ex, &c, eps, &r).ok, "m = 2");
-    // au-dessus du plafond flottant 0,02873, le juge ne doit pas conclure (un Dirac flou existe près de a₁ = 1/8)
+    // above the floating-point ceiling 0.02873, the judge must not conclude (a blurred Dirac exists near a₁ = 1/8)
     assert!(!juge(&ch, &q, 2, &ex, &c, 0.0290, &r).ok);
     let (mut exo, mut co) = (ex, c);
     for m in 3..=4 {

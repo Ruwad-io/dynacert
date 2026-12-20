@@ -1,6 +1,6 @@
-//! Comparaison avec pistes/g-conservatif (cones_standard.py et cones_rs) : application standard, segment
-//! {0} × [0, 1/2] (suffisant par symétrie, THEORIE-CONSERVATIF cor. C-K′). Mêmes verdicts : certifié à k = 6/5,
-//! 11/10, 21/20, 1 ; et le critère ne conclut jamais au point fixe hyperbolique (1/2, 0) (§4, non-complétude).
+//! Comparison with the earlier implementations (cones_standard.py and cones_rs): standard map, segment
+//! {0} × [0, 1/2] (enough by symmetry, THEORIE-CONSERVATIF cor. C-K′). Same verdicts: certified at k = 6/5,
+//! 11/10, 21/20, 1; and the criterion never concludes at the hyperbolic fixed point (1/2, 0) (§4, incompleteness).
 use gnoyau::cones_torsion::{appeler_json, certifier, Regles, Torsion};
 use serde_json::json;
 
@@ -19,7 +19,7 @@ fn standard_sans_cercle() {
 
 #[test]
 fn point_hyperbolique_jamais() {
-    // segment minuscule autour du point fixe hyperbolique (1/2, 0) : pas de conclusion
+    // tiny segment around the hyperbolic fixed point (1/2, 0): no conclusion
     let c = certifier(&standard(1, 1), 0.5, -1e-12, 1e-12, 40, &Regles { larg_min: 1e-11, marge: 4, morceaux: 1 });
     assert!(!c.dures.is_empty(), "le critère ne doit pas conclure au point hyperbolique");
 }

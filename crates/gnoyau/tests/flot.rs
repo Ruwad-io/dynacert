@@ -1,4 +1,4 @@
-//! Test 2 de INTERFACE-INTEGRATEUR.md : non-régression du retour polaire (verdicts de l'ancien retour.rs).
+//! Test 2 of INTERFACE-INTEGRATEUR: non-regression of the polar return (verdicts of the former retour.rs).
 use gnoyau::arith::Iv;
 use gnoyau::flot::Retour;
 
@@ -6,7 +6,7 @@ fn pt(a: f64) -> Iv {
     Iv { lo: a, hi: a }
 }
 
-/// ẋ = λx − y − x r², ẏ = x + λy − y r² : ṙ = λr − r³ ; un cycle r* = √λ = 0,2 (λ = 0,04), simple.
+/// ẋ = λx − y − x r², ẏ = x + λy − y r²: ṙ = λr − r³; one cycle r* = √λ = 0.2 (λ = 0.04), simple.
 #[test]
 fn hopf_un_cycle() {
     let l = 0.04;

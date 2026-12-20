@@ -20,7 +20,7 @@ fn dev(p: &[Rational], t: &Rational) -> Rational {
     p.iter().enumerate().skip(1).rev().fold(Rational::new(), |a, (k, c)| a * t + Rational::from(c * k as u32))
 }
 
-/// déterminant par élimination de Gauss en rationnels (chemin indépendant de l'algèbre polynomiale)
+/// determinant by Gaussian elimination in rationals (a path independent of the polynomial algebra)
 fn det_gauss(mut a: Vec<Vec<Rational>>) -> Rational {
     let n = a.len();
     let mut d = Rational::from(1);
@@ -45,8 +45,8 @@ fn det_gauss(mut a: Vec<Vec<Rational>>) -> Rational {
 
 #[test]
 fn polynomes_de_tranche_contre_calcul_direct() {
-    // γ, E, a aléatoires de degré 2, champ quadratique aléatoire, n = 3 et 4 : det DΦ et Δ_j comparés en des points
-    // rationnels à un calcul direct (DΦ évalué par formule, déterminant de Gauss).
+    // random γ, E, a of degree 2, random quadratic field, n = 3 and 4: det DΦ and Δ_j compared at rational
+    // points with a direct computation (DΦ evaluated by formula, Gauss determinant).
     let mut g = Lcg(3);
     for n in [3usize, 4] {
         let m = n - 1;
@@ -130,7 +130,7 @@ fn polynomes_de_tranche_contre_calcul_direct() {
 }
 
 fn selle(signe_stable: i64) -> Tranche {
-    // V = (1, x_2, s·x_3), tranche droite : Φ = (t, z_1, z_2). s = −1 : selle correcte ; s = +1 : (S) faux.
+    // V = (1, x_2, s·x_3), straight slice: Φ = (t, z_1, z_2). s = −1: correct saddle; s = +1: (S) false.
     let un = |i: usize, n: usize| {
         let mut e = vec![0; n];
         e[i] = 1;

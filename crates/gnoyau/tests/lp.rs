@@ -1,8 +1,8 @@
-//! Tests du constructeur de LP unique (INTERFACE-LP §5).
+//! Tests of the single LP builder (INTERFACE-LP §5).
 use gnoyau::lp::{residu_dual, resoudre, Forme, Moteur, ProblemeLp, Statut};
 
-/// Échange de deux points : T(0) = 1, T(1) = 0, ψ = (1, 3), L φ = φ∘T − φ. Seule mesure invariante : (½, ½),
-/// donc c* = 2 ; la marge du primal vaut 2 − c (a₁ − a₀ = 1), le dual vaut (½, ½).
+/// Swap of two points: T(0) = 1, T(1) = 0, ψ = (1, 3), L φ = φ∘T − φ. Only invariant measure: (½, ½),
+/// hence c* = 2; the primal margin equals 2 − c (a₁ − a₀ = 1), the dual is (½, ½).
 fn echange(c: f64) -> ProblemeLp {
     ProblemeLp {
         n_lignes: 2,
@@ -21,7 +21,7 @@ fn jouet_marge_et_dual() {
         assert_eq!(s.statut, Statut::Optimal);
         assert!((s.marge - (2.0 - c)).abs() < 1e-7, "marge {} pour c = {}", s.marge, c);
         assert!((s.dual[0] - 0.5).abs() < 1e-7 && (s.dual[1] - 0.5).abs() < 1e-7, "dual {:?}", s.dual);
-        // test 3 corrigé (INTERFACE-LP §5) : y ≥ 0, Σ y = 1 ; boîte inactive ici, donc Lᵀy ≈ 0 et défaut ≈ 0
+        // corrected test 3 (INTERFACE-LP §5): y ≥ 0, Σ y = 1; box inactive here, so Lᵀy ≈ 0 and defect ≈ 0
         let (r, mn) = residu_dual(&echange(c), &s.dual);
         assert!(r < 1e-7 && mn > -1e-9 && (s.dual.iter().sum::<f64>() - 1.0).abs() < 1e-7, "{:?}", mo);
         assert!(s.defaut < 1e-7 && s.borne_retenue == 1.0);
@@ -30,13 +30,13 @@ fn jouet_marge_et_dual() {
 
 #[test]
 fn jouet_elastique() {
-    // c = 3 > c* : aucun mur ; la plus petite violation totale pour δ = 0 vaut 2 (moyenne : 2 lignes × (3 − 2)).
+    // c = 3 > c*: no wall; the smallest total violation for δ = 0 is 2 (mean: 2 rows × (3 − 2)).
     let mut p = echange(3.0);
     p.forme = Forme::Elastique { delta: 0.0, cellule: vec![0, 1], n_cellules: 2 };
     let s = resoudre(&p, Moteur::Defaut);
     assert_eq!(s.statut, Statut::Optimal);
     assert!((s.marge - 2.0).abs() < 1e-7, "Σ s = {}", s.marge);
-    // c = 1 < c* : mur, violation nulle
+    // c = 1 < c*: wall, zero violation
     let mut p = echange(1.0);
     p.forme = Forme::Elastique { delta: 0.0, cellule: vec![0, 1], n_cellules: 2 };
     assert!(resoudre(&p, Moteur::Defaut).marge.abs() < 1e-7);
@@ -49,9 +49,9 @@ fn entree_invalide_refusee() {
     assert!(matches!(resoudre(&p, Moteur::Defaut).statut, Statut::Echec(_)));
 }
 
-/// Boîte active : ψ = (1, 3) avec L = 10 × échange ; c = 0. Sans boîte, sup t = +∞ n'existe pas ici (les deux lignes
-/// ont des signes opposés en a₁ − a₀) : marge = 2, a₁ − a₀ = 1/10, boîte inactive. On force l'activité en réduisant la
-/// boîte initiale (règle des doublements) : défaut final ≤ seuil, rayon retenu ≥ 1/10.
+/// Active box: ψ = (1, 3) with L = 10 × swap; c = 0. Without a box, sup t = +∞ does not occur here (the two rows
+/// have opposite signs in a₁ − a₀): margin = 2, a₁ − a₀ = 1/10, box inactive. We force activity by shrinking the
+/// initial box (doubling rule): final defect ≤ threshold, kept radius ≥ 1/10.
 #[test]
 fn doublements_de_la_boite() {
     use gnoyau::lp::{resoudre_avec, Regles};
@@ -70,7 +70,7 @@ fn doublements_de_la_boite() {
             s.defaut,
             s.borne_retenue
         );
-        // identité Lᵀy + z = 0 rendue par le moteur
+        // identity Lᵀy + z = 0 returned by the engine
         let (lt, _) = residu_dual(&p, &s.dual);
         assert!(lt < 1e-6);
     }

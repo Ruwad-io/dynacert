@@ -6,7 +6,7 @@ fn q(a: i64, b: i64) -> Rational {
     Rational::from((a, b))
 }
 
-/// petit générateur pseudo-aléatoire déterministe
+/// small deterministic pseudo-random generator
 struct Lcg(u64);
 impl Lcg {
     fn next(&mut self) -> i64 {
@@ -22,7 +22,7 @@ fn poly_alea(g: &mut Lcg, deg: Vec<usize>) -> Poly<Rational> {
 
 #[test]
 fn intervalles_encadrent_exact() {
-    // Les coefficients de Bernstein en intervalles contiennent les coefficients exacts (100 cas, 3 variables).
+    // Interval Bernstein coefficients contain the exact coefficients (100 cases, 3 variables).
     let mut g = Lcg(7);
     for _ in 0..100 {
         let p = poly_alea(&mut g, vec![3, 2, 4]);
@@ -37,7 +37,7 @@ fn intervalles_encadrent_exact() {
 
 #[test]
 fn sommets_egaux_aux_valeurs() {
-    // Les coefficients de sommet sont les valeurs exactes aux sommets.
+    // Vertex coefficients are the exact values at the vertices.
     let mut g = Lcg(11);
     let p = poly_alea(&mut g, vec![2, 3]);
     let b: Boite = vec![(q(-1, 2), q(3, 2)), (q(1, 5), q(7, 5))];
@@ -50,7 +50,7 @@ fn sommets_egaux_aux_valeurs() {
 
 #[test]
 fn trois_issues() {
-    // (x - 1)^2 + y^2 + c sur [0, 2]^2 : c = 1/100 prouvé ; c = -1/100 faux avec témoin exact ; jamais faux en intervalles.
+    // (x - 1)^2 + y^2 + c on [0, 2]^2: c = 1/100 proved; c = -1/100 false with an exact witness; never false with intervals.
     let mk = |c: Rational| {
         Poly::depuis_monomes(
             vec![2, 2],
@@ -72,9 +72,9 @@ fn trois_issues() {
 
 #[test]
 fn lorenz_lyapunov_hors_ellipsoide() {
-    // Lorenz σ = 10, β = 8/3, r = 28 ; W = r x² + σ y² + σ (z − 2r)² ;
-    // −dW/dt / 2 = σ r x² + σ y² + σ β z² − 2 σ β r z. Positif sur la boîte z ∈ [57, 60] (hors de l'ellipsoïde
-    // où la dérivée change de signe, qui s'arrête à z = 2r = 56). Exemple de démonstration, pas un résultat.
+    // Lorenz σ = 10, β = 8/3, r = 28; W = r x² + σ y² + σ (z − 2r)²;
+    // −dW/dt / 2 = σ r x² + σ y² + σ β z² − 2 σ β r z. Positive on the box z ∈ [57, 60] (outside the ellipsoid
+    // where the derivative changes sign, which stops at z = 2r = 56). Demonstration example, not a result.
     let (s, b8, r) = (q(10, 1), q(8, 3), q(28, 1));
     let p = Poly::depuis_monomes(
         vec![2, 2, 2],
@@ -92,8 +92,8 @@ fn lorenz_lyapunov_hors_ellipsoide() {
 
 #[test]
 fn bernstein_reconstruit_p_aux_points_interieurs() {
-    // Contrôle indépendant de tous les coefficients (pas seulement les sommets) :
-    // Σ_k b_k ∏_i C(d_i, k_i) t_i^{k_i} (1 − t_i)^{d_i − k_i} = p(x), t = (x − lo)/w, en rationnels exacts.
+    // Independent check of all the coefficients (not only the vertices):
+    // Σ_k b_k ∏_i C(d_i, k_i) t_i^{k_i} (1 − t_i)^{d_i − k_i} = p(x), t = (x − lo)/w, in exact rationals.
     let mut g = Lcg(23);
     for cas in 0..100 {
         let deg = vec![1 + cas % 4, 2, 3 - cas % 3];
