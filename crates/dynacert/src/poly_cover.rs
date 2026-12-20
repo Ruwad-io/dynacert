@@ -107,7 +107,11 @@ impl Family {
                         }
                         let e = e
                             .iter()
-                            .map(|k| k.as_u64().map(|k| k as u32).ok_or("poly_cover: exponent".to_string()))
+                            .map(|k| {
+                                k.as_u64()
+                                    .and_then(|k| u32::try_from(k).ok())
+                                    .ok_or("poly_cover: exponent (natural number below 2^32)".to_string())
+                            })
                             .collect::<Result<Vec<u32>, String>>()?;
                         Ok((e, crate::input::q(&t[1])?))
                     })

@@ -43,4 +43,8 @@ fn refused_inputs() {
     assert!(dynacert::api::call("poly_cover", &json!({"task": "search", "family": f})).is_err());
     let f = gd_one_neuron(json!(["1", "1/2"]), json!("1/3"), json!(1), json!("3/2"));
     assert!(dynacert::api::call("poly_cover", &json!({"task": "search", "family": f})).is_err());
+    // An exponent of 2^32 is refused, not reduced modulo 2^32.
+    let mut f = gd_one_neuron(json!("19/20"), json!("1/3"), json!(1), json!("3/2"));
+    f["components"][0][1][0][2] = json!(4294967296u64);
+    assert!(dynacert::api::call("poly_cover", &json!({"task": "search", "family": f})).is_err());
 }
