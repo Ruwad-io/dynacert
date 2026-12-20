@@ -33,6 +33,7 @@ pub mod cycle;
 pub mod fold;
 pub mod ideal;
 pub mod logpoly;
+pub mod torus;
 
 /// Internal settings (zero-settings rule).
 pub struct Rules {

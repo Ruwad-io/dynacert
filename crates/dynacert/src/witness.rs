@@ -81,7 +81,7 @@ pub fn nearest_rational(x: f64, qmax: &Integer) -> Rational {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Row-reduce [A | b] in rationals; returns the independent rows, or None if the system is inconsistent.
-fn independent_rows(a: &[Vec<Rational>], b: &[Rational]) -> Option<(Vec<Vec<Rational>>, Vec<Rational>)> {
+pub(crate) fn independent_rows(a: &[Vec<Rational>], b: &[Rational]) -> Option<(Vec<Vec<Rational>>, Vec<Rational>)> {
     let n = a.first().map_or(0, |r| r.len());
     let mut m: Vec<Vec<Rational>> = a
         .iter()
