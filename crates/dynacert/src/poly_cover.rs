@@ -7,8 +7,10 @@
 //! The certificate is the one of `learning_cover` (same judge, same search): parallelepipeds with u unstable
 //! coordinates, covering relations (M) and (S) of Zgliczyński–Gidea proved with outward-rounded intervals, pairwise
 //! disjoint boxes, h_top(F(·; λ)) ≥ log ρ(A) for every λ ∈ Λ. A box Λ that is not proved is split along its widest
-//! parameter. This module only supplies the map (`CoverMap`) and its parameter box; the judge and the snap-back
-//! search are the generic functions of `learning_cover`.
+//! parameter. The judge and the snap-back search are the generic functions of `learning_cover`; this module adds
+//! the map (`CoverMap`) with its parameter box, a homoclinic search at saddles (charts pushed forward along the
+//! unstable direction and pulled back along the stable ones, THEORIE-GD theorem H), and certified periodic orbits
+//! of prime period k (Krawczyk by multiple shooting, attraction by an interval bound on the monodromy).
 use crate::arith::{Iv, Num};
 use crate::learning_cover::{
     eigen, fixed_points, judge, preimages, snap_back_chains, snap_back_charts, snap_back_edges, Chart, CoverMap, Rules,
@@ -309,6 +311,222 @@ fn radii_for(zs: &[f64], lams: &[f64], vecs: &[Vec<f64>], z0: &[f64], fixed: &[f
     out
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Homoclinic search at a saddle (u = 1): THEORIE-GD §6 quater, theorem H.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Longest excursion N (iterations from the local unstable manifold back to the local stable manifold).
+const HOMOCLINIC_MAX: usize = 30;
+/// Samples of the fundamental domain [s₀, λ² s₀] of the local unstable manifold (λ² handles λ < 0).
+const HOMOCLINIC_SAMPLES: usize = 2000;
+/// Start of the fundamental domain, in units of the unit unstable eigenvector.
+const HOMOCLINIC_S0: f64 = 1e-4;
+/// A landing counts when both eigen-coordinates of F^N(q₀) − z* are below this.
+const HOMOCLINIC_LAND: f64 = 0.05;
+/// Ratios r / s of the box around z* to the start of the excursion (s < r < |λ| s).
+const HOMOCLINIC_RATIOS: [f64; 4] = [1.15, 1.3, 1.5, 1.7];
+
+fn mat(m: &[Vec<f64>]) -> nalgebra::DMatrix<f64> {
+    nalgebra::DMatrix::from_fn(m.len(), m.len(), |r, c| m[r][c])
+}
+
+/// Transverse homoclinic candidates q₀ → q₁ → … → q_N of a saddle z* with one unstable eigenvalue: q₀ on the
+/// linear unstable direction, q_N where the unstable eigen-coordinate changes sign (refined by bisection).
+/// Floating point: a candidate, never a proof.
+fn homoclinic_orbits<M: CoverMap>(map: &M, zs: &[f64], lams: &[f64], vecs: &[Vec<f64>]) -> Vec<Vec<Vec<f64>>> {
+    let n = zs.len();
+    let v = nalgebra::DMatrix::from_fn(n, n, |i, j| vecs[j][i]);
+    let Some(vi) = v.try_inverse() else { return vec![] };
+    let lu = lams[0].abs();
+    let coords = |p: &[f64]| -> Vec<f64> {
+        let d = nalgebra::DVector::from_fn(n, |i, _| p[i] - zs[i]);
+        let w = &vi * d;
+        w.iter().copied().collect()
+    };
+    let start = |sign: f64, s: f64| -> Vec<f64> { (0..n).map(|i| zs[i] + sign * s * vecs[0][i]).collect() };
+    let iterate = |p: &[f64], k: usize| -> Option<Vec<f64>> {
+        let mut x = p.to_vec();
+        for _ in 0..k {
+            x = map.step_f(&x);
+            if x.iter().any(|t| !t.is_finite() || t.abs() > 1e6) {
+                return None;
+            }
+        }
+        Some(x)
+    };
+    let mut out: Vec<(usize, f64, Vec<Vec<f64>>)> = vec![];
+    for sign in [1.0, -1.0] {
+        let ss: Vec<f64> = (0..=HOMOCLINIC_SAMPLES)
+            .map(|k| HOMOCLINIC_S0 * lu.powf(2.0 * k as f64 / HOMOCLINIC_SAMPLES as f64))
+            .collect();
+        // orbit of every sample, advanced one step per excursion length
+        let mut pts: Vec<Option<Vec<f64>>> = ss.iter().map(|&s| Some(start(sign, s))).collect();
+        for nn in 1..=HOMOCLINIC_MAX {
+            pts = pts.iter().map(|p| p.as_ref().and_then(|p| iterate(p, 1))).collect();
+            if nn < 2 {
+                continue;
+            }
+            for k in 0..HOMOCLINIC_SAMPLES {
+                let (Some(a), Some(b)) = (&pts[k], &pts[k + 1]) else { continue };
+                let (wa, wb) = (coords(a), coords(b));
+                if wa[0].signum() == wb[0].signum() || wa.iter().chain(wb.iter()).any(|t| t.abs() > HOMOCLINIC_LAND) {
+                    continue;
+                }
+                // bisection on s for the zero of the unstable coordinate of F^N(q₀(s))
+                let (mut lo, mut hi, mut flo) = (ss[k], ss[k + 1], wa[0]);
+                for _ in 0..60 {
+                    let mid = 0.5 * (lo + hi);
+                    let Some(pm) = iterate(&start(sign, mid), nn) else { break };
+                    let fm = coords(&pm)[0];
+                    if fm.signum() == flo.signum() {
+                        lo = mid;
+                        flo = fm;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                let s = 0.5 * (lo + hi);
+                let mut orb = vec![start(sign, s)];
+                for _ in 0..nn {
+                    let next = map.step_f(orb.last().unwrap());
+                    orb.push(next);
+                }
+                let land = coords(orb.last().unwrap()).iter().fold(0.0f64, |m, t| m.max(t.abs()));
+                out.push((nn, land, orb));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.partial_cmp(&b.1).unwrap()));
+    out.into_iter().map(|t| t.2).collect()
+}
+
+/// Charts along a homoclinic orbit q₀ … q_N of the saddle z*: box 0 around z* (eigen-directions, radius r), boxes
+/// 1 … N−1 around q₁ … q_{N−1}. Unstable direction pushed forward from the unstable eigenvector, stable directions
+/// pulled back from the stable eigenvectors at q_N; the unstable size shrinks by θ/μᵘ going backward from r at z*,
+/// the stable sizes grow by θ μˢ going forward from r (μ = stretching of the direction by DF along the orbit).
+fn homoclinic_charts<M: CoverMap>(
+    map: &M,
+    zs: &[f64],
+    vecs: &[Vec<f64>],
+    orb: &[Vec<f64>],
+    r: f64,
+    th: f64,
+) -> Option<Vec<Chart>> {
+    let n = zs.len();
+    let nn = orb.len() - 1;
+    let jac: Vec<nalgebra::DMatrix<f64>> = orb.iter().map(|q| mat(&map.jac_f(q))).collect();
+    let col = |k: usize| nalgebra::DVector::from_fn(n, |i, _| vecs[k][i]);
+    // unstable directions e_j (j = 0 … N), stretching μᵘ_j = |DF(q_j) e_j|
+    let mut e = vec![col(0)];
+    let mut mu_u = vec![];
+    for j in 0..nn {
+        let w = &jac[j] * &e[j];
+        let nw = w.norm();
+        if !(nw > 0.0) {
+            return None;
+        }
+        mu_u.push(nw);
+        e.push(w / nw);
+    }
+    // stable directions f_{j,k}, pulled back from the stable eigenvectors at q_N
+    let mut f: Vec<Vec<nalgebra::DVector<f64>>> = vec![vec![]; nn + 1];
+    f[nn] = (1..n).map(col).collect();
+    let mut mu_s: Vec<Vec<f64>> = vec![vec![]; nn];
+    for j in (0..nn).rev() {
+        let ji = jac[j].clone().try_inverse()?;
+        let mut fj = vec![];
+        let mut mj = vec![];
+        for g in &f[j + 1] {
+            let w = &ji * g;
+            let nw = w.norm();
+            if !(nw > 0.0) {
+                return None;
+            }
+            mj.push(1.0 / nw);
+            fj.push(w / nw);
+        }
+        f[j] = fj;
+        mu_s[j] = mj;
+    }
+    // sizes: unstable backward from r, stable forward from r
+    let mut a = vec![0.0; nn + 1];
+    a[nn] = r;
+    for j in (1..nn).rev() {
+        a[j] = th * a[j + 1] / mu_u[j];
+    }
+    let mut b: Vec<Vec<f64>> = vec![vec![r; n - 1]; nn + 1];
+    for j in 1..nn {
+        for k in 0..n - 1 {
+            b[j][k] = th * mu_s[j - 1][k] * b[j - 1][k];
+        }
+    }
+    let mut charts =
+        vec![Chart::new(zs.to_vec(), (0..n).map(|i| (0..n).map(|k| vecs[k][i] * r).collect()).collect(), 1)?];
+    for j in 1..nn {
+        let m: Vec<Vec<f64>> = (0..n)
+            .map(|i| (0..n).map(|k| if k == 0 { e[j][i] * a[j] } else { f[j][k - 1][i] * b[j][k - 1] }).collect())
+            .collect();
+        charts.push(Chart::new(orb[j].clone(), m, 1)?);
+    }
+    Some(charts)
+}
+
+/// Largest distance (max eigen-coordinate) from z* at which an excursion may start: the box around z* is a few
+/// times this size and must stay in the region where F is close to its linear part.
+const HOMOCLINIC_START_MAX: f64 = 0.3;
+
+type Found = (f64, Vec<Chart>, Vec<(usize, usize)>, Value);
+
+/// Homoclinic certificates proved on the midpoint map, best absolute margin first (at most `rules.candidates`).
+fn homoclinic_found<M: CoverMap>(mid: &M, zs: &[f64], lams: &[f64], vecs: &[Vec<f64>], rules: &Rules) -> Vec<Found> {
+    let n = zs.len();
+    let v = nalgebra::DMatrix::from_fn(n, n, |i, j| vecs[j][i]);
+    let Some(vi) = v.try_inverse() else { return vec![] };
+    let coords = |p: &[f64]| -> Vec<f64> {
+        let d = nalgebra::DVector::from_fn(n, |i, _| p[i] - zs[i]);
+        (&vi * d).iter().copied().collect()
+    };
+    let mut found: Vec<Found> = vec![];
+    for orb in homoclinic_orbits(mid, zs, lams, vecs).iter().take(rules.candidates) {
+        for i in 0..orb.len().saturating_sub(3) {
+            let w = coords(&orb[i]);
+            let s = w[0].abs();
+            if w.iter().any(|t| t.abs() > HOMOCLINIC_START_MAX) {
+                break;
+            }
+            let sub = &orb[i..];
+            for ratio in HOMOCLINIC_RATIOS {
+                let r = ratio * s;
+                for &th in &rules.thetas {
+                    let Some(charts) = homoclinic_charts(mid, zs, vecs, sub, r, th) else { continue };
+                    let edges = snap_back_edges(sub.len() - 3);
+                    let rep = judge(mid, &charts, &edges, rules);
+                    if rep["proved"] != true {
+                        continue;
+                    }
+                    let m = rep["edge_margins"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|x| x.as_f64().unwrap())
+                        .fold(f64::INFINITY, f64::min)
+                        * r;
+                    found.push((
+                        m,
+                        charts,
+                        edges,
+                        json!({"kind": "homoclinic", "fixed_point": zs, "eigenvalues": lams, "orbit": sub,
+                               "radius": r, "theta": th, "midpoint_margin": m}),
+                    ));
+                }
+            }
+        }
+    }
+    found.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+    found.truncate(rules.candidates);
+    found
+}
+
 /// Judge over the parameter box, splitting it when needed: (all proved, leaves, worst report).
 fn judge_box(
     f: &Family,
@@ -354,6 +572,26 @@ fn search_one(f: &Family, rules: &Rules) -> Value {
         if u == 0 {
             tried.push(json!({"fixed_point": zs, "eigenvalues": lams, "skipped": "attracting"}));
             continue;
+        }
+        if u == 1 && zs.len() > 1 {
+            // candidates in order of absolute margin; the first one that holds on the whole box is kept
+            let found = homoclinic_found(&mid, zs, &lams, &vecs, rules);
+            let mut first: Option<Value> = None;
+            for (_, charts, edges, extra) in found {
+                let (ok, leaves, rep) = judge_box(f, &charts, &edges, rules, rules.param_depth);
+                let r = json!({"proved": ok, "parameter_leaves": leaves, "report": rep, "search": extra,
+                               "family": f.to_json(),
+                               "charts": charts.iter().map(|c| c.to_json()).collect::<Vec<_>>(),
+                               "edges": edges.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>()});
+                if ok {
+                    return r;
+                }
+                first.get_or_insert(r);
+            }
+            if let Some(r) = first {
+                tried.push(json!({"fixed_point": zs, "eigenvalues": lams, "homoclinic_midpoint_only": r["search"]}));
+                continue;
+            }
         }
         let chains = snap_back_chains(&mid, zs, rules);
         let mut best: Option<(f64, Vec<Chart>, Vec<(usize, usize)>, Value)> = None;
@@ -422,13 +660,228 @@ fn search_box(f: &Family, rules: &Rules, depth: usize, leaves: &mut Vec<Value>) 
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Periodic orbits (period doubling): Krawczyk test for F^k − id over the parameter box.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Half-widths tried for the Krawczyk box around a floating periodic point.
+const PERIODIC_RADII: [f64; 8] = [1e-1, 3e-2, 1e-2, 3e-3, 1e-3, 3e-4, 1e-4, 3e-5];
+/// Iterations used to find attracting periodic orbits of the midpoint map from the seed grid.
+const PERIODIC_TRANSIENT: usize = 20_000;
+
+fn ivmatmul(a: &[Vec<Iv>], b: &[Vec<Iv>]) -> Vec<Vec<Iv>> {
+    let n = a.len();
+    (0..n)
+        .map(|i| (0..n).map(|j| (0..n).fold(Iv::point(0.0), |acc, k| acc.add(&a[i][k].mul(&b[k][j])))).collect())
+        .collect()
+}
+
+/// Krawczyk test by multiple shooting: unknowns (z_0, …, z_{k−1}) ∈ X = Π (m_j + [−r, r]^n), equations
+/// G_j = F(z_j) − z_{j+1 mod k}. K ⊂ int X proves a unique zero of G in X for every parameter of the box (the
+/// parameters enter as intervals): a periodic orbit through the k boxes. No iterate of a box is ever formed, so
+/// there is no wrapping. Returns the largest |K − m| / r if proved.
+fn krawczyk_periodic<M: CoverMap>(map: &M, orbit: &[Vec<f64>], r: f64) -> Option<f64> {
+    let k = orbit.len();
+    let n = orbit[0].len();
+    let nk = n * k;
+    let xb: Vec<Vec<Iv>> = orbit.iter().map(|m| m.iter().map(|&c| Iv { lo: c - r, hi: c + r }).collect()).collect();
+    // G at the centre (point intervals, interval parameters), and DG over X (block bidiagonal, cyclic)
+    let mut gm: Vec<Iv> = Vec::with_capacity(nk);
+    for j in 0..k {
+        let pm: Vec<Iv> = orbit[j].iter().map(|&c| Iv::point(c)).collect();
+        let fz = map.eval_iv(&pm);
+        let nxt = &orbit[(j + 1) % k];
+        for i in 0..n {
+            gm.push(fz[i].sub(&Iv::point(nxt[i])));
+        }
+    }
+    let dfx: Vec<Vec<Vec<Iv>>> = xb.iter().map(|x| map.jac_box_iv(x)).collect();
+    // floating DG at the centre and its inverse Y
+    let mut dgf = nalgebra::DMatrix::<f64>::zeros(nk, nk);
+    for j in 0..k {
+        let jf = map.jac_f(&orbit[j]);
+        let jn = (j + 1) % k;
+        for a in 0..n {
+            for b in 0..n {
+                dgf[(j * n + a, j * n + b)] += jf[a][b];
+            }
+            dgf[(j * n + a, jn * n + a)] -= 1.0;
+        }
+    }
+    let y = dgf.try_inverse()?;
+    // entry (row, col) of DG over X as an interval
+    let dg = |row: usize, col: usize| -> Iv {
+        let (j, a) = (row / n, row % n);
+        let (l, b) = (col / n, col % n);
+        let mut v = Iv::point(0.0);
+        if l == j {
+            v = v.add(&dfx[j][a][b]);
+        }
+        if l == (j + 1) % k && a == b {
+            v = v.sub(&Iv::point(1.0));
+        }
+        v
+    };
+    let dgx: Vec<Vec<Iv>> = (0..nk).map(|row| (0..nk).map(|col| dg(row, col)).collect()).collect();
+    let rad = Iv { lo: -r, hi: r };
+    let mut worst: f64 = 0.0;
+    for i in 0..nk {
+        let mi = orbit[i / n][i % n];
+        let mut ki = Iv::point(mi);
+        for jj in 0..nk {
+            ki = ki.sub(&Iv::point(y[(i, jj)]).mul(&gm[jj]));
+        }
+        for jj in 0..nk {
+            let mut c = Iv::point(if i == jj { 1.0 } else { 0.0 });
+            for l in 0..nk {
+                if y[(i, l)] != 0.0 {
+                    c = c.sub(&Iv::point(y[(i, l)]).mul(&dgx[l][jj]));
+                }
+            }
+            ki = ki.add(&c.mul(&rad));
+        }
+        if !(ki.lo > mi - r && ki.hi < mi + r) {
+            return None;
+        }
+        worst = worst.max((ki.lo - mi).abs().max((ki.hi - mi).abs()) / r);
+    }
+    Some(worst)
+}
+
+/// Attracting periodic points of exact period k of the midpoint map (iterating from the seed grid).
+fn periodic_points<M: CoverMap>(map: &M, k: usize, rules: &Rules) -> Vec<Vec<f64>> {
+    let n = map.dim();
+    let g = rules.seed_grid.min(12);
+    let mut out: Vec<Vec<f64>> = vec![];
+    let total = g.pow(n as u32);
+    for idx in 0..total {
+        let mut z: Vec<f64> = (0..n)
+            .map(|d| {
+                let t = (idx / g.pow(d as u32)) % g;
+                -rules.seed_box + 2.0 * rules.seed_box * (t as f64 + 0.5) / g as f64
+            })
+            .collect();
+        let mut ok = true;
+        for _ in 0..PERIODIC_TRANSIENT {
+            z = map.step_f(&z);
+            if z.iter().any(|t| !t.is_finite() || t.abs() > 1e6) {
+                ok = false;
+                break;
+            }
+        }
+        if !ok {
+            continue;
+        }
+        let mut w = z.clone();
+        for _ in 0..k {
+            w = map.step_f(&w);
+        }
+        let back = (0..n).map(|i| (w[i] - z[i]).abs()).fold(0.0, f64::max);
+        let mut v = z.clone();
+        let mut prime = true;
+        for d in 1..k {
+            v = map.step_f(&v);
+            if k % d == 0 && (0..n).map(|i| (v[i] - z[i]).abs()).fold(0.0, f64::max) < 1e-6 {
+                prime = false;
+            }
+        }
+        if back < 1e-9 && prime && !out.iter().any(|o| (0..n).map(|i| (o[i] - z[i]).abs()).fold(0.0, f64::max) < 1e-6) {
+            out.push(z);
+        }
+    }
+    out
+}
+
+/// Certified periodic orbit of prime period k (prime period from pairwise disjoint boxes around the k points),
+/// for every parameter of the box; it is proved attracting when ‖V⁻¹ D(F^k)(X) V‖_∞ < 1 (V the eigenbasis of the
+/// floating monodromy, D(F^k)(X) the interval product of DF over the k boxes).
+fn periodic_one(f: &Family, k: usize, rules: &Rules) -> Value {
+    let mid = f.midpoint().map();
+    let map = f.map();
+    for z in periodic_points(&mid, k, rules) {
+        let n = z.len();
+        let mut orbit = vec![z.clone()];
+        for _ in 1..k {
+            let next = mid.step_f(orbit.last().unwrap());
+            orbit.push(next);
+        }
+        let mut exists: Option<Value> = None;
+        for &r in &PERIODIC_RADII {
+            let Some(q) = krawczyk_periodic(&map, &orbit, r) else { continue };
+            // the k boxes must be pairwise disjoint for prime period k
+            let disjoint = (0..k).all(|a| {
+                (a + 1..k).all(|b| (0..n).any(|i| (orbit[a][i] - orbit[b][i]).abs() > 2.0 * r * (1.0 + 1e-9)))
+            });
+            if !disjoint {
+                continue;
+            }
+            // attraction: ‖V⁻¹ DF(X_{k−1}) ⋯ DF(X_0) V‖_∞ < 1, V the eigenbasis of the floating monodromy
+            let xb: Vec<Vec<Iv>> =
+                orbit.iter().map(|m| m.iter().map(|&c| Iv { lo: c - r, hi: c + r }).collect()).collect();
+            let mut dx: Vec<Vec<Iv>> =
+                (0..n).map(|i| (0..n).map(|j| Iv::point(if i == j { 1.0 } else { 0.0 })).collect()).collect();
+            let mut df = nalgebra::DMatrix::<f64>::identity(n, n);
+            for j in 0..k {
+                dx = ivmatmul(&map.jac_box_iv(&xb[j]), &dx);
+                df = mat(&mid.jac_f(&orbit[j])) * df;
+            }
+            let attracting = eigen(&(0..n).map(|i| (0..n).map(|j| df[(i, j)]).collect()).collect::<Vec<_>>())
+                .and_then(|(_, vecs)| {
+                    let v = nalgebra::DMatrix::from_fn(n, n, |i, j| vecs[j][i]);
+                    let vi = v.clone().try_inverse()?;
+                    let vi_iv: Vec<Vec<Iv>> = (0..n).map(|i| (0..n).map(|j| Iv::point(vi[(i, j)])).collect()).collect();
+                    let v_iv: Vec<Vec<Iv>> = (0..n).map(|i| (0..n).map(|j| Iv::point(v[(i, j)])).collect()).collect();
+                    let a = ivmatmul(&ivmatmul(&vi_iv, &dx), &v_iv);
+                    let norm = (0..n)
+                        .map(|i| (0..n).map(|j| a[i][j].lo.abs().max(a[i][j].hi.abs())).sum::<f64>())
+                        .fold(0.0, f64::max);
+                    Some(norm < 1.0)
+                })
+                .unwrap_or(false);
+            let rep = json!({"proved": true, "period": k, "orbit": orbit, "radius": r, "krawczyk_ratio": q,
+                             "attracting_proved": attracting, "family": f.to_json()});
+            // smaller boxes bound D(F^k) more tightly: keep looking for a proof of attraction
+            if attracting {
+                return rep;
+            }
+            exists.get_or_insert(rep);
+        }
+        if let Some(rep) = exists {
+            return rep;
+        }
+    }
+    json!({"proved": false, "period": k, "family": f.to_json()})
+}
+
+fn periodic_box(f: &Family, k: usize, rules: &Rules, depth: usize, leaves: &mut Vec<Value>) -> bool {
+    let r = periodic_one(f, k, rules);
+    if r["proved"] == true {
+        leaves.push(r);
+        return true;
+    }
+    match (depth, f.split()) {
+        (d, Some((a, b))) if d > 0 => {
+            let ra = periodic_box(&a, k, rules, d - 1, leaves);
+            let rb = periodic_box(&b, k, rules, d - 1, leaves);
+            ra && rb
+        }
+        _ => {
+            leaves.push(r);
+            false
+        }
+    }
+}
+
 /// JSON command `poly_cover`.
-/// - task "search": {"family": …, "split_depth": k (optional, default 0)} → snap-back certificates covering the box;
+/// - task "search": {"family": …, "split_depth": k (optional, default 0)} → certificates covering the box: a
+///   transverse homoclinic orbit of a saddle with one unstable direction, else a snap-back repeller;
+/// - task "periodic": {"family": …, "period": k, "split_depth": …} → an orbit of prime period k for every
+///   parameter of each box (Krawczyk by multiple shooting), and whether it is proved attracting;
 /// - task "verify": {"family": …, "charts": […], "edges": […]} → judge only (the box is split when needed).
 pub fn call_json(d: &Value) -> Result<Value, String> {
     let rules = rules();
     let fam = Family::from_json(&d["family"])?;
-    match d["task"].as_str().ok_or("poly_cover: task missing (search | verify)")? {
+    match d["task"].as_str().ok_or("poly_cover: task missing (search | periodic | verify)")? {
         "search" => {
             let depth = d["split_depth"].as_u64().unwrap_or(0) as usize;
             let mut leaves = vec![];
@@ -441,6 +894,15 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
                       "rules": {"radii": rules.radii, "seed_box": rules.seed_box, "seed_grid": rules.seed_grid,
                                 "start_radii": rules.start_radii, "chain_max": rules.chain_max,
                                 "depth": rules.depth, "param_depth": rules.param_depth}}))
+        }
+        "periodic" => {
+            let k =
+                d["period"].as_u64().filter(|k| (1..=64).contains(k)).ok_or("poly_cover: period (1 to 64)")? as usize;
+            let depth = d["split_depth"].as_u64().unwrap_or(0) as usize;
+            let mut leaves = vec![];
+            let ok = periodic_box(&fam, k, &rules, depth, &mut leaves);
+            let attracting = leaves.iter().all(|l| l["attracting_proved"] == true);
+            Ok(json!({"proved": ok, "period": k, "attracting_proved": ok && attracting, "boxes": leaves}))
         }
         "verify" => {
             let charts = d["charts"]

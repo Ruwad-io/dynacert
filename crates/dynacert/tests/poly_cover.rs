@@ -36,6 +36,34 @@ fn one_neuron_gd_step_interval_proved() {
     assert!(r["entropy_lower_bound"].as_f64().unwrap() > 0.2);
 }
 
+/// Chaos anchored at a global minimum (THEORIE-GD §6 quater): at α = 17/20 the minimizers are saddles and a
+/// transverse homoclinic orbit gives h_top > 0.
+#[test]
+fn one_neuron_gd_homoclinic_to_minimum() {
+    let f = gd_one_neuron(json!("17/20"), json!("1/3"), json!(1), json!("3/2"));
+    let r = dynacert::api::call("poly_cover", &json!({"task": "search", "family": f})).unwrap();
+    assert_eq!(r["proved"], true, "{r}");
+    let b = &r["boxes"][0];
+    assert_eq!(b["search"]["kind"], "homoclinic");
+    let m = &b["search"]["fixed_point"];
+    assert!(
+        (m[0].as_f64().unwrap().abs() - 1.0).abs() < 1e-9
+            && (m[1].as_f64().unwrap().abs() - 1.5f64.sqrt()).abs() < 1e-9
+    );
+    assert!(r["entropy_lower_bound"].as_f64().unwrap() > 0.2);
+}
+
+/// Period doubling: an attracting orbit of prime period 4 at α = 29/40 (Krawczyk by multiple shooting).
+#[test]
+fn one_neuron_gd_period_four() {
+    let f = gd_one_neuron(json!("29/40"), json!("1/3"), json!(1), json!("3/2"));
+    let r = dynacert::api::call("poly_cover", &json!({"task": "periodic", "period": 4, "family": f})).unwrap();
+    assert_eq!(r["proved"], true, "{r}");
+    assert_eq!(r["attracting_proved"], true, "{r}");
+    let r = dynacert::api::call("poly_cover", &json!({"task": "periodic", "period": 0, "family": f}));
+    assert!(r.is_err());
+}
+
 #[test]
 fn refused_inputs() {
     let mut f = gd_one_neuron(json!("19/20"), json!("1/3"), json!(1), json!("3/2"));
