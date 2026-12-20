@@ -1287,6 +1287,50 @@ fn parse_edges(v: &Value) -> Result<Vec<(usize, usize)>, String> {
         .collect()
 }
 
+/// Strict responses for simultaneous exponential MWU. In centered logits the two
+/// increments are decreasing in the other logit (after relabeling for coordination).
+/// Only a monotone graph can avoid both strict pure equilibria indefinitely.
+/// This certifies convergence for absolutely continuous initial laws, not entropy.
+pub fn basins_json(d: &Value) -> Result<Value, String> {
+    let raw = &d["game"];
+    if raw["strategies"] != json!([2, 2])
+        || raw.get("population").is_some_and(|p| p != false)
+        || raw.get("kind").is_some_and(|k| !k.is_string())
+    {
+        return Err("mwu_basins: expected a two-player, two-action game".into());
+    }
+    let game = Game::from_json(raw)?;
+    // Pairs are (opposite, matching) against opponent actions 0 and 1, for each player.
+    // A positive gap means the opposite action is strictly preferable.
+    let mut gaps = vec![];
+    for (i, pairs) in [[(2, 0), (1, 3)], [(1, 0), (2, 3)]].into_iter().enumerate() {
+        for (u, v) in pairs {
+            let (mut a, mut b) = (&game.payoffs[i][u], &game.payoffs[i][v]);
+            if game.sign < 0 {
+                std::mem::swap(&mut a, &mut b);
+            }
+            gaps.push((Rational::from(&a.0 - &b.1), Rational::from(&a.1 - &b.0)));
+        }
+    }
+    let mut report = json!({"proved": false, "outcome": "not_concluded",
+        "scope":"simultaneous_exponential_mwu", "opposite_action_gaps":gaps.iter()
+        .map(|(lo,hi)| [lo.to_string(),hi.to_string()]).collect::<Vec<_>>()});
+    let (graph, corners) = if gaps.iter().all(|(lo, _)| lo > &0) {
+        ("increasing", [[1, 0], [0, 1]])
+    } else if gaps.iter().all(|(_, hi)| hi < &0) {
+        ("decreasing", [[0, 0], [1, 1]])
+    } else {
+        return Ok(report);
+    };
+    report["proved"] = json!(true);
+    report["outcome"] = json!("almost_sure_convergence");
+    report["initial_laws"] = json!("absolutely_continuous_wrt_area");
+    report["possible_limits"] = json!(corners);
+    report["exceptional_graph"] = json!(graph);
+    report["exceptional_hausdorff_dimension"] = json!(1);
+    Ok(report)
+}
+
 /// JSON command `learning_cover`.
 /// - task "search": {"game": …} → snap-back certificate (search on the midpoint game, judge on the whole box);
 /// - task "verify": {"game": …, "charts": […], "edges": […]} → judge only.

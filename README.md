@@ -61,6 +61,36 @@ A refused input raises `ValueError` (Python) or returns `Err` (Rust). It is neve
 Inputs written with the French names used before version 0.1.0 (commands, JSON keys, a few values) are still
 accepted and translated on input by the `legacy` module; see [GLOSSARY.md](GLOSSARY.md). Outputs are English.
 
+## Exact bounds and almost sure convergence
+
+The same commands work in Rust via `api::call`, the generic CLI and PyO3.
+
+```python
+import dynacert
+data = {"task": "search", "slope": 2, "samples": [[[0], [1], -1], [[1], [0], 2]]}
+report = dynacert.call("transition_bound", data)
+assert report["certificate"]["value"] == "1/2"
+data.update(task="verify", certificate=report["certificate"])
+assert dynacert.call("transition_bound", data) == report
+
+game = {"kind": "cost", "strategies": [2, 2], "steps": [40, 34],
+        "payoffs": [["1/2", "1/4", "7/20", "7/10"], ["1/2", "7/20", "1/4", "7/10"]]}
+assert dynacert.call("mwu_basins", {"game": game})["exceptional_graph"] == "increasing"
+```
+
+`transition_bound` maximizes the minimum of cost + g(start) − g(end) over functions of at most the given
+Lipschitz slope in the maximum norm. Rows are [start, end, cost]. The judge checks all potential inequalities
+and a matching cycle of row indices in exact arithmetic. The answer applies only to these finite transitions.
+Transfer to a continuum needs a coverage proof and an error bound. A negative value only rules out this slope
+on the stated data. Search uses the existing Karp table, cubic time and quadratic storage in the row count.
+
+`mwu_basins` checks the four strict response gaps for simultaneous exponential multiplicative weights in a
+two-player two-action game. Profile order is 00, 01, 10, 11 for both players. For each fixed game in the
+input box and positive constant steps, strict coordination or anti-coordination implies convergence to one
+of two pure profiles for every initial distribution absolutely continuous with respect to area, almost surely.
+The exceptional profiles form a monotone graph. Inconclusive signs do not disprove convergence. This command
+makes no entropy claim. Use `learning_cover` separately to verify a proposed symbolic covering.
+
 ## Build requirements
 
 - Rust ≥ 1.86 (stable), a C/C++ compiler, `cmake` (HiGHS) and `m4` (GMP, built from source by `gmp-mpfr-sys`).

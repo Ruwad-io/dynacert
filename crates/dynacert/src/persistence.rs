@@ -9,6 +9,8 @@
 //! Status: statements of PLUS-LOIN (AI-written proofs, AI review in progress, no human review); this module computes.
 use rug::{Integer, Rational};
 
+pub mod transition;
+
 fn mobius(mut n: u64) -> i64 {
     let mut r = 1i64;
     let mut p = 2u64;
@@ -78,6 +80,11 @@ pub fn d_n(adj: &[Vec<i64>], signed: &[Vec<i64>], pmax: usize) -> Vec<Integer> {
 /// Karp: μ* = max_v min_{0 ≤ k < n} (D_n(v) − D_k(v)) / (n − k), D_k(v) = maximum weight of a path of length
 /// exactly k ending at v (any start: D_0 = 0 everywhere).
 pub fn max_cycle_mean(n: usize, edges: &[(usize, usize, Rational)]) -> Option<Rational> {
+    karp(n, edges).map(|(value, _)| value)
+}
+
+/// Keep the path values for extracting primal and dual certificates without solving again.
+fn karp(n: usize, edges: &[(usize, usize, Rational)]) -> Option<(Rational, Vec<Vec<Option<Rational>>>)> {
     let mut d: Vec<Vec<Option<Rational>>> = vec![vec![Some(Rational::new()); n]];
     for k in 1..=n {
         let mut row: Vec<Option<Rational>> = vec![None; n];
@@ -112,7 +119,7 @@ pub fn max_cycle_mean(n: usize, edges: &[(usize, usize, Rational)]) -> Option<Ra
             }
         }
     }
-    best
+    best.map(|value| (value, d))
 }
 
 /// Minimum cycle mean: −max over the opposite weights.

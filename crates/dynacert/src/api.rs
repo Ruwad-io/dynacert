@@ -23,6 +23,7 @@ use std::collections::BTreeMap;
 
 /// List of commands, for the bindings and the error messages.
 pub const COMMANDS: &[&str] = &[
+    "transition_bound",
     "min",
     "verify",
     "slice",
@@ -52,6 +53,7 @@ pub const COMMANDS: &[&str] = &[
     "passage_tube",
     "return_cover",
     "learning_cover",
+    "mwu_basins",
     "cycle_contact",
     "cycle_fold",
     "ellipsoid_trap",
@@ -76,6 +78,7 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
     let name = crate::legacy::command(name);
     let d = &crate::legacy::normalize(d);
     match name {
+        "transition_bound" => crate::persistence::transition::call_json(d),
         "verify" => {
             let mode = d["mode"].as_str().ok_or("verify: field \"mode\" (exact | interval) missing")?;
             crate::simplex::run_check(d, mode)
@@ -102,6 +105,7 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         "twist_cones" => crate::twist_cones::call_json(d),
         // certified topological chaos of multiplicative weights in finite games (THEORIE-CHAOS-JEUX)
         "learning_cover" => crate::learning_cover::call_json(d),
+        "mwu_basins" => crate::learning_cover::basins_json(d),
         // certified topological chaos of a natural Hamiltonian flow on an energy level (THEORIE-YM, theorem YM-C)
         "return_cover" => crate::return_cover::call_json(d),
         // certified exclusion of periodic orbits away from holes and at infinity, any dimension (THEORIE-EX)
