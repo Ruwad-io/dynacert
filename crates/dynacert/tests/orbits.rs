@@ -101,11 +101,13 @@ fn orbits_sprott_b_same_as_python() {
     }
 }
 
-/// Homoclinic points of the period-1 saddle of Sprott B: each one, mapped m times, lands on the local stable
-/// manifold (unstable coordinate zero, stable coordinate b). Checked here by an independent call ("returns"),
-/// not against the Python reference (its run is too slow to keep as a test).
+/// Homoclinic points of the period-1 saddle of Sprott B: for each one, the unstable coordinate of its m-th
+/// image changes sign between s (1 − w) and s (1 + w) for some w in 1e-9..1e-12, on the branch of the root, and
+/// its stable coordinate is b. Checked by an
+/// independent call ("returns"). The residual at the root itself is not a test: the roots are very steep
+/// (|da/ds| from 1e8 to 5e10 on this saddle), so integration noise of 1e-13 leaves a residual up to 1e-5.
 #[test]
-fn orbits_homoclinics_land_on_the_stable_manifold() {
+fn orbits_homoclinics_bracket_a_crossing_of_the_stable_manifold() {
     let Some(p) = common::data_root("catalogue-cibles/m17/donnees_rust/retours_B.json") else { return };
     let d: Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
     let base = json!({"n": 3, "field": d["champ"], "section": {"i": 2, "c": 0.0, "dir": -1}});
@@ -127,18 +129,33 @@ fn orbits_homoclinics_land_on_the_stable_manifold() {
     let (q, v) = ([g(&sad["q"][0]), g(&sad["q"][1])], &sad["vec"]);
     let (eu, es) = ([g(&v[0][0]), g(&v[1][0])], [g(&v[0][1]), g(&v[1][1])]);
     let det = eu[0] * es[1] - eu[1] * es[0];
-    for x in &h {
-        let (s, m) = (g(&x["s"]), x["m"].as_u64().unwrap());
+    // a(s) is the unstable coordinate of the m-th image of q + s e_u. Some roots sit within 1e-9 (relative) of a
+    // jump of the return map, so the bracket shrinks until both ends stay on the root's branch (|b| small)
+    let ab_at = |s: f64, m: u64, f: &[f64]| -> Vec<(f64, f64)> {
         let mut e = base.clone();
         e["task"] = json!("returns");
         e["k"] = json!(m);
-        e["points"] = json!([[q[0] + s * eu[0], q[1] + s * eu[1]]]);
+        e["points"] = Value::Array(f.iter().map(|f| json!([q[0] + f * s * eu[0], q[1] + f * s * eu[1]])).collect());
         let r = dynacert::api::call("orbits", &e).unwrap();
-        let y = [g(&r["returns"][0]["q"][0]) - q[0], g(&r["returns"][0]["q"][1]) - q[1]];
-        // coordinates in the basis (e_u, e_s)
-        let a = (y[0] * es[1] - y[1] * es[0]) / det;
-        let b = (eu[0] * y[1] - eu[1] * y[0]) / det;
-        assert!(a.abs() < 1e-8 * (1.0 + b.abs()), "{x}: unstable coordinate {a}");
-        assert!((b - g(&x["b"])).abs() < 1e-6 * (1.0 + b.abs()), "{x}: stable coordinate {b}");
+        (0..f.len())
+            .map(|k| {
+                let y = [g(&r["returns"][k]["q"][0]) - q[0], g(&r["returns"][k]["q"][1]) - q[1]];
+                ((y[0] * es[1] - y[1] * es[0]) / det, (eu[0] * y[1] - eu[1] * y[0]) / det)
+            })
+            .collect()
+    };
+    for x in &h {
+        let (s, m, b) = (g(&x["s"]), x["m"].as_u64().unwrap(), g(&x["b"]));
+        let mut found = None;
+        for w in [1e-9, 1e-10, 1e-11, 1e-12] {
+            let ab = ab_at(s, m, &[1.0 - w, 1.0, 1.0 + w]);
+            let same_branch = ab.iter().all(|t| (t.1 - b).abs() < 1e-3 * (1.0 + b.abs()) + 1e-6);
+            if same_branch && ab[0].0 * ab[2].0 < 0.0 {
+                found = Some(ab);
+                break;
+            }
+        }
+        let ab = found.unwrap_or_else(|| panic!("{x}: no bracket of a root of a(s) on its branch"));
+        assert!((ab[1].1 - b).abs() < 1e-6 * (1.0 + b.abs()), "{x}: stable coordinate {}", ab[1].1);
     }
 }

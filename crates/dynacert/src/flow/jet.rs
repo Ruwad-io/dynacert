@@ -166,14 +166,31 @@ pub(crate) fn taylor_dense(c: &super::Field, u0: &[Iv], p: usize) -> Option<Vec<
     Some(u)
 }
 
-/// Number type of a jet: `Iv` (enclosure) or `f64` (search layer).
-pub trait JetNum: Num + Copy {
+/// Number type of a jet: `Iv` (enclosure, directed rounding) or `f64` (search layer). Its own four operations,
+/// not `Num`: `f64` must not implement `Num`, whose sign tests promise certainty (`pos` = "certainly > 0").
+pub trait JetNum: Copy + Send + Sync + std::fmt::Debug {
+    fn zero_() -> Self;
+    fn plus(&self, o: &Self) -> Self;
+    fn minus(&self, o: &Self) -> Self;
+    fn times(&self, o: &Self) -> Self;
     /// the exact point a (an integer or a float already exact)
     fn of_f64(a: f64) -> Self;
     /// a / b; None when b may vanish
     fn quotient(&self, b: &Self) -> Option<Self>;
 }
 impl JetNum for Iv {
+    fn zero_() -> Self {
+        Iv::zero()
+    }
+    fn plus(&self, o: &Self) -> Self {
+        self.add(o)
+    }
+    fn minus(&self, o: &Self) -> Self {
+        self.sub(o)
+    }
+    fn times(&self, o: &Self) -> Self {
+        self.mul(o)
+    }
     fn of_f64(a: f64) -> Self {
         pt(a)
     }
@@ -182,6 +199,18 @@ impl JetNum for Iv {
     }
 }
 impl JetNum for f64 {
+    fn zero_() -> Self {
+        0.0
+    }
+    fn plus(&self, o: &Self) -> Self {
+        self + o
+    }
+    fn minus(&self, o: &Self) -> Self {
+        self - o
+    }
+    fn times(&self, o: &Self) -> Self {
+        self * o
+    }
     fn of_f64(a: f64) -> Self {
         a
     }
@@ -224,9 +253,9 @@ impl SparseField<f64> {
 /// Coefficient k of the product of two series (both known up to order k).
 #[inline]
 fn conv<T: JetNum>(a: &[T], b: &[T], k: usize) -> T {
-    let mut s = a[0].mul(&b[k]);
+    let mut s = a[0].times(&b[k]);
     for i in 1..=k {
-        s = s.add(&a[i].mul(&b[k - i]));
+        s = s.plus(&a[i].times(&b[k - i]));
     }
     s
 }
@@ -281,12 +310,12 @@ pub fn taylor_sparse<T: JetNum>(f: &SparseField<T>, u0: &[T], p: usize) -> Optio
             }
         }
         for (j, poly) in polys.iter().enumerate() {
-            let mut s = T::zero();
+            let mut s = T::zero_();
             for (m, (_, c)) in poly.iter().enumerate() {
                 let fs = &factors[j][m];
                 if fs.is_empty() {
                     if k == 0 {
-                        s = s.add(c);
+                        s = s.plus(c);
                     }
                     continue;
                 }
@@ -303,7 +332,7 @@ pub fn taylor_sparse<T: JetNum>(f: &SparseField<T>, u0: &[T], p: usize) -> Optio
                     ch[idx - 1].push(x);
                 }
                 let last = if fs.len() == 1 { ser(fs[0])[k] } else { ch[fs.len() - 2][k] };
-                s = s.add(&c.mul(&last));
+                s = s.plus(&c.times(&last));
             }
             series[j].push(s);
         }
@@ -315,7 +344,7 @@ pub fn taylor_sparse<T: JetNum>(f: &SparseField<T>, u0: &[T], p: usize) -> Optio
                     let d = &series[jd];
                     let mut a = series[i][k];
                     for a_ in 1..=k {
-                        a = a.sub(&d[a_].mul(&quot[i][k - a_]));
+                        a = a.minus(&d[a_].times(&quot[i][k - a_]));
                     }
                     a.quotient(&d[0])?
                 }
@@ -325,7 +354,7 @@ pub fn taylor_sparse<T: JetNum>(f: &SparseField<T>, u0: &[T], p: usize) -> Optio
             let mut ck = qk.quotient(&T::of_f64((k + 1) as f64))?;
             #[cfg(test)]
             if k + 1 == 3 {
-                ck = ck.add(&T::of_f64(MUTATION.with(|m| m.get())));
+                ck = ck.plus(&T::of_f64(MUTATION.with(|m| m.get())));
             }
             new_ones.push(ck);
         }
@@ -338,9 +367,9 @@ pub fn taylor_sparse<T: JetNum>(f: &SparseField<T>, u0: &[T], p: usize) -> Optio
 
 /// Value of a series at t (Horner).
 pub fn eval_serie<T: JetNum>(c: &[T], t: T) -> T {
-    let mut s = T::zero();
+    let mut s = T::zero_();
     for a in c.iter().rev() {
-        s = s.mul(&t).add(a);
+        s = s.times(&t).plus(a);
     }
     s
 }

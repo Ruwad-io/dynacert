@@ -455,8 +455,6 @@ pub struct HomoclinicRules {
     pub nmin: usize,
     pub nh_max: usize,
     pub tmax_s: f64,
-    /// largest unstable coordinate accepted at a root (a true root gives about 1e-11 on Sprott B)
-    pub zero_tol: f64,
 }
 impl HomoclinicRules {
     pub fn standard() -> Self {
@@ -469,7 +467,6 @@ impl HomoclinicRules {
             nmin: 24,
             nh_max: 12,
             tmax_s: 900.0,
-            zero_tol: 1e-8,
         }
     }
 }
@@ -629,13 +626,7 @@ pub fn homoclinics(
                         if !finite(&x) {
                             return None;
                         }
-                        let ab_ = app2(du, [x[0] - o[0], x[1] - o[1]]);
-                        // a sign change across a jump of the return map (an orbit grazing the section or an
-                        // equilibrium) is not a zero: keep the root only if the unstable coordinate is really zero
-                        if ab_[0].abs() > r.zero_tol * (1.0 + ab_[1].abs()) {
-                            return None;
-                        }
-                        let b = ab_[1];
+                        let b = app2(du, [x[0] - o[0], x[1] - o[1]])[1];
                         Some(Homoclinic { side, s: s_, m, j, b })
                     })
                     .collect();
