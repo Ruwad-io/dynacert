@@ -668,6 +668,8 @@ fn search_box(f: &Family, rules: &Rules, depth: usize, leaves: &mut Vec<Value>) 
 const PERIODIC_RADII: [f64; 8] = [1e-1, 3e-2, 1e-2, 3e-3, 1e-3, 3e-4, 1e-4, 3e-5];
 /// Iterations used to find attracting periodic orbits of the midpoint map from the seed grid.
 const PERIODIC_TRANSIENT: usize = 20_000;
+/// Terms of the series that builds the Lyapunov matrix of a contracting monodromy.
+const LYAPUNOV_TERMS: usize = 5_000;
 
 fn ivmatmul(a: &[Vec<Iv>], b: &[Vec<Iv>]) -> Vec<Vec<Iv>> {
     let n = a.len();
@@ -748,6 +750,41 @@ fn krawczyk_periodic<M: CoverMap>(map: &M, orbit: &[Vec<f64>], r: f64) -> Option
     Some(worst)
 }
 
+/// Discrete Lyapunov test: X = Σ_j (Mᵀ)^j M^j from the floating monodromy M (if the series converges), then
+/// −(AᵀXA − X) ≻ 0 for every A of the interval matrix, by Gershgorin with outward rounding. Proves that every A
+/// of the hull is a contraction in the X-norm, hence spectral radius < 1.
+fn lyapunov_contracts(mf: &nalgebra::DMatrix<f64>, a: &[Vec<Iv>]) -> bool {
+    let n = mf.nrows();
+    let mut x = nalgebra::DMatrix::<f64>::identity(n, n);
+    let mut p = mf.clone();
+    for _ in 0..LYAPUNOV_TERMS {
+        let t = p.transpose() * &p;
+        let small = t.amax() < 1e-14 * x.amax();
+        x += t;
+        if small {
+            break;
+        }
+        p = mf * p;
+        if !p.amax().is_finite() || p.amax() > 1e12 {
+            return false;
+        }
+    }
+    let xi: Vec<Vec<Iv>> = (0..n).map(|i| (0..n).map(|j| Iv::point(x[(i, j)])).collect()).collect();
+    let at: Vec<Vec<Iv>> = (0..n).map(|i| (0..n).map(|j| a[j][i]).collect()).collect();
+    let q = ivmatmul(&ivmatmul(&at, &xi), a);
+    (0..n).all(|i| {
+        let d = xi[i][i].sub(&q[i][i]);
+        let off: f64 = (0..n)
+            .filter(|&j| j != i)
+            .map(|j| {
+                let v = xi[i][j].sub(&q[i][j]);
+                v.lo.abs().max(v.hi.abs())
+            })
+            .sum();
+        d.lo > off
+    })
+}
+
 /// Attracting periodic points of exact period k of the midpoint map (iterating from the seed grid).
 fn periodic_points<M: CoverMap>(map: &M, k: usize, rules: &Rules) -> Vec<Vec<f64>> {
     let n = map.dim();
@@ -794,7 +831,8 @@ fn periodic_points<M: CoverMap>(map: &M, k: usize, rules: &Rules) -> Vec<Vec<f64
 
 /// Certified periodic orbit of prime period k (prime period from pairwise disjoint boxes around the k points),
 /// for every parameter of the box; it is proved attracting when ‖V⁻¹ D(F^k)(X) V‖_∞ < 1 (V the eigenbasis of the
-/// floating monodromy, D(F^k)(X) the interval product of DF over the k boxes).
+/// floating monodromy, D(F^k)(X) the interval product of DF over the k boxes), or else by a discrete Lyapunov
+/// matrix (complex multipliers).
 fn periodic_one(f: &Family, k: usize, rules: &Rules) -> Value {
     let mid = f.midpoint().map();
     let map = f.map();
@@ -837,7 +875,8 @@ fn periodic_one(f: &Family, k: usize, rules: &Rules) -> Value {
                         .fold(0.0, f64::max);
                     Some(norm < 1.0)
                 })
-                .unwrap_or(false);
+                .unwrap_or(false)
+                || lyapunov_contracts(&df, &dx);
             let rep = json!({"proved": true, "period": k, "orbit": orbit, "radius": r, "krawczyk_ratio": q,
                              "attracting_proved": attracting, "family": f.to_json()});
             // smaller boxes bound D(F^k) more tightly: keep looking for a proof of attraction

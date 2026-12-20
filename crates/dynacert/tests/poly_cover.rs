@@ -64,6 +64,20 @@ fn one_neuron_gd_period_four() {
     assert!(r.is_err());
 }
 
+/// Width m ≥ 2 (THEORIE-GD theorem P′): the exact 3D map of proposition Q in (e₁, e₂, b), parameters (α, c, y₁, y₂),
+/// exponents over (e₁, e₂, b, α, c, y₁, y₂). At 70° (c = 171/500) and α = 21/25 an attracting orbit of prime
+/// period 4; the eigenbasis norm does not prove attraction here, the Lyapunov matrix does.
+#[test]
+fn quadratic_network_any_width_period_four() {
+    let f = json!({"dim": 3, "params": ["21/25", "171/500", 1, "3/2"], "components": [
+        [[[3, 0, 0, 2, 0, 0, 0], 1], [[2, 0, 0, 2, 0, 1, 0], 1], [[2, 0, 0, 1, 0, 0, 0], -2], [[1, 1, 1, 2, 1, 0, 0], 2], [[1, 0, 0, 1, 0, 1, 0], -2], [[1, 0, 0, 0, 0, 0, 0], 1], [[0, 3, 0, 2, 2, 0, 0], 1], [[0, 2, 0, 2, 2, 0, 1], 1], [[0, 1, 1, 1, 1, 0, 0], -2]],
+        [[[3, 0, 0, 2, 2, 0, 0], 1], [[2, 0, 0, 2, 2, 1, 0], 1], [[1, 1, 1, 2, 1, 0, 0], 2], [[1, 0, 1, 1, 1, 0, 0], -2], [[0, 3, 0, 2, 0, 0, 0], 1], [[0, 2, 0, 2, 0, 0, 1], 1], [[0, 2, 0, 1, 0, 0, 0], -2], [[0, 1, 0, 1, 0, 0, 1], -2], [[0, 1, 0, 0, 0, 0, 0], 1]],
+        [[[3, 0, 0, 2, 1, 0, 0], 1], [[2, 0, 0, 2, 1, 1, 0], 1], [[2, 0, 0, 1, 1, 0, 0], -1], [[1, 1, 1, 2, 2, 0, 0], 1], [[1, 1, 1, 2, 0, 0, 0], 1], [[1, 0, 1, 1, 0, 0, 0], -1], [[1, 0, 0, 1, 1, 1, 0], -1], [[0, 3, 0, 2, 1, 0, 0], 1], [[0, 2, 0, 2, 1, 0, 1], 1], [[0, 2, 0, 1, 1, 0, 0], -1], [[0, 1, 1, 1, 0, 0, 0], -1], [[0, 1, 0, 1, 1, 0, 1], -1], [[0, 0, 1, 0, 0, 0, 0], 1]]]});
+    let r = dynacert::api::call("poly_cover", &json!({"task": "periodic", "period": 4, "family": f})).unwrap();
+    assert_eq!(r["proved"], true, "{r}");
+    assert_eq!(r["attracting_proved"], true, "{r}");
+}
+
 #[test]
 fn refused_inputs() {
     let mut f = gd_one_neuron(json!("19/20"), json!("1/3"), json!(1), json!("3/2"));
