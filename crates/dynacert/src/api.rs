@@ -1,0 +1,440 @@
+//! Single dynacert API: JSON in, JSON out.
+//!
+//! One door for the binaries (`dynacert-*`) and for the Python bindings (`dynacert.call`). Each binary only reads a
+//! file and calls `call(name, input)`. Rationals and polynomials are parsed here, once (they used to be copied into
+//! four binaries). An unreadable input returns `Err` (refusal), never an acceptance. Old French command names, keys
+//! and values are translated on input by `legacy`.
+//!
+//! Commands (binary name without the "dynacert-" prefix): verify (simplices, field "mode": exact | interval), slice,
+//! graph, param_range, dulac, staircase, degenerate, lp (single LP builder, src/lp/), and the others listed in
+//! `COMMANDS`. Depths `depth`, `exact_depth` are read from the input with the
+//! same defaults as the former binaries (settings to be replaced by fixed rules).
+//!
+//! Created on 2026-12-20 by moving the binaries' code, with no change to any computation (outputs compared before
+//! and after, see tests/api.rs).
+use crate::degenerate::{self, Field as FieldDeg, PolQ, Wall};
+use crate::dulac::{cherkas, plane_charts, uniform_descartes, verify_m, PolyXQ};
+use crate::param_range::{self, Task, Verdict};
+use crate::Issue;
+use rayon::prelude::*;
+use rug::Rational;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+/// List of commands, for the bindings and the error messages.
+pub const COMMANDS: &[&str] = &[
+    "min",
+    "verify",
+    "slice",
+    "graph",
+    "param_range",
+    "dulac",
+    "staircase",
+    "degenerate",
+    "lp",
+    "scale",
+    "gluing",
+    "witness",
+    "return_map",
+    "lean_emul",
+    "twist_cones",
+];
+
+/// Single entry point. Old French command names, keys and values are accepted (see `legacy`).
+pub fn call(name: &str, d: &Value) -> Result<Value, String> {
+    let name = crate::legacy::command(name);
+    let d = &crate::legacy::normalize(d);
+    match name {
+        "verify" => {
+            let mode = d["mode"].as_str().ok_or("verify: field \"mode\" (exact | interval) missing")?;
+            crate::simplex::run_check(d, mode)
+        }
+        "slice" => slice(d),
+        "graph" => graph(d),
+        "param_range" => param_range(d),
+        "dulac" => dulac(d),
+        "staircase" => staircase(d),
+        "degenerate" => degenerate(d),
+        "lp" => crate::lp::call_json(d),
+        // exact minimum of subdivided Bernstein bounds (theorem box, stage-0 judge)
+        "min" => crate::bernstein::min_json(d),
+        // relative certificates, heterogeneous Morse graph, witness → judge (THEORIE-RZ)
+        "scale" => scale(d),
+        "gluing" => crate::gluing::call_json(d, u(d, "depth", 30), u(d, "exact_depth", 6)),
+        "witness" => crate::witness::call_json(d, &crate::witness::Rules::standard()),
+        // certified first-return map around a focus (dynacert::flow::polar)
+        "return_map" => return_(d),
+        "lean_emul" => crate::lean_emul::call_json(d, &crate::lean_emul::Rules::standard()),
+        // certified cones of a twist map (conservative case, criterion C-K)
+        "twist_cones" => crate::twist_cones::call_json(d),
+        _ => Err(format!("unknown command \"{name}\"; commands: {}", COMMANDS.join(", "))),
+    }
+}
+
+// ---------- shared parsing ----------
+
+/// Rational: string "p/q" (or a decimal accepted by rug) or a JSON integer.
+pub fn q(v: &Value) -> Result<Rational, String> {
+    match v {
+        Value::String(s) => s.parse::<Rational>().map_err(|_| format!("unreadable rational: {s}")),
+        Value::Number(n) => n.as_i64().map(Rational::from).ok_or_else(|| format!("integer expected: {n}")),
+        _ => Err(format!("unreadable coefficient: {v}")),
+    }
+}
+fn qs(v: &Value) -> Result<Vec<Rational>, String> {
+    v.as_array().ok_or_else(|| format!("list expected: {v}"))?.iter().map(q).collect()
+}
+fn u(d: &Value, key: &str, defect: usize) -> usize {
+    d[key].as_u64().map_or(defect, |x| x as usize)
+}
+fn outcome_json(i: &Issue) -> Value {
+    match i {
+        Issue::Proved => json!("proved"),
+        Issue::NotConcluded => json!("not_concluded"),
+        Issue::False { witness } => json!({"false": witness.iter().map(|x| x.to_string()).collect::<Vec<_>>()}),
+    }
+}
+/// Polynomial in (x, y) with coefficients affine in m parameters: [[[i, j], [c0, c1, …, cm]], …].
+fn poly_affine(m: usize, v: &Value) -> Result<PolyXQ, String> {
+    let mut mon = vec![];
+    for t in v.as_array().ok_or("polynomial: list expected")? {
+        let e = t[0].as_array().ok_or("polynomial: exponents expected")?;
+        let (i, j) = (e[0].as_u64().ok_or("exponent")? as usize, e[1].as_u64().ok_or("exponent")? as usize);
+        mon.push(((i, j), qs(&t[1])?));
+    }
+    Ok(PolyXQ::from_affine(m, &mon))
+}
+fn box_param(d: &Value) -> Result<Vec<(Rational, Rational)>, String> {
+    d["box"].as_array().ok_or("box missing")?.iter().map(|b| Ok((q(&b[0])?, q(&b[1])?))).collect()
+}
+
+// ---------- tube slices and tube graph (THEORIE-G §1, §5–6, contract §8) ----------
+
+pub fn slice(d: &Value) -> Result<Value, String> {
+    let (depth, exact_depth) = (u(d, "depth", 10), u(d, "exact_depth", 4));
+    let n = d["n"].as_u64().ok_or("n missing")? as usize;
+    let ch = crate::input::field(d, n)?;
+    let trs = d["slices"]
+        .as_array()
+        .ok_or("slices")?
+        .iter()
+        .map(|t| crate::input::slice(t, n, &ch))
+        .collect::<Result<Vec<_>, String>>()?;
+    let t0 = std::time::Instant::now();
+    let res: Vec<Value> = trs
+        .par_iter()
+        .map(|t| {
+            let mut tests = serde_json::Map::new();
+            for x in crate::slice::verify(t, depth, exact_depth) {
+                let (outcome, witness) = match &x.outcome {
+                    Issue::Proved => ("proved", Value::Null),
+                    Issue::NotConcluded => ("not_concluded", Value::Null),
+                    Issue::False { witness } => {
+                        ("false", json!(witness.iter().map(|c| c.to_string()).collect::<Vec<_>>()))
+                    }
+                };
+                tests.insert(
+                    x.name,
+                    json!({"outcome": outcome, "interval_cells": x.interval_cells,
+                                       "exact_cells": x.exact_cells, "witness": witness}),
+                );
+            }
+            json!({"tests": tests})
+        })
+        .collect();
+    let ok = res.iter().all(|r| r["tests"].as_object().unwrap().values().all(|t| t["outcome"] == "proved"));
+    Ok(json!({"ok": ok, "slices": res, "t": t0.elapsed().as_secs_f64()}))
+}
+
+pub fn graph(d: &Value) -> Result<Value, String> {
+    let (depth, exact_depth) = (u(d, "depth", 10), u(d, "exact_depth", 4));
+    let g = crate::input::graph(d)?;
+    let t0 = std::time::Instant::now();
+    let r = crate::graph::verify_graph(&g, depth, exact_depth);
+    let mut out = crate::graph::report_json(&r);
+    out["t"] = json!(t0.elapsed().as_secs_f64());
+    Ok(out)
+}
+
+// ---------- parameter range ----------
+
+pub fn param_range(d: &Value) -> Result<Value, String> {
+    let depth = u(d, "depth", 40);
+    let ts: Vec<(String, Task)> = d["tasks"]
+        .as_array()
+        .ok_or("tasks missing")?
+        .iter()
+        .map(|t| {
+            let phi = t["phi"].as_array().ok_or("phi")?.iter().map(qs).collect::<Result<Vec<_>, String>>()?;
+            Ok((
+                t["name"].as_str().unwrap_or("").to_string(),
+                Task { phi, r: qs(&t["r"])?, lo: q(&t["lo"])?, hi: q(&t["hi"])? },
+            ))
+        })
+        .collect::<Result<_, String>>()?;
+    let res: Vec<Value> = ts.par_iter().map(|(name, t)| match param_range::verify(t, depth) {
+        Verdict::Proved { cells, min_margin } => json!({"name": name, "outcome": "proved", "cells": cells, "min_margin": min_margin.to_f64()}),
+        Verdict::NotConcluded { cells, remainder } => json!({"name": name, "outcome": "not_concluded", "cells": cells, "remainder": [remainder.0.to_string(), remainder.1.to_string()]}),
+        Verdict::False { s, value } => json!({"name": name, "outcome": "false", "s": s.to_string(), "value": value.to_f64()}),
+    }).collect();
+    let ok = res.iter().all(|r| r["outcome"] == "proved");
+    Ok(json!({"ok": ok, "tasks": res}))
+}
+
+// ---------- Dulac–Cherkas (THEORIE-B) ----------
+
+pub fn dulac(d: &Value) -> Result<Value, String> {
+    let m = d["m"].as_u64().ok_or("m missing")? as usize;
+    let box_param = box_param(d)?;
+    if box_param.len() != m {
+        return Err("box of dimension m".into());
+    }
+    let (p, qq, v) = (poly_affine(m, &d["P"])?, poly_affine(m, &d["Q"])?, poly_affine(m, &d["V"])?);
+    let kappa = q(&d["kappa"])?;
+    if kappa == 0 {
+        return Err("κ ≠ 0".into());
+    }
+    let r0 = q(&d["R0"])?;
+    let hole = if d["hole"].is_null() { None } else { Some(q(&d["hole"])?) };
+    let (depth, exact_depth) = (u(d, "depth", 30), u(d, "exact_depth", 6));
+    // mode "F": prove F(x, y; q) > 0 directly on the charts (equilibria, Jacobian, …)
+    let mp =
+        if d.get("F").is_some_and(|f| !f.is_null()) { poly_affine(m, &d["F"])? } else { cherkas(&p, &qq, &v, &kappa) };
+    let charts = plane_charts(&r0, hole.as_ref());
+    let (dd, rap) = verify_m(&mp, &box_param, &charts, depth, exact_depth);
+    let ok = dd % 2 == 0 && rap.iter().all(|c| c.outcome == Issue::Proved);
+    let charts_j: Vec<Value> =
+        rap.iter().map(|c| json!({"name": c.name, "outcome": outcome_json(&c.outcome), "cells": c.cells})).collect();
+    let mut zeros = vec![];
+    let mut best: Option<usize> = None;
+    if let Some(dirs) = d["directions"].as_array() {
+        for dir in dirs {
+            let (x0, y0) = (q(&dir[0][0])?, q(&dir[0][1])?);
+            let (dx, dy) = (q(&dir[1][0])?, q(&dir[1][1])?);
+            let z = uniform_descartes(&v, (&x0, &y0), (&dx, &dy), &box_param, 24);
+            if let Some(k) = z {
+                best = Some(best.map_or(k, |b| b.min(k)));
+            }
+            zeros.push(json!(z));
+        }
+    }
+    // correction C3: no bound is published unless M > 0 is proved; the bound assumes a QUADRATIC field (theorem P)
+    let bound = if ok { best.map(|b| if hole.is_some() { b + 4 } else { b }) } else { None };
+    Ok(json!({"ok": ok, "D": dd, "charts": charts_j, "zeros": zeros, "nest_bound": bound}))
+}
+
+pub fn staircase(d: &Value) -> Result<Value, String> {
+    let m = d["m"].as_u64().ok_or("m missing")? as usize;
+    let box_param = box_param(d)?;
+    let (p, qq, v) = (poly_affine(m, &d["P"])?, poly_affine(m, &d["Q"])?, poly_affine(m, &d["V"])?);
+    let kappa = q(&d["kappa"])?;
+    if kappa == 0 {
+        return Err("κ ≠ 0".into());
+    }
+    let r0 = q(&d["R0"])?;
+    let rh = q(&d["hole_radius"])?.to_f64();
+    let walks = u(d, "walks", 12);
+    let (depth, exact_depth) = (u(d, "depth", 30), u(d, "exact_depth", 6));
+    let mp = cherkas(&p, &qq, &v, &kappa);
+    let (charts, corners) = degenerate::staircase_charts(&r0, rh, walks);
+    let (dd, rap) = verify_m(&mp, &box_param, &charts, depth, exact_depth);
+    let ok = dd % 2 == 0 && rap.iter().all(|c| c.outcome == Issue::Proved);
+    let charts_j: Vec<Value> = rap
+        .iter()
+        .filter(|c| c.outcome != Issue::Proved)
+        .map(|c| json!({"name": c.name, "outcome": outcome_json(&c.outcome), "cells": c.cells}))
+        .collect();
+    let zero = Rational::new();
+    let mut zeros = vec![];
+    let mut best: Option<usize> = None;
+    // starting points: 0, then points on the boundary of the hole (the theorem holds for any start in the closed hole)
+    let kk = corners.len() - 1;
+    let mi = kk / 2;
+    let (am, bm) = (corners[mi].0.clone(), corners[mi].1.clone());
+    let neg = |x: &Rational| Rational::from(-x);
+    let mut starts: Vec<((Rational, Rational), (i32, i32))> = vec![];
+    for (dx, dy) in [(1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)] {
+        starts.push(((zero.clone(), zero.clone()), (dx, dy)));
+    }
+    starts.push(((corners[0].0.clone(), zero.clone()), (1, 0)));
+    starts.push(((neg(&corners[0].0), zero.clone()), (-1, 0)));
+    starts.push(((zero.clone(), corners[kk].1.clone()), (0, 1)));
+    starts.push(((zero.clone(), neg(&corners[kk].1)), (0, -1)));
+    starts.push(((am.clone(), bm.clone()), (1, 1)));
+    starts.push(((neg(&am), bm.clone()), (-1, 1)));
+    starts.push(((am.clone(), neg(&bm)), (1, -1)));
+    starts.push(((neg(&am), neg(&bm)), (-1, -1)));
+    for ((x0, y0), (dx, dy)) in starts {
+        let (dx, dy) = (Rational::from(dx), Rational::from(dy));
+        let z = uniform_descartes(&v, (&x0, &y0), (&dx, &dy), &box_param, 24);
+        if let Some(k) = z {
+            best = Some(best.map_or(k, |b| b.min(k)));
+        }
+        zeros.push(json!(z));
+    }
+    let bound = if ok { best.map(|b| b + 1) } else { None };
+    let rects: Vec<Value> = charts
+        .iter()
+        .filter_map(|(n, c)| match c {
+            crate::dulac::Chart::Rect { x0, x1, y0, y1 } => {
+                Some(json!([n, x0.to_string(), x1.to_string(), y0.to_string(), y1.to_string()]))
+            }
+            _ => None,
+        })
+        .collect();
+    Ok(json!({"ok": ok, "D": dd, "unproved_charts": charts_j, "zeros": zeros, "bound_outside_hole": bound,
+              "corners": corners.iter().map(|(a, b)| json!([a.to_string(), b.to_string()])).collect::<Vec<_>>(), "rects": rects}))
+}
+
+// ---------- Rolle wall near a weak focus (THEORIE-ROLLE) ----------
+
+/// Field coefficients P, Q: [[i, j, [[q_exponents, coef], …]], …].
+fn degenerate_pol(m: usize, v: &Value) -> Result<BTreeMap<(usize, usize), PolQ>, String> {
+    let mut z = BTreeMap::new();
+    for t in v.as_array().ok_or("P or Q: list expected")? {
+        let (i, j) = (t[0].as_u64().ok_or("i")? as usize, t[1].as_u64().ok_or("j")? as usize);
+        let mut c = PolQ::new();
+        for mon in t[2].as_array().ok_or("monomials")? {
+            let e: Vec<usize> =
+                mon[0].as_array().ok_or("exponents")?.iter().map(|x| x.as_u64().unwrap_or(0) as usize).collect();
+            if e.len() != m {
+                return Err("exponents of length m".into());
+            }
+            *c.entry(e).or_default() += q(&mon[1])?;
+        }
+        c.retain(|_, x| *x != 0);
+        if !c.is_empty() {
+            z.insert((i, j), c);
+        }
+    }
+    Ok(z)
+}
+
+pub fn degenerate(d: &Value) -> Result<Value, String> {
+    let m = d["m"].as_u64().ok_or("m missing")? as usize;
+    let qc = qs(&d["center"])?;
+    let h = qs(&d["half"])?;
+    if qc.len() != m || h.len() != m {
+        return Err("center and half of length m".into());
+    }
+    let lam = (q(&d["lambda"][0])?, q(&d["lambda"][1])?);
+    let ch = FieldDeg { m, p: degenerate_pol(m, &d["P"])?, s: degenerate_pol(m, &d["Q"])? };
+    let wall = Wall {
+        k: u(d, "k", 1),
+        n: u(d, "N", 9),
+        nl: u(d, "Nl", 4),
+        nq: u(d, "Nq", 4),
+        rc: q(&d["Rc"])?,
+        rho: q(&d["rho"])?,
+        depth: u(d, "depth", 20),
+        exact_depth: u(d, "exact_depth", 4),
+        fn2: d["fn"].as_bool().unwrap_or(false),
+    };
+    let t0 = std::time::Instant::now();
+    if d["series"].as_bool().unwrap_or(false) {
+        // "series" mode: d_N(r0; ℓ, ε) = Σ_j Σ (2π)^a ℓ^n ε^α c r0^j, interval coefficients c = [lo, hi] (f64, directed
+        // rounding), and ε_err ≥ sup |d − d_N| on |r0| ≤ R' (complex), ℓ ∈ [λlo, λhi], |ε_i| ≤ h_i.
+        let lmax = std::cmp::max(lam.0.clone().abs(), lam.1.clone().abs());
+        let dev = degenerate::expand_fn(&ch, &qc, wall.n, wall.nl, wall.nq, wall.fn2);
+        let err = degenerate::error_bound(&dev, &h, &lmax, &wall.rc);
+        let mut terms = vec![];
+        for j in 1..=wall.n {
+            for ((a, al), c) in &dev.d[j] {
+                if c.lo == 0.0 && c.hi == 0.0 {
+                    continue;
+                }
+                terms.push(
+                    json!({"r0": j, "two_pi": a, "lambda": al[0], "eps": al[1..].to_vec(), "lo": c.lo, "hi": c.hi}),
+                );
+            }
+        }
+        return Ok(json!({
+            "mode": "series", "N": wall.n, "Nl": wall.nl, "Nq": wall.nq, "Rc": wall.rc.to_string(), "fn": wall.fn2,
+            "rational_pi_error": "1e-50", "terms": terms,
+            "error": err.as_ref().map(|e| json!({"q": e.eps.to_string(), "f": e.eps.to_f64()})),
+            "outcome": if err.is_some() { "ok" } else { "error bootstrap impossible: R' too large or N too small" },
+            "seconds": t0.elapsed().as_secs_f64()
+        }));
+    }
+    let r = degenerate::verify(&ch, &qc, &h, (&lam.0, &lam.1), &wall);
+    let f = |x: &Rational| json!({"q": x.to_string(), "f": x.to_f64()});
+    Ok(json!({
+        "ok": r.ok, "k": wall.k, "N": wall.n, "rho": f(&r.rho), "rho0": f(&r.rho0), "rho0_r": f(&r.rho0_r), "G": r.gsup.to_f64(),
+        "C": r.c.to_f64(), "eps": r.eps.to_f64(), "defect": r.defect.to_f64(), "remainder": r.remainder.to_f64(),
+        "pi_error": r.pi_error.to_f64(), "sign": r.sign, "center_value": r.center_value, "outcome": r.outcome,
+        "cells": r.cells, "series_seconds": r.series_seconds, "D_s": r.coeffs, "seconds": t0.elapsed().as_secs_f64()
+    }))
+}
+
+// ---------- relative certificate by blow-up (THEORIE-RZ, REL-2) ----------
+
+/// Defaults: all weights equal to 1 (homogeneous blow-up); depth = 12, exact_depth = 4 (as for the 2D–3D judges above,
+/// to be replaced by the fixed scale of HARMONISATION §5.4); s0 is part of the question (size of the zone).
+pub fn scale(d: &Value) -> Result<Value, String> {
+    let (depth, exact_depth) = (u(d, "depth", 12), u(d, "exact_depth", 4));
+    let phi = crate::scale::poly_json(&d["poly"])?;
+    let w: Vec<usize> = match d["weights"].as_array() {
+        Some(a) => {
+            a.iter().map(|x| x.as_u64().map(|x| x as usize).ok_or("unreadable weight")).collect::<Result<_, _>>()?
+        }
+        None => vec![1; phi.nvars()],
+    };
+    let s0 = q(&d["s0"]).map_err(|e| format!("s0: {e}"))?;
+    let t0 = std::time::Instant::now();
+    let r = crate::scale::certify(&phi, &w, &s0, depth, exact_depth)?;
+    let mut out = crate::scale::report_json(&r);
+    out["t"] = json!(t0.elapsed().as_secs_f64());
+    Ok(out)
+}
+
+// ---------- certified first return (dynacert::flow) ----------
+
+/// Input: {"m", "box" (if m > 0), "P", "Q" (same form as `dulac`, coefficients affine in m parameters),
+/// "segments": [["a", "b"], …]} (0 < a < b on the ray θ = 0). Output: per segment, exact number of zeros of the
+/// displacement (cycles crossing the segment, all simple), uniformly on the box, or the unresolved pieces.
+pub fn return_(d: &Value) -> Result<Value, String> {
+    use crate::arith::{Iv, Num};
+    let m = u(d, "m", 0);
+    let pv = if m > 0 { box_param(d)? } else { vec![] };
+    if pv.len() != m {
+        return Err("return_map: box of dimension m expected".into());
+    }
+    let reads = |v: &Value| -> Result<Vec<((usize, usize), Iv)>, String> {
+        let mut out = vec![];
+        for t in v.as_array().ok_or("polynomial: list expected")? {
+            let e = t[0].as_array().ok_or("polynomial: exponents expected")?;
+            let (i, j) = (e[0].as_u64().ok_or("exponent")? as usize, e[1].as_u64().ok_or("exponent")? as usize);
+            let c = qs(&t[1])?;
+            if c.len() != m + 1 {
+                return Err("return_map: affine coefficient of length m + 1 expected".into());
+            }
+            // exact enclosure of c0 + Σ c_k q_k on the box, then outward rounding
+            let (mut lo, mut hi) = (c[0].clone(), c[0].clone());
+            for k in 0..m {
+                let (a, b) = (Rational::from(&c[k + 1] * &pv[k].0), Rational::from(&c[k + 1] * &pv[k].1));
+                if a < b {
+                    lo += &a;
+                    hi += &b;
+                } else {
+                    lo += &b;
+                    hi += &a;
+                }
+            }
+            out.push(((i, j), Iv { lo: Iv::from_q(&lo).lo, hi: Iv::from_q(&hi).hi }));
+        }
+        Ok(out)
+    };
+    let ret = crate::flow::Return::new_one(&reads(&d["P"])?, &reads(&d["Q"])?)?;
+    let mut segments = vec![];
+    for sg in d["segments"].as_array().ok_or("return_map: segments missing")? {
+        let (a, b) = (q(&sg[0])?, q(&sg[1])?);
+        let (af, bf) = (Iv::from_q(&a).lo, Iv::from_q(&b).hi);
+        if !(0.0 <= af && af < bf) {
+            return Err("return_map: segment 0 ≤ a < b expected (a = 0: ]0, b], focus excluded)".into());
+        }
+        let c = ret.count(af, bf);
+        segments.push(json!({"a": a.to_string(), "b": b.to_string(), "a_f64": af, "b_f64": bf, "zeros": c.zeros,
+                          "pieces": c.pieces, "unresolved": c.unresolved}));
+    }
+    Ok(json!({"segments": segments, "rules": format!("{:?}", crate::flow::Rules::standard())}))
+}

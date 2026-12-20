@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/gnoyau", "crates/gnoyau_py"]
+members = ["crates/dynacert", "crates/dynacert_py"]
 
 [workspace.package]
 version = "0.1.0"
@@ -8,11 +8,11 @@ edition = "2021"
 rust-version = "1.86"
 authors = ["Sameh Mohamed <abonur@ruwad.io>"]
 license = "Apache-2.0"
-repository = "https://github.com/Ruwad-io/gnoyau"
+repository = "https://github.com/Ruwad-io/dynacert"
 publish = false
 
 [workspace.dependencies]
-gnoyau = { path = "crates/gnoyau" }
+dynacert = { path = "crates/dynacert" }
 rug = { version = "1.27", default-features = false, features = ["rational"] }
 rayon = "1.10"
 serde_json = "1"
@@ -26,11 +26,11 @@ opt-level = 3
 lto = true
 codegen-units = 1
 
-# Benchmarks : mêmes optimisations que la version publiée.
+# Benchmarks: same optimisations as the release build.
 [profile.bench]
 inherits = "release"
 
-# Style de code numérique : indices explicites et signatures longues sont voulus dans les juges.
+# Numerical code style: explicit indices and long signatures are intended in the judges.
 [workspace.lints.clippy]
 needless_range_loop = "allow"
 type_complexity = "allow"

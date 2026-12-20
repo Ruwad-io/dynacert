@@ -7,5 +7,5 @@ __pycache__/
 *.egg-info/
 .venv/
 .pytest_cache/
-# Données des pistes : jamais dans ce dépôt (tests externes via GNOYAU_PISTES).
+# Research data never goes in this repository (external tests use DYNACERT_DATA).
 /donnees-externes/

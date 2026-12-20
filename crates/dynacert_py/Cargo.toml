@@ -1,0 +1,28 @@
+[package]
+name = "dynacert_py"
+description = "Python bindings (PyO3) for dynacert: JSON in, JSON out, GIL released during computation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+name = "dynacert_py"
+crate-type = ["cdylib"]
+# Tested by pytest (crates/dynacert_py/tests): a Rust test cannot link extension-module without libpython.
+test = false
+doctest = false
+
+[dependencies]
+dynacert.workspace = true
+pyo3.workspace = true
+serde_json.workspace = true
+
+[build-dependencies]
+pyo3-build-config.workspace = true
+
+[lints]
+workspace = true

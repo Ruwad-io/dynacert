@@ -1,0 +1,43 @@
+"""Tests of the Python front end: JSON in, JSON out, refusal = ValueError."""
+import json
+
+import pytest
+
+import dynacert
+
+LP = {
+    "n_rows": 3,
+    "n_base": 2,
+    "l": [[0, 0, 1.0], [1, 1, 1.0], [2, 0, -1.0], [2, 1, -1.0]],
+    "psi": [0.0, 0.0, 0.0],
+    "c": 0.0,
+    "form": "margin",
+}
+
+
+def test_commands():
+    c = dynacert.commands()
+    assert "lp" in c and "verify" in c
+    assert len(c) == len(set(c))
+
+
+def test_unknown_command_refused():
+    with pytest.raises(ValueError, match="unknown command"):
+        dynacert.call("unknown", "{}")
+
+
+def test_unreadable_json_refused():
+    with pytest.raises(ValueError, match="INPUT REFUSED|unreadable JSON"):
+        dynacert.call("lp", "{not json")
+
+
+def test_lp_returns_a_dual():
+    r = json.loads(dynacert.call("lp", json.dumps(LP)))
+    assert len(r["dual"]) == 3
+    assert all(y >= -1e-9 for y in r["dual"])
+
+
+def test_old_french_names_still_accepted():
+    old = {"n_lignes": 3, "n_base": 2, "l": LP["l"], "psi": LP["psi"], "c": 0.0, "forme": "marge"}
+    r = json.loads(dynacert.call("lp", json.dumps(old)))
+    assert len(r["dual"]) == 3

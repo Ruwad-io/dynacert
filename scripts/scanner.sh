@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Scan avant envoi : secrets, chemins personnels, adresses, gros fichiers, fichiers de tiers.
-# Sortie 0 si rien n'est trouvé ; 1 sinon (chaque ligne trouvée est affichée).
+# Exit 0 if nothing is found; 1 otherwise (each match is printed).
 set -u
 cd "$(dirname "$0")/.."
 fichiers=$(git ls-files 2>/dev/null || find . -type f -not -path './target/*' -not -path './.git/*')

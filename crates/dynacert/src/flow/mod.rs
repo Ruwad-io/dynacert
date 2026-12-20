@@ -1,0 +1,240 @@
+//! Validated integrator of dynacert.
+//!
+//! Taylor method in Moore intervals for an autonomous system u' = N_i(u) / D_i(u) (`Poly<Iv>` polynomials):
+//! (a) a priori enclosure E such that u0 + [0, h]·F(E) ⊆ E (Picard lemma: the solution from u0 exists on
+//! [0, h] and stays in E); (b) u(t) ∈ Σ_{k<p} c_k(u0) t^k + c_p(E) t^p, where c_k are the Taylor coefficients
+//! computed by automatic differentiation (u_{k+1} = F(u)_k / (k + 1)) and c_p(E) bounds the order-p coefficient
+//! along any path in E (Lagrange remainder; autonomous system). Iv arithmetic (outward rounding).
+//! No wrapping control yet (Lohner, to be written: `Set::Doubleton`): small systems only.
+//!
+//! Modules: `jet` (Taylor jets), `picard` (one validated step), `polar` (first return near a planar focus).
+//! No setting in the API: `Rules::standard()`. An arithmetic panic (non-finite interval) becomes NotConcluded.
+//! Written on 2026-12-20; not yet reviewed.
+mod jet;
+mod picard;
+pub mod polar;
+
+use crate::arith::{Iv, Num};
+use crate::poly::Poly;
+pub use polar::{Count, Displacement, Return};
+
+/// Fixed rules of the module (one value, one reason).
+#[derive(Clone, Debug)]
+pub struct Rules {
+    /// Taylor order p: 10 is enough for steps ≈ 1/40 in double precision (remainder ≈ h^p)
+    pub order: usize,
+    /// maximum step length: 1/40 keeps the O(h²) dependency excess below the tube width
+    pub max_step: f64,
+    /// steps per turn for the polar return (2π / 256 ≈ 0.0245, same reason)
+    pub steps_per_turn: usize,
+    /// Picard iterations before giving up
+    pub iter_picard: usize,
+    /// relative widening of a component that overflows
+    pub inflate: f64,
+    /// beyond these sizes the enclosure is useless: refuse instead of a floating-point overflow
+    pub max_width: f64,
+    pub abs_max: f64,
+    /// splitting depth of `count`
+    pub count_depth: usize,
+    /// if a step fails, double the number of steps, at most this many times (stiff fields: Lorenz)
+    pub doublings: usize,
+}
+impl Rules {
+    pub fn standard() -> Self {
+        Rules {
+            order: 10,
+            max_step: 1.0 / 40.0,
+            steps_per_turn: 256,
+            iter_picard: 30,
+            inflate: 0.2,
+            max_width: 1e3,
+            abs_max: 1e6,
+            count_depth: 16,
+            doublings: 8,
+        }
+    }
+}
+
+/// Verdict of an integrator: it proves an enclosure or does not conclude; it never refutes.
+#[derive(Clone, Debug)]
+pub enum Issue<T> {
+    Proved(T),
+    NotConcluded(String),
+}
+
+/// Field u'_i = num_i / den_i (den_i = None: 1). All polynomials have `n` variables.
+#[derive(Clone, Debug)]
+pub struct Field {
+    pub n: usize,
+    pub num: Vec<Poly<Iv>>,
+    pub den: Vec<Option<Poly<Iv>>>,
+}
+impl Field {
+    pub(crate) fn f(&self, u: &[Iv]) -> Option<Vec<Iv>> {
+        (0..self.n)
+            .map(|i| {
+                let a = jet::eval(&self.num[i], u);
+                match &self.den[i] {
+                    None => Some(a),
+                    Some(d) => jet::div(&a, &jet::eval(d, u)),
+                }
+            })
+            .collect()
+    }
+}
+
+/// Set of initial conditions.
+#[derive(Clone, Debug)]
+pub enum Set {
+    BoxDomain(Vec<Iv>),
+    /// c + B·r (Lohner): not implemented yet (NotConcluded)
+    Doubleton {
+        center: Vec<Iv>,
+        b: Vec<Vec<f64>>,
+        r: Vec<Iv>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct Enclosure {
+    pub end_: Set,
+    /// (box containing the solution over the step, exact duration of the step)
+    pub tubes: Vec<(Vec<Iv>, Iv)>,
+    pub dphi: Option<Vec<Vec<Iv>>>,
+}
+
+pub(crate) fn without_panic<T>(f: impl FnOnce() -> Option<T>) -> Option<T> {
+    let h = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    std::panic::set_hook(h);
+    r.unwrap_or(None)
+}
+
+/// Integrate over `duration` (interval, duree.lo > 0) with equal steps ≤ max_step (the last one absorbs the uncertainty).
+pub(crate) fn integrate_box(c: &Field, x0: &[Iv], duration: &Iv, n_steps: usize, r: &Rules) -> Option<Enclosure> {
+    let h = (duration.lo / n_steps as f64).next_down();
+    let mut u = x0.to_vec();
+    let mut tubes = vec![];
+    for k in 0..n_steps {
+        let hk = if k + 1 < n_steps {
+            Iv { lo: h, hi: h }
+        } else {
+            duration.sub(&Iv { lo: h, hi: h }.mul(&Iv { lo: (n_steps - 1) as f64, hi: (n_steps - 1) as f64 }))
+        };
+        if hk.lo < 0.0 {
+            return None;
+        }
+        let (end_, e) = picard::step(c, &u, &hk, r)?;
+        tubes.push((e, hk));
+        u = end_;
+    }
+    Some(Enclosure { end_: Set::BoxDomain(u), tubes, dphi: None })
+}
+
+/// Public API: enclosure of Φ_t(X0) for t ∈ duree.
+pub fn integrate_(c: &Field, x0: &Set, duration: &Iv, with_dphi: bool) -> Issue<Enclosure> {
+    let r = Rules::standard();
+    if with_dphi {
+        return Issue::NotConcluded("DΦ (variational.rs) not written yet".into());
+    }
+    let x = match x0 {
+        Set::BoxDomain(x) => x,
+        Set::Doubleton { .. } => return Issue::NotConcluded("Doubleton (lohner.rs) not written yet".into()),
+    };
+    if !(duration.lo > 0.0) {
+        return Issue::NotConcluded("non-positive duration".into());
+    }
+    let mut n_steps = ((duration.hi / r.max_step).ceil() as usize).max(1);
+    for _ in 0..=r.doublings {
+        if let Some(e) = without_panic(|| integrate_box(c, x, duration, n_steps, &r)) {
+            return Issue::Proved(e);
+        }
+        n_steps *= 2;
+    }
+    Issue::NotConcluded("Picard enclosure not found or enclosure too wide".into())
+}
+
+/// Enclosure of 2π (π to within 1e−50, see degenere::rational_pi).
+pub fn two_pi() -> Iv {
+    let (v, e) = crate::degenerate::rational_pi();
+    let lo = rug::Rational::from(&v - &e) * 2u32;
+    let hi = rug::Rational::from(&v + &e) * 2u32;
+    Iv { lo: Iv::from_q(&lo).lo, hi: Iv::from_q(&hi).hi }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::jet::{from_, pt};
+    use super::*;
+
+    fn rotation() -> Field {
+        // u' = (u2, −u1)
+        Field {
+            n: 2,
+            num: vec![from_(2, &[(vec![0, 1], pt(1.0))]), from_(2, &[(vec![1, 0], pt(-1.0))])],
+            den: vec![None, None],
+        }
+    }
+    fn end_(e: Issue<Enclosure>) -> Vec<Iv> {
+        match e {
+            Issue::Proved(Enclosure { end_: Set::BoxDomain(u), .. }) => u,
+            other => panic!("{:?}", other.err()),
+        }
+    }
+    impl<T> Issue<T> {
+        fn err(&self) -> String {
+            match self {
+                Issue::NotConcluded(s) => s.clone(),
+                _ => "proved".into(),
+            }
+        }
+    }
+
+    /// test 1: linear system, enclosure ∋ exp(tA)u0 = (cos 1, −sin 1)
+    #[test]
+    fn linear() {
+        let u = end_(integrate_(&rotation(), &Set::BoxDomain(vec![pt(1.0), pt(0.0)]), &pt(1.0), false));
+        let (c, s) = (1f64.cos(), -(1f64.sin()));
+        assert!(u[0].lo <= c + 1e-15 && c - 1e-15 <= u[0].hi, "{:?}", u[0]);
+        assert!(u[1].lo <= s + 1e-15 && s - 1e-15 <= u[1].hi, "{:?}", u[1]);
+        assert!(u[0].hi - u[0].lo < 1e-12);
+    }
+
+    /// test 5: mutation of a Taylor coefficient → test 1 must fail
+    #[test]
+    fn mutation() {
+        jet::MUTATION.with(|m| m.set(1e-6));
+        let u = end_(integrate_(&rotation(), &Set::BoxDomain(vec![pt(1.0), pt(0.0)]), &pt(1.0), false));
+        jet::MUTATION.with(|m| m.set(0.0));
+        let (c, s) = (1f64.cos(), -(1f64.sin()));
+        let contains_point = u[0].lo <= c && c <= u[0].hi && u[1].lo <= s && s <= u[1].hi;
+        assert!(!contains_point, "the mutation is not detected: {:?}", u);
+    }
+
+    /// test 4: Lorenz r = 28 from (1, 1, 1), t = 1/2; mpmath reference (30 digits)
+    #[test]
+    fn lorenz_short() {
+        let c = Field {
+            n: 3,
+            num: vec![
+                from_(3, &[(vec![0, 1, 0], pt(10.0)), (vec![1, 0, 0], pt(-10.0))]),
+                from_(3, &[(vec![1, 0, 0], pt(28.0)), (vec![1, 0, 1], pt(-1.0)), (vec![0, 1, 0], pt(-1.0))]),
+                from_(3, &[(vec![1, 1, 0], pt(1.0)), (vec![0, 0, 1], Iv::from_q(&rug::Rational::from((-8, 3))))]),
+            ],
+            den: vec![None, None, None],
+        };
+        let u = end_(integrate_(&c, &Set::BoxDomain(vec![pt(1.0); 3]), &pt(0.5), false));
+        let r = [1.198_272_968_049_544_8, -8.867_197_729_737_15, 32.454_740_211_503_754];
+        for i in 0..3 {
+            assert!(u[i].lo <= r[i] + 1e-14 && r[i] - 1e-14 <= u[i].hi, "{} {:?}", i, u[i]);
+            // without Lohner the wrapping widens the enclosure (≈ 7e−4 here); lohner.rs must tighten it (test 3)
+            assert!(u[i].hi - u[i].lo < 1e-2, "{} {:?}", i, u[i]);
+        }
+    }
+
+    /// test 3: wrapping (rotation over 100 turns) — waits for lohner.rs
+    #[test]
+    #[ignore]
+    fn wrapping() {}
+}
