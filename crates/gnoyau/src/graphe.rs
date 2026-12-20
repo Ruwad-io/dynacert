@@ -32,7 +32,11 @@ pub fn bout(tr: &Tranche, t: &Rational) -> (Vecq, Mat) {
 }
 
 pub fn matmul(a: &Mat, b: &Mat) -> Mat {
-    (0..a.len()).map(|i| (0..b[0].len()).map(|j| (0..b.len()).fold(z(), |s, k| s + Rational::from(&a[i][k] * &b[k][j]))).collect()).collect()
+    (0..a.len())
+        .map(|i| {
+            (0..b[0].len()).map(|j| (0..b.len()).fold(z(), |s, k| s + Rational::from(&a[i][k] * &b[k][j]))).collect()
+        })
+        .collect()
 }
 
 fn matvec(a: &Mat, v: &Vecq) -> Vecq {
@@ -100,7 +104,10 @@ pub struct Affine {
 
 impl Affine {
     pub fn identite(n: usize) -> Self {
-        Affine { m: (0..n).map(|i| (0..n).map(|j| Rational::from((i == j) as i32)).collect()).collect(), b: vec![z(); n] }
+        Affine {
+            m: (0..n).map(|i| (0..n).map(|j| Rational::from((i == j) as i32)).collect()).collect(),
+            b: vec![z(); n],
+        }
     }
     pub fn compose(&self, o: &Affine) -> Affine {
         // self ∘ o
@@ -138,10 +145,10 @@ pub fn j1_signe(lin: &Mat, cst: &Vecq) -> Option<i32> {
     let c1 = &lin[0][0];
     let reste = lin[0][1..].iter().fold(z(), |s, c| s + c.clone().abs());
     let un = Rational::from(1);
-    let max_moins = Rational::from(cst[0].clone() - c1) + &reste;
-    let min_moins = Rational::from(cst[0].clone() - c1) - &reste;
-    let max_plus = Rational::from(cst[0].clone() + c1) + &reste;
-    let min_plus = Rational::from(cst[0].clone() + c1) - &reste;
+    let max_moins = (cst[0].clone() - c1) + &reste;
+    let min_moins = (cst[0].clone() - c1) - &reste;
+    let max_plus = (cst[0].clone() + c1) + &reste;
+    let min_plus = (cst[0].clone() + c1) - &reste;
     if max_moins <= -un.clone() && min_plus >= un {
         Some(1)
     } else if min_moins >= un && max_plus <= -un.clone() {
@@ -177,7 +184,7 @@ fn dans_cube(lin: &Mat, cst: &Vecq, lignes: &[usize]) -> Contraintes {
     for &i in lignes {
         for s in [1i32, -1] {
             let a: Vecq = lin[i].iter().map(|x| Rational::from(x * s)).collect();
-            c.push((a, Rational::from(1 - Rational::from(&cst[i] * s))));
+            c.push((a, (1 - Rational::from(&cst[i] * s))));
         }
     }
     c
@@ -196,7 +203,9 @@ pub fn sommets(c: &Contraintes, m: usize) -> Vec<Vecq> {
         let b: Mat = idx.iter().map(|&i| vec![c[i].1.clone()]).collect();
         if let Some(x) = resout(&a, &b) {
             let x: Vecq = x.into_iter().map(|r| r[0].clone()).collect();
-            if c.iter().all(|(a, b)| a.iter().zip(&x).fold(z(), |s, (p, q)| s + Rational::from(p * q)) <= *b) && !out.contains(&x) {
+            if c.iter().all(|(a, b)| a.iter().zip(&x).fold(z(), |s, (p, q)| s + Rational::from(p * q)) <= *b)
+                && !out.contains(&x)
+            {
                 out.push(x);
             }
         }
@@ -321,13 +330,17 @@ pub struct Rapport {
 
 impl Rapport {
     pub fn ok(&self) -> bool {
-        self.tranches_en_defaut.is_empty() && self.jonctions_en_defaut.is_empty() && self.aretes_en_defaut.is_empty()
-            && self.disj_en_defaut.is_empty() && self.ordre_du_groupe.is_some()
+        self.tranches_en_defaut.is_empty()
+            && self.jonctions_en_defaut.is_empty()
+            && self.aretes_en_defaut.is_empty()
+            && self.disj_en_defaut.is_empty()
+            && self.ordre_du_groupe.is_some()
     }
 }
 
 fn jonction(g: &Affine, sortie: &Tranche, entree: &Tranche) -> Result<(Mat, Vecq, i32), String> {
-    let (lin, cst) = recollement(g, &bout(sortie, &Rational::from(1)), &bout(entree, &Rational::new())).ok_or("recollement (test 7)")?;
+    let (lin, cst) = recollement(g, &bout(sortie, &Rational::from(1)), &bout(entree, &Rational::new()))
+        .ok_or("recollement (test 7)")?;
     let signe = j1_signe(&lin, &cst).ok_or("J1 (test 9)")?;
     if !j2(&lin, &cst) {
         return Err("J2 (test 10)".into());
@@ -346,7 +359,8 @@ pub fn verifier_graphe(gr: &Graphe, prof: usize, prof_exact: usize) -> Rapport {
     let toutes: Vec<(usize, usize, &Tranche)> =
         gr.sommets.iter().enumerate().flat_map(|(v, ts)| ts.iter().enumerate().map(move |(k, t)| (v, k, t))).collect();
     r.tranches_testees = toutes.len();
-    let res: Vec<_> = toutes.par_iter().map(|(v, k, t)| (*v, *k, crate::tranche::verifier(t, prof, prof_exact))).collect();
+    let res: Vec<_> =
+        toutes.par_iter().map(|(v, k, t)| (*v, *k, crate::tranche::verifier(t, prof, prof_exact))).collect();
     for (v, k, rs) in res {
         for x in rs {
             if x.issue != crate::verdict::Issue::Prouve {

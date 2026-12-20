@@ -116,7 +116,10 @@ pub fn champ(ch: &ChampQuad, a: &[Iv]) -> Vec<Iv> {
             for n in 1..=(m - k) {
                 s2 = s2.add(&a[n - 1].mul(&a[n + k - 1]));
             }
-            iv(ch.lam[k - 1]).mul(&a[k - 1]).add(&iv(ch.alpha * k as f64).mul(&s1)).add(&iv(ch.beta * k as f64).mul(&s2))
+            iv(ch.lam[k - 1])
+                .mul(&a[k - 1])
+                .add(&iv(ch.alpha * k as f64).mul(&s1))
+                .add(&iv(ch.beta * k as f64).mul(&s2))
         })
         .collect()
 }
@@ -180,7 +183,16 @@ pub fn exposants(m: usize, d: usize) -> Vec<Vec<usize>> {
 }
 
 /// Borne inférieure de E sur une boîte.
-fn borne(ch: &ChampQuad, q: &Queue, ex: &[Vec<usize>], coef: &[f64], bx: &[Iv], cen: &[f64], hw: &[f64], eps: f64) -> f64 {
+fn borne(
+    ch: &ChampQuad,
+    q: &Queue,
+    ex: &[Vec<usize>],
+    coef: &[f64],
+    bx: &[Iv],
+    cen: &[f64],
+    hw: &[f64],
+    eps: f64,
+) -> f64 {
     let m = bx.len();
     let d = ex.iter().map(|e| e.iter().sum::<usize>()).max().unwrap_or(0);
     // x = (a − centre)/demi-largeur ; 1/hw est exact si hw est dyadique, sinon on l'encadre

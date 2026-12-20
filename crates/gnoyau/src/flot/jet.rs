@@ -125,7 +125,7 @@ fn eval_serie(p: &Poly<Iv>, u: &[Vec<Iv>], k: usize, cache: &mut [Vec<Vec<Iv>>])
 #[cfg(test)]
 thread_local! {
     /// test de mutation : biais ajouté au coefficient de Taylor d'ordre 3 (0 hors du test)
-    pub(crate) static MUTATION: std::cell::Cell<f64> = std::cell::Cell::new(0.0);
+    pub(crate) static MUTATION: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
 }
 
 /// coefficients de Taylor u_0..u_p de la solution issue de u0

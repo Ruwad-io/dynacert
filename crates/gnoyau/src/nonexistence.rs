@@ -64,7 +64,7 @@ pub fn quotient_point_fixe(f: &P, q: &Rational) -> Result<P, String> {
     let d = f.deg[0];
     let mut a = f.c.clone();
     a[1] -= 1; // g(x) = f(x) − x
-    // division de g par (x − q) : schéma de Horner
+               // division de g par (x − q) : schéma de Horner
     let mut b = vec![Rational::new(); d.max(1)];
     let mut r = Rational::new();
     for k in (0..=d).rev() {
@@ -109,11 +109,18 @@ pub struct RapportPeriode {
 /// dans [lo, hi]. Une marche dont toutes les boîtes sont dans un même voisinage de `voisinages` est retirée (à n'utiliser
 /// qu'avec des voisinages certifiés par `voisinage_monotone`). `marches − retirees = 0` ⇒ aucune orbite de période
 /// minimale p (p premier) contenue dans [lo, hi] (THEORIE-N, th. N2 et corollaire N2-d).
-pub fn periode_1d(f: &P, lo: &Rational, hi: &Rational, n: usize, p: usize, voisinages: &[(Rational, Rational)]) -> RapportPeriode {
+pub fn periode_1d(
+    f: &P,
+    lo: &Rational,
+    hi: &Rational,
+    n: usize,
+    p: usize,
+    voisinages: &[(Rational, Rational)],
+) -> RapportPeriode {
     assert!(p >= 2, "p ≥ 2 : avec p = 1 le retrait des marches dans U retirerait le point fixe lui-même");
     let pr: Prepare<Rational> = Prepare::new(f);
     let h = Rational::from(hi - lo) / n as u32;
-    let bord = |i: usize| Rational::from(lo + Rational::from(&h * i as u32));
+    let bord = |i: usize| lo + Rational::from(&h * i as u32);
     let mut cible: Vec<Option<(usize, usize)>> = Vec::with_capacity(n);
     let mut aretes = 0;
     for i in 0..n {
@@ -122,8 +129,8 @@ pub fn periode_1d(f: &P, lo: &Rational, hi: &Rational, n: usize, p: usize, voisi
             cible.push(None);
             continue;
         }
-        let jl = Rational::from((Rational::from(&m - lo)) / &h).ceil();
-        let jh = Rational::from((Rational::from(&mm - lo)) / &h).floor();
+        let jl = ((Rational::from(&m - lo)) / &h).ceil();
+        let jh = ((Rational::from(&mm - lo)) / &h).floor();
         let jl = (jl.numer().to_i64().unwrap() - 1).max(0) as usize;
         let jh = jh.numer().to_i64().unwrap().min(n as i64 - 1).max(0) as usize;
         aretes += jh + 1 - jl;
@@ -136,8 +143,15 @@ pub fn periode_1d(f: &P, lo: &Rational, hi: &Rational, n: usize, p: usize, voisi
     let mut exemple = None;
     let mut chemin = Vec::with_capacity(p + 1);
     fn dfs(
-        i0: usize, prof: usize, p: usize, cible: &[Option<(usize, usize)>], dedans: &[Vec<bool>], chemin: &mut Vec<usize>,
-        marches: &mut u128, retirees: &mut u128, exemple: &mut Option<Vec<usize>>,
+        i0: usize,
+        prof: usize,
+        p: usize,
+        cible: &[Option<(usize, usize)>],
+        dedans: &[Vec<bool>],
+        chemin: &mut Vec<usize>,
+        marches: &mut u128,
+        retirees: &mut u128,
+        exemple: &mut Option<Vec<usize>>,
     ) {
         let cur = *chemin.last().unwrap();
         let Some((a, b)) = cible[cur] else { return };
@@ -273,7 +287,13 @@ pub fn n4_local(f: &P, pt: &[Rational], boite_y: &Boite, prof: usize) -> Result<
 
 /// F > 0 sur (z ∩ boule) privée des boîtes `exclus` (fermées) : subdivision en largeur, parallèle ; une cellule contenue
 /// dans une boîte exclue, ou disjointe de la boule, est sautée. Renvoie (prouvé, cellules testées, cellules restantes).
-pub fn positif_hors(f: &P, z: &Boite, exclus: &[Boite], boule: Option<(&[Rational], &Rational)>, prof: usize) -> (bool, usize, Vec<Boite>) {
+pub fn positif_hors(
+    f: &P,
+    z: &Boite,
+    exclus: &[Boite],
+    boule: Option<(&[Rational], &Rational)>,
+    prof: usize,
+) -> (bool, usize, Vec<Boite>) {
     use rayon::prelude::*;
     // cellule disjointe de la boule fermée {|x − centre|² ≤ r2} : min exact de |x − centre|² sur la cellule > r2
     let hors_boule = |c: &Boite| match boule {
@@ -281,7 +301,13 @@ pub fn positif_hors(f: &P, z: &Boite, exclus: &[Boite], boule: Option<(&[Rationa
         Some((ctr, r2)) => {
             let mut d2 = Rational::new();
             for ((lo, hi), m) in c.iter().zip(ctr) {
-                let e = if m < lo { Rational::from(lo - m) } else if m > hi { Rational::from(m - hi) } else { Rational::new() };
+                let e = if m < lo {
+                    Rational::from(lo - m)
+                } else if m > hi {
+                    Rational::from(m - hi)
+                } else {
+                    Rational::new()
+                };
                 d2 += Rational::from(&e * &e);
             }
             d2 > *r2

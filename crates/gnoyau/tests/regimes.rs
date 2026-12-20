@@ -6,19 +6,26 @@ use rug::{Integer, Rational};
 /// N0→N0, N0→B0 et B17→N0 renversées, les 17 autres directes.
 fn henon() -> (usize, Vec<(usize, usize, i32)>) {
     let mut e = vec![(0, 0, -1), (0, 1, -1), (18, 0, -1)];
-    for i in 1..18 { e.push((i, i + 1, 1)); }
+    for i in 1..18 {
+        e.push((i, i + 1, 1));
+    }
     (19, e)
 }
 
 fn matrices(n: usize, e: &[(usize, usize, i32)]) -> (Vec<Vec<i64>>, Vec<Vec<i64>>) {
     let (mut a, mut m) = (vec![vec![0i64; n]; n], vec![vec![0i64; n]; n]);
-    for &(v, w, s) in e { a[w][v] += 1; m[w][v] += s as i64; }
+    for &(v, w, s) in e {
+        a[w][v] += 1;
+        m[w][v] += s as i64;
+    }
     (a, m)
 }
 
 fn poly(c: &[(usize, i64)], n: usize) -> Vec<Integer> {
     let mut p = vec![Integer::new(); n + 1];
-    for &(k, v) in c { p[k] = Integer::from(v); }
+    for &(k, v) in c {
+        p[k] = Integer::from(v);
+    }
     p
 }
 
@@ -27,8 +34,8 @@ fn henon_zeta_indices_equilibre() {
     let (n, e) = henon();
     let (a, m) = matrices(n, &e);
     // valeurs de référence : union-g/proto/resultats_henon_spectre.json
-    assert_eq!(zeta(&a), poly(&[(0, 1), (1, -1), (19, -1)], 19));   // det(I − tA) = 1 − t − t¹⁹
-    assert_eq!(zeta(&m), poly(&[(0, 1), (1, 1), (19, -1)], 19));    // det(I − tM±) = 1 + t − t¹⁹
+    assert_eq!(zeta(&a), poly(&[(0, 1), (1, -1), (19, -1)], 19)); // det(I − tA) = 1 − t − t¹⁹
+    assert_eq!(zeta(&m), poly(&[(0, 1), (1, 1), (19, -1)], 19)); // det(I − tM±) = 1 + t − t¹⁹
     let ind = indices_lefschetz(&m, 21);
     // tr(M±^p) = −1, 1, −1, … pour p ≤ 18, puis 18, −19, 20 : ind = −tr
     assert_eq!(ind[0], 1);
@@ -82,7 +89,8 @@ fn fourchette_a_la_main() {
     // temps de vol exacts : la fourchette est la moyenne pondérée des bornes
     let f = regime_du_cycle(2, &[0, 1, 1]);
     assert_eq!(f, vec![q(1, 3), q(2, 3)]);
-    let r = fourchette_moyenne(&f, &[q(1, 1), q(1, 1)], &[q(1, 1), q(1, 1)], &[q(0, 1), q(3, 1)], &[q(0, 1), q(3, 1)]).unwrap();
+    let r = fourchette_moyenne(&f, &[q(1, 1), q(1, 1)], &[q(1, 1), q(1, 1)], &[q(0, 1), q(3, 1)], &[q(0, 1), q(3, 1)])
+        .unwrap();
     assert_eq!(r, (q(2, 1), q(2, 1)));
     // observable négative : bornes dans le bon sens
     let r = fourchette_moyenne(&[q(1, 1)], &[q(1, 1)], &[q(2, 1)], &[q(-4, 1)], &[q(-3, 1)]).unwrap();

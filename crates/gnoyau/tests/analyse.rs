@@ -21,10 +21,14 @@ fn conley_cas_a_la_main() {
 
 #[test]
 fn smith_exacte() {
-    let m = vec![vec![Integer::from(2), Integer::from(4), Integer::from(4)], vec![Integer::from(-6), Integer::from(6), Integer::from(12)], vec![Integer::from(10), Integer::from(-4), Integer::from(-16)]];
+    let m = vec![
+        vec![Integer::from(2), Integer::from(4), Integer::from(4)],
+        vec![Integer::from(-6), Integer::from(6), Integer::from(12)],
+        vec![Integer::from(10), Integer::from(-4), Integer::from(-16)],
+    ];
     let (r, d) = smith(&m);
     assert_eq!(r, 3);
-    assert_eq!(d, vec![Integer::from(2), Integer::from(6), Integer::from(12)]);   // exemple classique de forme de Smith
+    assert_eq!(d, vec![Integer::from(2), Integer::from(6), Integer::from(12)]); // exemple classique de forme de Smith
 }
 
 #[test]
@@ -45,13 +49,19 @@ fn henon_valeurs_de_reference_union_g() {
         sg[nom(w)][nom(v)] += s.as_i64().unwrap();
     }
     let a = analyser(&adj, &sg, 40);
-    let ref_a: Vec<Integer> = sp["traces_A"].as_array().unwrap().iter().map(|x| Integer::from(x.as_i64().unwrap())).collect();
-    let ref_m: Vec<Integer> = sp["traces_M"].as_array().unwrap().iter().map(|x| Integer::from(x.as_i64().unwrap())).collect();
+    let ref_a: Vec<Integer> =
+        sp["traces_A"].as_array().unwrap().iter().map(|x| Integer::from(x.as_i64().unwrap())).collect();
+    let ref_m: Vec<Integer> =
+        sp["traces_M"].as_array().unwrap().iter().map(|x| Integer::from(x.as_i64().unwrap())).collect();
     assert_eq!(a.traces_a, ref_a);
     assert_eq!(a.traces_m, ref_m);
     // det(I − tA) = 1 − t − t¹⁹ ; det(I − tM±) = 1 + t − t¹⁹
-    let mut pa = vec![Integer::new(); 20]; pa[0] = 1.into(); pa[1] = (-1).into(); pa[19] = (-1).into();
-    let mut pm = pa.clone(); pm[1] = 1.into();
+    let mut pa = vec![Integer::new(); 20];
+    pa[0] = 1.into();
+    pa[1] = (-1).into();
+    pa[19] = (-1).into();
+    let mut pm = pa.clone();
+    pm[1] = 1.into();
     assert_eq!(a.det_i_moins_ta, pa);
     assert_eq!(a.det_i_moins_tm, pm);
     let rho = sp["rho_A"].as_f64().unwrap();
@@ -88,7 +98,8 @@ fn fuite_henon_cap1() {
     // Conditions (E1) ρ(A(1/m)) < 1 et (E2) ρ(A(b/m)) < 1 de pistes/union-g/FLOT.md §7.1 sur le certificat de Hénon
     // K12_5_cap1 (19 cubes, 20 arêtes). Données : tests/donnees/henon_cap1_fuite.json, écrites par
     // pistes/union-g/proto/ur_henon_conditions.py (bornes m_ε exactes, même calcul que g-plus-loin §1135).
-    let txt = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/donnees/henon_cap1_fuite.json")).unwrap();
+    let txt =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/donnees/henon_cap1_fuite.json")).unwrap();
     let d: serde_json::Value = serde_json::from_str(&txt).unwrap();
     let n = d["n"].as_u64().unwrap() as usize;
     let b = Rational::from((3, 10));
@@ -106,6 +117,8 @@ fn fuite_henon_cap1() {
     assert!(k1.is_some() && k2.is_some(), "fuite non certifiée : {:?} {:?}", k1, k2);
     // mutation : sans dilatation (m = 1), le graphe a ρ(A) > 1 et le certificat doit manquer
     let mut a0 = vec![vec![Rational::new(); n]; n];
-    for a in d["aretes"].as_array().unwrap() { a0[a[1].as_u64().unwrap() as usize][a[0].as_u64().unwrap() as usize] += 1; }
+    for a in d["aretes"].as_array().unwrap() {
+        a0[a[1].as_u64().unwrap() as usize][a[0].as_u64().unwrap() as usize] += 1;
+    }
     assert_eq!(rayon_pondere_sous_un(&a0, 200), None);
 }

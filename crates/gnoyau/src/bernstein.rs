@@ -18,9 +18,8 @@ impl<N: Num> Prepare<N> {
         let pn = Poly { deg: p.deg.clone(), c: p.c.iter().map(N::from_q).collect() };
         let mut mats = BTreeMap::new();
         for &d in &p.deg {
-            mats.entry(d).or_insert_with(|| {
-                matrice_bernstein(d).iter().map(|r| r.iter().map(N::from_q).collect()).collect()
-            });
+            mats.entry(d)
+                .or_insert_with(|| matrice_bernstein(d).iter().map(|r| r.iter().map(N::from_q).collect()).collect());
         }
         Prepare { p: pn, mats }
     }
@@ -100,10 +99,12 @@ pub fn min_json(v: &serde_json::Value) -> Result<serde_json::Value, String> {
     let prof = v["prof"].as_u64().unwrap_or(3) as u32;
     let mut polys = Vec::new();
     for p in v["polys"].as_array().ok_or("polys manquant")? {
-        let deg: Vec<usize> = p["deg"].as_array().ok_or("deg manquant")?.iter().map(|d| d.as_u64().unwrap_or(0) as usize).collect();
+        let deg: Vec<usize> =
+            p["deg"].as_array().ok_or("deg manquant")?.iter().map(|d| d.as_u64().unwrap_or(0) as usize).collect();
         let mut mon = Vec::new();
         for m in p["monomes"].as_array().ok_or("monomes manquant")? {
-            let e: Vec<usize> = m[0].as_array().ok_or("exposants")?.iter().map(|k| k.as_u64().unwrap_or(0) as usize).collect();
+            let e: Vec<usize> =
+                m[0].as_array().ok_or("exposants")?.iter().map(|k| k.as_u64().unwrap_or(0) as usize).collect();
             if e.len() != deg.len() || e.iter().zip(&deg).any(|(k, d)| k > d) {
                 return Err("exposant hors du degré déclaré".into());
             }
@@ -120,7 +121,9 @@ pub fn min_json(v: &serde_json::Value) -> Result<serde_json::Value, String> {
         cellules.push(b);
     }
     let paires: Vec<(usize, usize)> = match v["paires"].as_array() {
-        Some(a) => a.iter().map(|x| (x[0].as_u64().unwrap_or(0) as usize, x[1].as_u64().unwrap_or(0) as usize)).collect(),
+        Some(a) => {
+            a.iter().map(|x| (x[0].as_u64().unwrap_or(0) as usize, x[1].as_u64().unwrap_or(0) as usize)).collect()
+        }
         None => (0..polys.len()).flat_map(|i| (0..cellules.len()).map(move |j| (i, j))).collect(),
     };
     for &(i, j) in &paires {
@@ -150,5 +153,9 @@ pub fn borne_inf(p: &Prepare<Rational>, b: &Boite, prof: usize) -> Rational {
     }
     let (g, d) = crate::verdict::coupe(b, &p.p.deg);
     let (a, z) = rayon::join(|| borne_inf(p, &g, prof - 1), || borne_inf(p, &d, prof - 1));
-    if a < z { a } else { z }
+    if a < z {
+        a
+    } else {
+        z
+    }
 }

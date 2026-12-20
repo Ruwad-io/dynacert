@@ -35,7 +35,9 @@ pub(crate) fn pas(c: &Champ, u0: &[Iv], h: &Iv, r: &Regles) -> Option<(Vec<Iv>, 
             break;
         }
         // n'élargir que les composantes qui débordent (élargir les autres agrandit F(E) sans raison)
-        e = (0..c.n).map(|i| if dedans(&ne[i], &e[i]) { e[i] } else { gonfle(&hull(&ne[i], &e[i]), r.gonfle) }).collect();
+        e = (0..c.n)
+            .map(|i| if dedans(&ne[i], &e[i]) { e[i] } else { gonfle(&hull(&ne[i], &e[i]), r.gonfle) })
+            .collect();
         if trop_grand(&e, r) {
             return None;
         }

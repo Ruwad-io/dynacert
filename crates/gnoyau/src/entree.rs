@@ -30,7 +30,10 @@ pub fn champ(d: &Value, n: usize) -> Result<Champ, String> {
             liste(c)?
                 .iter()
                 .map(|mc| {
-                    let e = liste(&mc[0])?.iter().map(|e| e.as_u64().map(|x| x as usize).ok_or("exposant")).collect::<Result<Vec<_>, _>>()?;
+                    let e = liste(&mc[0])?
+                        .iter()
+                        .map(|e| e.as_u64().map(|x| x as usize).ok_or("exposant"))
+                        .collect::<Result<Vec<_>, _>>()?;
                     Ok((e, q(&mc[1])?))
                 })
                 .collect::<Result<Vec<_>, String>>()
@@ -47,7 +50,10 @@ pub fn tranche(t: &Value, n: usize, ch: &Champ) -> Result<Tranche, String> {
         n,
         champ: ch.clone(),
         gamma: liste(&t["gamma"])?.iter().map(pt).collect::<Result<_, _>>()?,
-        e: liste(&t["E"])?.iter().map(|r| liste(r)?.iter().map(pt).collect::<Result<Vec<_>, _>>()).collect::<Result<_, _>>()?,
+        e: liste(&t["E"])?
+            .iter()
+            .map(|r| liste(r)?.iter().map(pt).collect::<Result<Vec<_>, _>>())
+            .collect::<Result<_, _>>()?,
         a: liste(&t["a"])?.iter().map(pt).collect::<Result<_, _>>()?,
         c_min: match t.get("c_min") {
             Some(v) => Some(q(v)?),
@@ -76,16 +82,34 @@ pub fn affine(g: &Value, n: usize) -> Result<Affine, String> {
 pub fn graphe(d: &Value) -> Result<crate::graphe::Graphe, String> {
     let n = d["n"].as_u64().ok_or("n")? as usize;
     let ch = champ(d, n)?;
-    let sommets = d["sommets"].as_array().ok_or("sommets")?.iter()
-        .map(|s| s["tranches"].as_array().ok_or("tranches")?.iter().map(|t| tranche(t, n, &ch)).collect::<Result<Vec<_>, _>>())
+    let sommets = d["sommets"]
+        .as_array()
+        .ok_or("sommets")?
+        .iter()
+        .map(|s| {
+            s["tranches"]
+                .as_array()
+                .ok_or("tranches")?
+                .iter()
+                .map(|t| tranche(t, n, &ch))
+                .collect::<Result<Vec<_>, _>>()
+        })
         .collect::<Result<Vec<_>, String>>()?;
-    if sommets.iter().any(|s| s.is_empty()) { return Err("sommet sans tranche".into()); }
+    if sommets.iter().any(|s| s.is_empty()) {
+        return Err("sommet sans tranche".into());
+    }
     let ns = sommets.len();
-    let aretes = d["aretes"].as_array().ok_or("aretes")?.iter().map(|a| {
-        let (v, w) = (a["de"].as_u64().ok_or("de")? as usize, a["vers"].as_u64().ok_or("vers")? as usize);
-        if v >= ns || w >= ns { return Err("arête : sommet inconnu".to_string()); }
-        Ok((v, w, affine(&a["g"], n)?))
-    }).collect::<Result<Vec<_>, String>>()?;
+    let aretes = d["aretes"]
+        .as_array()
+        .ok_or("aretes")?
+        .iter()
+        .map(|a| {
+            let (v, w) = (a["de"].as_u64().ok_or("de")? as usize, a["vers"].as_u64().ok_or("vers")? as usize);
+            if v >= ns || w >= ns {
+                return Err("arête : sommet inconnu".to_string());
+            }
+            Ok((v, w, affine(&a["g"], n)?))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     Ok(crate::graphe::Graphe { sommets, aretes })
 }
-

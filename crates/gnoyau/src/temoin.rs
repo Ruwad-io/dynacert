@@ -69,7 +69,11 @@ pub fn rationnel_proche(x: f64, qmax: &Integer) -> Rational {
     let b2 = Rational::from((p1, q1));
     let e1 = Rational::from(&b1 - &xq).abs();
     let e2 = Rational::from(&b2 - &xq).abs();
-    if e2 <= e1 { b2 } else { b1 }
+    if e2 <= e1 {
+        b2
+    } else {
+        b1
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -79,11 +83,15 @@ pub fn rationnel_proche(x: f64, qmax: &Integer) -> Rational {
 /// Échelonne [A | b] en rationnels ; rend les lignes indépendantes, ou None si le système est incompatible.
 fn lignes_independantes(a: &[Vec<Rational>], b: &[Rational]) -> Option<(Vec<Vec<Rational>>, Vec<Rational>)> {
     let n = a.first().map_or(0, |r| r.len());
-    let mut m: Vec<Vec<Rational>> = a.iter().zip(b).map(|(r, bi)| {
-        let mut r = r.clone();
-        r.push(bi.clone());
-        r
-    }).collect();
+    let mut m: Vec<Vec<Rational>> = a
+        .iter()
+        .zip(b)
+        .map(|(r, bi)| {
+            let mut r = r.clone();
+            r.push(bi.clone());
+            r
+        })
+        .collect();
     let mut rang = 0;
     for col in 0..n {
         let Some(piv) = (rang..m.len()).find(|&i| m[i][col].cmp0() != std::cmp::Ordering::Equal) else { continue };
@@ -105,7 +113,13 @@ fn lignes_independantes(a: &[Vec<Rational>], b: &[Rational]) -> Option<(Vec<Vec<
     }
     m.truncate(rang);
     let bb = m.iter().map(|r| r[n].clone()).collect();
-    let aa = m.into_iter().map(|mut r| { r.pop(); r }).collect();
+    let aa = m
+        .into_iter()
+        .map(|mut r| {
+            r.pop();
+            r
+        })
+        .collect();
     Some((aa, bb))
 }
 
@@ -149,28 +163,43 @@ pub fn projeter_affine(a: &[Vec<Rational>], b: &[Rational], w: &[Rational]) -> O
         return Some(w.to_vec());
     }
     let n = w.len();
-    let e: Vec<Rational> = a.iter().zip(&b).map(|(r, bi)| {
-        let mut s = Rational::from(-bi);
-        for j in 0..n {
-            s += Rational::from(&r[j] * &w[j]);
-        }
-        s
-    }).collect();
-    let aat: Vec<Vec<Rational>> = a.iter().map(|ri| a.iter().map(|rj| {
-        let mut s = Rational::new();
-        for k in 0..n {
-            s += Rational::from(&ri[k] * &rj[k]);
-        }
-        s
-    }).collect()).collect();
+    let e: Vec<Rational> = a
+        .iter()
+        .zip(&b)
+        .map(|(r, bi)| {
+            let mut s = Rational::from(-bi);
+            for j in 0..n {
+                s += Rational::from(&r[j] * &w[j]);
+            }
+            s
+        })
+        .collect();
+    let aat: Vec<Vec<Rational>> = a
+        .iter()
+        .map(|ri| {
+            a.iter()
+                .map(|rj| {
+                    let mut s = Rational::new();
+                    for k in 0..n {
+                        s += Rational::from(&ri[k] * &rj[k]);
+                    }
+                    s
+                })
+                .collect()
+        })
+        .collect();
     let z = resoudre_exact(aat, e)?;
-    Some((0..n).map(|j| {
-        let mut x = w[j].clone();
-        for (i, zi) in z.iter().enumerate() {
-            x -= Rational::from(&a[i][j] * zi);
-        }
-        x
-    }).collect())
+    Some(
+        (0..n)
+            .map(|j| {
+                let mut x = w[j].clone();
+                for (i, zi) in z.iter().enumerate() {
+                    x -= Rational::from(&a[i][j] * zi);
+                }
+                x
+            })
+            .collect(),
+    )
 }
 
 #[derive(Debug)]
@@ -183,7 +212,13 @@ pub struct RapportAffine {
 }
 
 /// Juge TJ-2 (b) : projeter exactement le témoin flottant sur {A w = b}, puis tester G w > h en exact.
-pub fn juge_affine(a: &[Vec<Rational>], b: &[Rational], g: &[Vec<Rational>], h: &[Rational], w: &[f64]) -> Option<RapportAffine> {
+pub fn juge_affine(
+    a: &[Vec<Rational>],
+    b: &[Rational],
+    g: &[Vec<Rational>],
+    h: &[Rational],
+    w: &[f64],
+) -> Option<RapportAffine> {
     let w0: Vec<Rational> = w.iter().map(|x| Rational::from_f64(*x).expect("témoin fini")).collect();
     let w = projeter_affine(a, b, &w0)?;
     let mut echecs = vec![];
@@ -196,7 +231,10 @@ pub fn juge_affine(a: &[Vec<Rational>], b: &[Rational], g: &[Vec<Rational>], h: 
         if s.cmp0() != std::cmp::Ordering::Greater {
             echecs.push(i);
         }
-        marge = Some(match marge { Some(m) if m <= s => m, _ => s });
+        marge = Some(match marge {
+            Some(m) if m <= s => m,
+            _ => s,
+        });
     }
     Some(RapportAffine { w, echecs, marge })
 }
@@ -317,11 +355,15 @@ pub struct RapportKrawczyk {
 /// Inverse flottante d'une matrice (Gauss-Jordan à pivot partiel). Proposeur seulement.
 pub fn inverse_flottante(m: &[Vec<f64>]) -> Option<Vec<Vec<f64>>> {
     let n = m.len();
-    let mut a: Vec<Vec<f64>> = m.iter().enumerate().map(|(i, r)| {
-        let mut r = r.clone();
-        r.extend((0..n).map(|j| if i == j { 1.0 } else { 0.0 }));
-        r
-    }).collect();
+    let mut a: Vec<Vec<f64>> = m
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let mut r = r.clone();
+            r.extend((0..n).map(|j| if i == j { 1.0 } else { 0.0 }));
+            r
+        })
+        .collect();
     for c in 0..n {
         let p = (c..n).max_by(|&i, &j| a[i][c].abs().partial_cmp(&a[j][c].abs()).unwrap())?;
         if a[p][c] == 0.0 || !a[p][c].is_finite() {
@@ -352,16 +394,29 @@ fn milieu(x: &Iv) -> f64 {
 
 /// Test de Krawczyk sur B = m + [−r, r]ⁿ avec un préconditionneur Y donné (non fiable) :
 /// K(B) = m − Y F(m) + (I − Y J(B)) (B − m). Si K(B) ⊂ int B, F a un zéro unique dans B (TJ-2 (c)).
-pub fn krawczyk_test(f: &dyn Systeme, m: &[Rational], r: &[Rational], y: &[Vec<Rational>], signes: &[Creux]) -> RapportKrawczyk {
+pub fn krawczyk_test(
+    f: &dyn Systeme,
+    m: &[Rational],
+    r: &[Rational],
+    y: &[Vec<Rational>],
+    signes: &[Creux],
+) -> RapportKrawczyk {
     let n = f.dim();
     assert!(m.len() == n && r.len() == n && y.len() == n, "dimensions");
     let pm: Vec<Iv> = m.iter().map(iv_q).collect();
     let fm: Vec<Iv> = f.evaluer(&pm).into_iter().map(|g| g.v).collect();
-    let bq: Vec<(Rational, Rational)> = m.iter().zip(r).map(|(mi, ri)| (Rational::from(mi - ri), Rational::from(mi + ri))).collect();
+    let bq: Vec<(Rational, Rational)> =
+        m.iter().zip(r).map(|(mi, ri)| (Rational::from(mi - ri), Rational::from(mi + ri))).collect();
     let b: Vec<Iv> = bq.iter().map(|(lo, hi)| iv_hull(lo, hi)).collect();
     let jb: Vec<Vec<Iv>> = f.evaluer(&b).into_iter().map(|g| g.d).collect();
     let yi: Vec<Vec<Iv>> = y.iter().map(|row| row.iter().map(iv_q).collect()).collect();
-    let dm: Vec<Iv> = r.iter().map(|ri| { let h = iv_q(ri).hi; Iv { lo: -h, hi: h } }).collect();
+    let dm: Vec<Iv> = r
+        .iter()
+        .map(|ri| {
+            let h = iv_q(ri).hi;
+            Iv { lo: -h, hi: h }
+        })
+        .collect();
     let mut k = Vec::with_capacity(n);
     for i in 0..n {
         let mut acc = pm[i];
@@ -378,19 +433,36 @@ pub fn krawczyk_test(f: &dyn Systeme, m: &[Rational], r: &[Rational], y: &[Vec<R
         }
         k.push(acc);
     }
-    let dedans = k.iter().zip(&bq).all(|(ki, (lo, hi))| {
-        Rational::from_f64(ki.lo).unwrap() > *lo && Rational::from_f64(ki.hi).unwrap() < *hi
-    });
-    let sg = signes.iter().map(|p| {
-        let v = p.evaluer(&b).v;
-        if v.lo > 0.0 { 1 } else if v.hi < 0.0 { -1 } else { 0 }
-    }).collect();
+    let dedans = k
+        .iter()
+        .zip(&bq)
+        .all(|(ki, (lo, hi))| Rational::from_f64(ki.lo).unwrap() > *lo && Rational::from_f64(ki.hi).unwrap() < *hi);
+    let sg = signes
+        .iter()
+        .map(|p| {
+            let v = p.evaluer(&b).v;
+            if v.lo > 0.0 {
+                1
+            } else if v.hi < 0.0 {
+                -1
+            } else {
+                0
+            }
+        })
+        .collect();
     RapportKrawczyk { prouve: dedans, k, r: r.to_vec(), signes: sg }
 }
 
 /// Krawczyk complet : si `y` manque, le proposeur l'obtient par inversion flottante de J(m) ; si `r` manque, il
 /// parcourt l'échelle fixe r = facteur · max(|Y F(m)|_∞, 2^-plancher · (1 + |m|_∞)). Le juge reste `krawczyk_test`.
-pub fn krawczyk(f: &dyn Systeme, m: &[Rational], r: Option<&[Rational]>, y: Option<&[Vec<Rational>]>, signes: &[Creux], regles: &Regles) -> Result<RapportKrawczyk, String> {
+pub fn krawczyk(
+    f: &dyn Systeme,
+    m: &[Rational],
+    r: Option<&[Rational]>,
+    y: Option<&[Vec<Rational>]>,
+    signes: &[Creux],
+    regles: &Regles,
+) -> Result<RapportKrawczyk, String> {
     let n = f.dim();
     let pm: Vec<Iv> = m.iter().map(iv_q).collect();
     let ev = f.evaluer(&pm);
@@ -437,15 +509,23 @@ fn mat(v: &Value) -> Result<Vec<Vec<Rational>>, String> {
     v.as_array().ok_or("matrice attendue")?.iter().map(qs).collect()
 }
 fn flottants(v: &Value) -> Result<Vec<f64>, String> {
-    v.as_array().ok_or("liste de flottants attendue")?.iter().map(|x| x.as_f64().ok_or_else(|| format!("flottant illisible : {x}"))).collect()
+    v.as_array()
+        .ok_or("liste de flottants attendue")?
+        .iter()
+        .map(|x| x.as_f64().ok_or_else(|| format!("flottant illisible : {x}")))
+        .collect()
 }
 
 /// Polynôme creux : [[[e1, …, en], "p/q"], …].
 pub fn creux_json(n: usize, v: &Value) -> Result<Creux, String> {
     let mut mon = vec![];
     for t in v.as_array().ok_or("polynôme creux : liste attendue")? {
-        let e: Vec<u32> = t[0].as_array().ok_or("exposants attendus")?.iter()
-            .map(|k| k.as_u64().map(|k| k as u32).ok_or("exposant illisible")).collect::<Result<_, _>>()?;
+        let e: Vec<u32> = t[0]
+            .as_array()
+            .ok_or("exposants attendus")?
+            .iter()
+            .map(|k| k.as_u64().map(|k| k as u32).ok_or("exposant illisible"))
+            .collect::<Result<_, _>>()?;
         if e.len() != n {
             return Err(format!("monôme à {} exposants, {} variables attendues", e.len(), n));
         }
@@ -464,7 +544,14 @@ pub fn appeler_json(d: &Value, regles: &Regles) -> Result<Value, String> {
         "krawczyk" => {
             let m = qs(&d["m"])?;
             let n = m.len();
-            let sys = SystemeCreux(d["systeme"].as_array().ok_or("systeme absent")?.iter().map(|p| creux_json(n, p)).collect::<Result<_, _>>()?);
+            let sys = SystemeCreux(
+                d["systeme"]
+                    .as_array()
+                    .ok_or("systeme absent")?
+                    .iter()
+                    .map(|p| creux_json(n, p))
+                    .collect::<Result<_, _>>()?,
+            );
             if sys.0.len() != n {
                 return Err(format!("système non carré : {} équations, {} inconnues", sys.0.len(), n));
             }
@@ -500,14 +587,20 @@ pub fn appeler_json(d: &Value, regles: &Regles) -> Result<Value, String> {
                     h.push(Rational::new());
                 }
             }
-            if a.iter().any(|r| r.len() != w.len()) || g.iter().any(|r| r.len() != w.len()) || a.len() != b.len() || g.len() != h.len() {
+            if a.iter().any(|r| r.len() != w.len())
+                || g.iter().any(|r| r.len() != w.len())
+                || a.len() != b.len()
+                || g.len() != h.len()
+            {
                 return Err("dimensions de A, b, G, h".into());
             }
             match juge_affine(&a, &b, &g, &h, &w) {
                 None => Ok(json!({"juge": "affine", "issue": "non_conclu", "raison": "A w = b incompatible"})),
-                Some(r) => Ok(json!({"juge": "affine", "issue": if r.echecs.is_empty() { "prouve" } else { "non_conclu" },
+                Some(r) => {
+                    Ok(json!({"juge": "affine", "issue": if r.echecs.is_empty() { "prouve" } else { "non_conclu" },
                                      "w": r.w.iter().map(|x| x.to_string()).collect::<Vec<_>>(),
-                                     "echecs": r.echecs, "marge": r.marge.map(|m| m.to_string())})),
+                                     "echecs": r.echecs, "marge": r.marge.map(|m| m.to_string())}))
+                }
             }
         }
         "rationnel" => {

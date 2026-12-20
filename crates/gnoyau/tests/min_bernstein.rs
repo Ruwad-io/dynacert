@@ -35,7 +35,8 @@ fn p_clone() -> serde_json::Value {
 /// « min » de gnoyau::api rend exactement la marge t gelée, calculée par l'ancien juge Python (min_exact, Fraction).
 #[test]
 fn identique_aux_certificats_geles() {
-    let s = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/donnees/min_bernstein_geles.json")).unwrap();
+    let s = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/donnees/min_bernstein_geles.json"))
+        .unwrap();
     let cas: Vec<serde_json::Value> = serde_json::from_str(&s).unwrap();
     assert_eq!(cas.len(), 3);
     for c in &cas {

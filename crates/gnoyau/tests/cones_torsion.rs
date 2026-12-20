@@ -4,7 +4,9 @@
 use gnoyau::cones_torsion::{appeler_json, certifier, Regles, Torsion};
 use serde_json::json;
 
-fn standard(p: i64, q: i64) -> Torsion { Torsion { a: vec![], b: vec![(-p, q)] } }
+fn standard(p: i64, q: i64) -> Torsion {
+    Torsion { a: vec![], b: vec![(-p, q)] }
+}
 
 #[test]
 fn standard_sans_cercle() {

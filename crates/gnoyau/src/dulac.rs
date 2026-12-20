@@ -56,7 +56,7 @@ impl PolyXQ {
         if c == 0 {
             return;
         }
-        let ent = self.t.entry(k.clone()).or_insert_with(Rational::new);
+        let ent = self.t.entry(k.clone()).or_default();
         *ent += c;
         if *ent == 0 {
             self.t.remove(&k);
@@ -203,7 +203,10 @@ pub fn cartes_plan(r0: &Rational, trou: Option<&Rational>) -> Vec<(String, Carte
             v.push(("bande_g".into(), Carte::Rect { x0: m.clone(), x1: mr.clone(), y0: m.clone(), y1: r0.clone() }));
             v.push(("bande_d".into(), Carte::Rect { x0: rho.clone(), x1: r0.clone(), y0: m.clone(), y1: r0.clone() }));
             v.push(("bande_b".into(), Carte::Rect { x0: mr.clone(), x1: rho.clone(), y0: m.clone(), y1: mr.clone() }));
-            v.push(("bande_h".into(), Carte::Rect { x0: mr.clone(), x1: rho.clone(), y0: rho.clone(), y1: r0.clone() }));
+            v.push((
+                "bande_h".into(),
+                Carte::Rect { x0: mr.clone(), x1: rho.clone(), y0: rho.clone(), y1: r0.clone() },
+            ));
         }
     }
     for (nom, ax, sg) in [("inf_x+", true, 1), ("inf_x-", true, -1), ("inf_y+", false, 1), ("inf_y-", false, -1)] {
@@ -243,8 +246,10 @@ fn verifier_affine(mpoly: &PolyXQ, dd: usize, pave: &Boite, carte: &Carte, prof:
         }
         mc.ajoute((*i, *j, vec![]), base);
     }
-    let prep: Vec<Prepare<Rational>> = std::iter::once(&mc).chain(mj.iter()).map(|q| Prepare::new(&sur_carte(q, dd, carte))).collect();
-    let mut pile: Vec<(Boite, usize)> = vec![(vec![(Rational::new(), Rational::from(1)), (Rational::new(), Rational::from(1))], 0)];
+    let prep: Vec<Prepare<Rational>> =
+        std::iter::once(&mc).chain(mj.iter()).map(|q| Prepare::new(&sur_carte(q, dd, carte))).collect();
+    let mut pile: Vec<(Boite, usize)> =
+        vec![(vec![(Rational::new(), Rational::from(1)), (Rational::new(), Rational::from(1))], 0)];
     let mut n = 0;
     while let Some((b, d)) = pile.pop() {
         n += 1;
@@ -253,7 +258,7 @@ fn verifier_affine(mpoly: &PolyXQ, dd: usize, pave: &Boite, carte: &Carte, prof:
         let borne = |k: usize| {
             let mut l = cs[0].c[k].clone();
             for j in 0..m {
-                l -= Rational::from(&rayon[j] * cs[j + 1].c[k].clone().abs());
+                l -= &rayon[j] * cs[j + 1].c[k].clone().abs();
             }
             l
         };
@@ -263,12 +268,17 @@ fn verifier_affine(mpoly: &PolyXQ, dd: usize, pave: &Boite, carte: &Carte, prof:
         let dg = &cs[0].deg;
         for (idx, choix) in crate::bernstein::sommets(dg) {
             if borne(idx) <= 0 {
-                let mut t: Vec<Rational> = b.iter().zip(&choix).map(|((lo, hi), &c)| if c { hi.clone() } else { lo.clone() }).collect();
+                let mut t: Vec<Rational> =
+                    b.iter().zip(&choix).map(|((lo, hi), &c)| if c { hi.clone() } else { lo.clone() }).collect();
                 // sommet du pavé où M est minimal en ce point (q_j = c_j − r_j sgn M_j)
                 for j in 0..m {
                     let sg = cs[j + 1].c[idx].clone();
                     let mut qj = centre[j].clone();
-                    if sg > 0 { qj -= &rayon[j]; } else { qj += &rayon[j]; }
+                    if sg > 0 {
+                        qj -= &rayon[j];
+                    } else {
+                        qj += &rayon[j];
+                    }
                     t.push(qj);
                 }
                 return (Issue::Faux { temoin: t }, n);
@@ -285,7 +295,13 @@ fn verifier_affine(mpoly: &PolyXQ, dd: usize, pave: &Boite, carte: &Carte, prof:
 }
 
 /// Prouve M > 0 sur chaque carte pour tout q ∈ pavé. Le degré dd des cartes est le degré total de M en (x, y).
-pub fn verifier_m(mpoly: &PolyXQ, pave: &Boite, cartes: &[(String, Carte)], prof: usize, prof_exact: usize) -> (usize, Vec<RapportCarte>) {
+pub fn verifier_m(
+    mpoly: &PolyXQ,
+    pave: &Boite,
+    cartes: &[(String, Carte)],
+    prof: usize,
+    prof_exact: usize,
+) -> (usize, Vec<RapportCarte>) {
     let dd = mpoly.degre_xy();
     let mut out = vec![];
     // voie rapide seulement si chaque monôme est de degré TOTAL ≤ 1 en q (un terme q_j q_k exclut la voie affine ;
@@ -319,7 +335,13 @@ fn prouve_positif(p: &Poly<Rational>, pave: &Boite, prof: usize) -> bool {
 
 /// Borne de Descartes uniforme sur le pavé pour le nombre de zéros de r ↦ V(x0 + r dx, y0 + r dy; q) sur ]0, ∞[.
 /// None si le signe d'un coefficient n'est pas constant (prouvé) sur le pavé.
-pub fn descartes_uniforme(v: &PolyXQ, depart: (&Rational, &Rational), dir: (&Rational, &Rational), pave: &Boite, prof: usize) -> Option<usize> {
+pub fn descartes_uniforme(
+    v: &PolyXQ,
+    depart: (&Rational, &Rational),
+    dir: (&Rational, &Rational),
+    pave: &Boite,
+    prof: usize,
+) -> Option<usize> {
     // coefficients en r : polynômes en q
     let n = v.degre_xy();
     let mut coefs: Vec<BTreeMap<Vec<usize>, Rational>> = vec![BTreeMap::new(); n + 1];
@@ -330,7 +352,7 @@ pub fn descartes_uniforme(v: &PolyXQ, depart: (&Rational, &Rational), dir: (&Rat
             for (b, cb) in py[*j].iter().enumerate() {
                 let val = Rational::from(c * ca) * cb;
                 if val != 0 {
-                    let ent = coefs[a + b].entry(e.clone()).or_insert_with(Rational::new);
+                    let ent = coefs[a + b].entry(e.clone()).or_default();
                     *ent += val;
                 }
             }
@@ -339,7 +361,8 @@ pub fn descartes_uniforme(v: &PolyXQ, depart: (&Rational, &Rational), dir: (&Rat
     let dq = v.degres_q();
     let mut signes = vec![];
     for ck in &coefs {
-        let mon: Vec<(Vec<usize>, Rational)> = ck.iter().filter(|(_, c)| **c != 0).map(|(e, c)| (e.clone(), c.clone())).collect();
+        let mon: Vec<(Vec<usize>, Rational)> =
+            ck.iter().filter(|(_, c)| **c != 0).map(|(e, c)| (e.clone(), c.clone())).collect();
         if mon.is_empty() {
             continue; // identiquement nul
         }
@@ -391,7 +414,10 @@ mod tests {
     #[test]
     fn van_der_pol_bendixson_refuse() {
         let p = PolyXQ::depuis_affine(1, &[((0, 1), vec![q(1, 1)])]);
-        let qq = PolyXQ::depuis_affine(1, &[((1, 0), vec![q(-1, 1)]), ((0, 1), vec![q(0, 1), q(1, 1)]), ((2, 1), vec![q(0, 1), q(-1, 1)])]);
+        let qq = PolyXQ::depuis_affine(
+            1,
+            &[((1, 0), vec![q(-1, 1)]), ((0, 1), vec![q(0, 1), q(1, 1)]), ((2, 1), vec![q(0, 1), q(-1, 1)])],
+        );
         let v = PolyXQ::depuis_affine(1, &[((0, 0), vec![q(1, 1)])]);
         let m = cherkas(&p, &qq, &v, &q(1, 1));
         let (_, r) = verifier_m(&m, &vec![(q(1, 2), q(1, 1))], &cartes_plan(&q(1, 1), None), 12, 2);
@@ -405,14 +431,18 @@ mod tests {
         let mut m = PolyXQ::new(2);
         m.ajoute((0, 0, vec![0, 1]), q(2, 1));
         m.ajoute((0, 0, vec![1, 1]), q(2, 1));
-        let (_, r) = verifier_m(&m, &vec![(q(-2, 1), q(2, 1)), (q(1, 1), q(3, 1))], &cartes_plan(&q(1, 1), None), 12, 4);
+        let (_, r) =
+            verifier_m(&m, &vec![(q(-2, 1), q(2, 1)), (q(1, 1), q(3, 1))], &cartes_plan(&q(1, 1), None), 12, 4);
         assert!(r.iter().all(|c| c.issue != Issue::Prouve));
     }
 
     #[test]
     fn descartes() {
         // V = x² − (4 + q) x + 3(1 + q)
-        let v = PolyXQ::depuis_affine(1, &[((2, 0), vec![q(1, 1)]), ((1, 0), vec![q(-4, 1), q(-1, 1)]), ((0, 0), vec![q(3, 1), q(3, 1)])]);
+        let v = PolyXQ::depuis_affine(
+            1,
+            &[((2, 0), vec![q(1, 1)]), ((1, 0), vec![q(-4, 1), q(-1, 1)]), ((0, 0), vec![q(3, 1), q(3, 1)])],
+        );
         let z = Rational::new();
         let un = Rational::from(1);
         let b = descartes_uniforme(&v, (&z, &z), (&un, &z), &vec![(q(0, 1), q(1, 2))], 10);

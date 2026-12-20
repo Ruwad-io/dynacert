@@ -63,7 +63,13 @@ fn doublements_de_la_boite() {
         let s = resoudre_avec(&p, mo, &r);
         assert_eq!(s.statut, Statut::Optimal);
         assert!((s.marge - 2.0).abs() < 1e-6, "{:?} marge {}", mo, s.marge);
-        assert!(s.defaut <= 1e-8 && s.borne_retenue >= 1.0 / 20.0, "{:?} défaut {} borne {}", mo, s.defaut, s.borne_retenue);
+        assert!(
+            s.defaut <= 1e-8 && s.borne_retenue >= 1.0 / 20.0,
+            "{:?} défaut {} borne {}",
+            mo,
+            s.defaut,
+            s.borne_retenue
+        );
         // identité Lᵀy + z = 0 rendue par le moteur
         let (lt, _) = residu_dual(&p, &s.dual);
         assert!(lt < 1e-6);

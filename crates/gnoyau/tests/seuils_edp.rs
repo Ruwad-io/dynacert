@@ -3,8 +3,16 @@
 use gnoyau::seuils_edp::*;
 
 fn cas() -> (ChampQuad, Queue) {
-    let lam = (1..=1000).map(|k| { let k = k as f64; k * k * (1.0 - 0.75 * k * k) }).collect();
-    (ChampQuad { lam, alpha: -1.0, beta: 2.0 }, Queue { boite: vec![(0.125, 0.5), (-0.1875, 0.0625)], c: 1.0 / 64.0, r: 0.25 })
+    let lam = (1..=1000)
+        .map(|k| {
+            let k = k as f64;
+            k * k * (1.0 - 0.75 * k * k)
+        })
+        .collect();
+    (
+        ChampQuad { lam, alpha: -1.0, beta: 2.0 },
+        Queue { boite: vec![(0.125, 0.5), (-0.1875, 0.0625)], c: 1.0 / 64.0, r: 0.25 },
+    )
 }
 
 #[test]
@@ -31,6 +39,7 @@ fn certificat_gele_et_releve() {
         let exn = exposants(m, 3);
         let cn = relever(&exo, &co, &exn);
         assert!(juge(&ch, &q, m, &exn, &cn, eps, &r).ok, "relevé m = {m}");
-        exo = exn; co = cn;
+        exo = exn;
+        co = cn;
     }
 }

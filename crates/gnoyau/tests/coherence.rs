@@ -2,11 +2,18 @@ use gnoyau::bernstein::Prepare;
 use gnoyau::*;
 use rug::Rational;
 
-fn q(a: i64, b: i64) -> Rational { Rational::from((a, b)) }
+fn q(a: i64, b: i64) -> Rational {
+    Rational::from((a, b))
+}
 
 /// petit générateur pseudo-aléatoire déterministe
 struct Lcg(u64);
-impl Lcg { fn next(&mut self) -> i64 { self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); ((self.0 >> 33) % 41) as i64 - 20 } }
+impl Lcg {
+    fn next(&mut self) -> i64 {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((self.0 >> 33) % 41) as i64 - 20
+    }
+}
 
 fn poly_alea(g: &mut Lcg, deg: Vec<usize>) -> Poly<Rational> {
     let n = Poly::<Rational>::taille(&deg);
@@ -22,7 +29,9 @@ fn intervalles_encadrent_exact() {
         let b: Boite = vec![(q(-3, 7), q(5, 4)), (q(1, 3), q(2, 3)), (q(-2, 1), q(-1, 9))];
         let ce = Prepare::<Rational>::new(&p).coefficients(&b);
         let ci = Prepare::<Iv>::new(&p).coefficients(&b);
-        for (e, i) in ce.c.iter().zip(&ci.c) { assert!(i.contient(e), "{:?} ne contient pas {}", i, e); }
+        for (e, i) in ce.c.iter().zip(&ci.c) {
+            assert!(i.contient(e), "{:?} ne contient pas {}", i, e);
+        }
     }
 }
 
@@ -42,8 +51,12 @@ fn sommets_egaux_aux_valeurs() {
 #[test]
 fn trois_issues() {
     // (x - 1)^2 + y^2 + c sur [0, 2]^2 : c = 1/100 prouvé ; c = -1/100 faux avec témoin exact ; jamais faux en intervalles.
-    let mk = |c: Rational| Poly::depuis_monomes(vec![2, 2], &[
-        (vec![2, 0], q(1, 1)), (vec![1, 0], q(-2, 1)), (vec![0, 0], Rational::from(1 + c)), (vec![0, 2], q(1, 1))]);
+    let mk = |c: Rational| {
+        Poly::depuis_monomes(
+            vec![2, 2],
+            &[(vec![2, 0], q(1, 1)), (vec![1, 0], q(-2, 1)), (vec![0, 0], (1 + c)), (vec![0, 2], q(1, 1))],
+        )
+    };
     let b: Boite = vec![(q(0, 1), q(2, 1)), (q(-1, 1), q(1, 1))];
     let (ri, re) = positif_auto(&mk(q(1, 100)), &b, 14, 4);
     assert_eq!(ri.issue, Issue::Prouve, "{:?}", re);
@@ -63,9 +76,15 @@ fn lorenz_lyapunov_hors_ellipsoide() {
     // −dW/dt / 2 = σ r x² + σ y² + σ β z² − 2 σ β r z. Positif sur la boîte z ∈ [57, 60] (hors de l'ellipsoïde
     // où la dérivée change de signe, qui s'arrête à z = 2r = 56). Exemple de démonstration, pas un résultat.
     let (s, b8, r) = (q(10, 1), q(8, 3), q(28, 1));
-    let p = Poly::depuis_monomes(vec![2, 2, 2], &[
-        (vec![2, 0, 0], Rational::from(&s * &r)), (vec![0, 2, 0], s.clone()),
-        (vec![0, 0, 2], Rational::from(&s * &b8)), (vec![0, 0, 1], Rational::from(-2 * Rational::from(&s * &b8) * &r))]);
+    let p = Poly::depuis_monomes(
+        vec![2, 2, 2],
+        &[
+            (vec![2, 0, 0], Rational::from(&s * &r)),
+            (vec![0, 2, 0], s.clone()),
+            (vec![0, 0, 2], Rational::from(&s * &b8)),
+            (vec![0, 0, 1], (-2 * Rational::from(&s * &b8) * &r)),
+        ],
+    );
     let b: Boite = vec![(q(-30, 1), q(30, 1)), (q(-30, 1), q(30, 1)), (q(57, 1), q(60, 1))];
     let (ri, re) = positif_auto(&p, &b, 10, 2);
     assert_eq!(ri.issue, Issue::Prouve, "{:?}", re);
@@ -79,17 +98,24 @@ fn bernstein_reconstruit_p_aux_points_interieurs() {
     for cas in 0..100 {
         let deg = vec![1 + cas % 4, 2, 3 - cas % 3];
         let p = poly_alea(&mut g, deg.clone());
-        let b: Boite = (0..3).map(|_| { let a = q(g.next(), 7); let w = q(g.next().abs() + 1, 5); (a.clone(), a + w) }).collect();
+        let b: Boite = (0..3)
+            .map(|_| {
+                let a = q(g.next(), 7);
+                let w = q(g.next().abs() + 1, 5);
+                (a.clone(), a + w)
+            })
+            .collect();
         let ce = Prepare::<Rational>::new(&p).coefficients(&b);
         for _ in 0..3 {
             let t: Vec<Rational> = (0..3).map(|_| q(g.next().abs() % 19 + 1, 21)).collect(); // t ∈ ]0, 1[
-            let x: Vec<Rational> = (0..3).map(|i| Rational::from(&b[i].0 + Rational::from(&t[i] * Rational::from(&b[i].1 - &b[i].0)))).collect();
+            let x: Vec<Rational> = (0..3).map(|i| &b[i].0 + (&t[i] * Rational::from(&b[i].1 - &b[i].0))).collect();
             let mut s = Rational::new();
             for (idx, bk) in ce.c.iter().enumerate() {
                 let (mut r, mut base) = (idx, Rational::from(1));
                 for i in (0..3).rev() {
-                    let k = r % (deg[i] + 1); r /= deg[i] + 1;
-                    let un_moins = Rational::from(1 - t[i].clone());
+                    let k = r % (deg[i] + 1);
+                    r /= deg[i] + 1;
+                    let un_moins = 1 - t[i].clone();
                     base *= Rational::from(rug::Integer::binomial_u(deg[i] as u32, k as u32));
                     base *= puiss(&t[i], k) * puiss(&un_moins, deg[i] - k);
                 }
@@ -100,4 +126,10 @@ fn bernstein_reconstruit_p_aux_points_interieurs() {
     }
 }
 
-fn puiss(x: &Rational, k: usize) -> Rational { let mut r = Rational::from(1); for _ in 0..k { r *= x; } r }
+fn puiss(x: &Rational, k: usize) -> Rational {
+    let mut r = Rational::from(1);
+    for _ in 0..k {
+        r *= x;
+    }
+    r
+}

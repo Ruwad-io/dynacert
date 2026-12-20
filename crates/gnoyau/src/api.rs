@@ -20,7 +20,23 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 /// Liste des commandes, pour la façade et les messages d'erreur.
-pub const COMMANDES: &[&str] = &["min", "verif", "tranche", "graphe", "plage", "dulac", "escalier", "degenere", "lp", "echelle", "recollement", "temoin", "retour", "lean_emul"];
+pub const COMMANDES: &[&str] = &[
+    "min",
+    "verif",
+    "tranche",
+    "graphe",
+    "plage",
+    "dulac",
+    "escalier",
+    "degenere",
+    "lp",
+    "echelle",
+    "recollement",
+    "temoin",
+    "retour",
+    "lean_emul",
+    "cones_torsion",
+];
 
 /// Point d'entrée unique.
 pub fn appeler(nom: &str, d: &Value) -> Result<Value, String> {
@@ -45,6 +61,8 @@ pub fn appeler(nom: &str, d: &Value) -> Result<Value, String> {
         // premier retour certifié autour d'un foyer (gnoyau::flot::polaire)
         "retour" => retour(d),
         "lean_emul" => crate::lean_emul::appeler_json(d, &crate::lean_emul::Regles::defaut()),
+        // cônes certifiés d'une application de torsion (g-conservatif, critère C-K)
+        "cones_torsion" => crate::cones_torsion::appeler_json(d),
         _ => Err(format!("commande inconnue « {nom} » ; commandes : {}", COMMANDES.join(", "))),
     }
 }
@@ -92,22 +110,32 @@ pub fn tranche(d: &Value) -> Result<Value, String> {
     let (prof, prof_exact) = (u(d, "prof", 10), u(d, "prof_exact", 4));
     let n = d["n"].as_u64().ok_or("n absent")? as usize;
     let ch = crate::entree::champ(d, n)?;
-    let trs = d["tranches"].as_array().ok_or("tranches")?.iter()
-        .map(|t| crate::entree::tranche(t, n, &ch)).collect::<Result<Vec<_>, String>>()?;
+    let trs = d["tranches"]
+        .as_array()
+        .ok_or("tranches")?
+        .iter()
+        .map(|t| crate::entree::tranche(t, n, &ch))
+        .collect::<Result<Vec<_>, String>>()?;
     let t0 = std::time::Instant::now();
-    let res: Vec<Value> = trs.par_iter().map(|t| {
-        let mut tests = serde_json::Map::new();
-        for x in crate::tranche::verifier(t, prof, prof_exact) {
-            let (issue, temoin) = match &x.issue {
-                Issue::Prouve => ("prouve", Value::Null),
-                Issue::NonConclu => ("non_conclu", Value::Null),
-                Issue::Faux { temoin } => ("faux", json!(temoin.iter().map(|c| c.to_string()).collect::<Vec<_>>())),
-            };
-            tests.insert(x.nom, json!({"issue": issue, "cellules_intervalles": x.cellules_intervalles,
-                                       "cellules_exactes": x.cellules_exactes, "temoin": temoin}));
-        }
-        json!({"tests": tests})
-    }).collect();
+    let res: Vec<Value> = trs
+        .par_iter()
+        .map(|t| {
+            let mut tests = serde_json::Map::new();
+            for x in crate::tranche::verifier(t, prof, prof_exact) {
+                let (issue, temoin) = match &x.issue {
+                    Issue::Prouve => ("prouve", Value::Null),
+                    Issue::NonConclu => ("non_conclu", Value::Null),
+                    Issue::Faux { temoin } => ("faux", json!(temoin.iter().map(|c| c.to_string()).collect::<Vec<_>>())),
+                };
+                tests.insert(
+                    x.nom,
+                    json!({"issue": issue, "cellules_intervalles": x.cellules_intervalles,
+                                       "cellules_exactes": x.cellules_exactes, "temoin": temoin}),
+                );
+            }
+            json!({"tests": tests})
+        })
+        .collect();
     let ok = res.iter().all(|r| r["tests"].as_object().unwrap().values().all(|t| t["issue"] == "prouve"));
     Ok(json!({"ok": ok, "tranches": res, "t": t0.elapsed().as_secs_f64()}))
 }
@@ -126,10 +154,18 @@ pub fn graphe(d: &Value) -> Result<Value, String> {
 
 pub fn plage(d: &Value) -> Result<Value, String> {
     let prof = u(d, "prof", 40);
-    let ts: Vec<(String, Tache)> = d["taches"].as_array().ok_or("taches absent")?.iter().map(|t| {
-        let phi = t["phi"].as_array().ok_or("phi")?.iter().map(qs).collect::<Result<Vec<_>, String>>()?;
-        Ok((t["nom"].as_str().unwrap_or("").to_string(), Tache { phi, r: qs(&t["r"])?, lo: q(&t["lo"])?, hi: q(&t["hi"])? }))
-    }).collect::<Result<_, String>>()?;
+    let ts: Vec<(String, Tache)> = d["taches"]
+        .as_array()
+        .ok_or("taches absent")?
+        .iter()
+        .map(|t| {
+            let phi = t["phi"].as_array().ok_or("phi")?.iter().map(qs).collect::<Result<Vec<_>, String>>()?;
+            Ok((
+                t["nom"].as_str().unwrap_or("").to_string(),
+                Tache { phi, r: qs(&t["r"])?, lo: q(&t["lo"])?, hi: q(&t["hi"])? },
+            ))
+        })
+        .collect::<Result<_, String>>()?;
     let res: Vec<Value> = ts.par_iter().map(|(nom, t)| match plage::verifier(t, prof) {
         Verdict::Prouve { cellules, marge_min } => json!({"nom": nom, "issue": "prouve", "cellules": cellules, "marge_min": marge_min.to_f64()}),
         Verdict::NonConclu { cellules, reste } => json!({"nom": nom, "issue": "non_conclu", "cellules": cellules, "reste": [reste.0.to_string(), reste.1.to_string()]}),
@@ -144,19 +180,25 @@ pub fn plage(d: &Value) -> Result<Value, String> {
 pub fn dulac(d: &Value) -> Result<Value, String> {
     let m = d["m"].as_u64().ok_or("m absent")? as usize;
     let pave = pave(d)?;
-    if pave.len() != m { return Err("pavé de dimension m".into()); }
+    if pave.len() != m {
+        return Err("pavé de dimension m".into());
+    }
     let (p, qq, v) = (poly_affine(m, &d["P"])?, poly_affine(m, &d["Q"])?, poly_affine(m, &d["V"])?);
     let kappa = q(&d["kappa"])?;
-    if kappa == 0 { return Err("κ ≠ 0".into()); }
+    if kappa == 0 {
+        return Err("κ ≠ 0".into());
+    }
     let r0 = q(&d["R0"])?;
     let trou = if d["trou"].is_null() { None } else { Some(q(&d["trou"])?) };
     let (prof, prof_exact) = (u(d, "prof", 30), u(d, "prof_exact", 6));
     // mode « F » : prouver directement F(x, y; q) > 0 sur les cartes (équilibres, jacobien, …)
-    let mp = if d.get("F").map_or(false, |f| !f.is_null()) { poly_affine(m, &d["F"])? } else { cherkas(&p, &qq, &v, &kappa) };
+    let mp =
+        if d.get("F").is_some_and(|f| !f.is_null()) { poly_affine(m, &d["F"])? } else { cherkas(&p, &qq, &v, &kappa) };
     let cartes = cartes_plan(&r0, trou.as_ref());
     let (dd, rap) = verifier_m(&mp, &pave, &cartes, prof, prof_exact);
     let ok = dd % 2 == 0 && rap.iter().all(|c| c.issue == Issue::Prouve);
-    let cartes_j: Vec<Value> = rap.iter().map(|c| json!({"nom": c.nom, "issue": issue_json(&c.issue), "cellules": c.cellules})).collect();
+    let cartes_j: Vec<Value> =
+        rap.iter().map(|c| json!({"nom": c.nom, "issue": issue_json(&c.issue), "cellules": c.cellules})).collect();
     let mut zeros = vec![];
     let mut best: Option<usize> = None;
     if let Some(dirs) = d["directions"].as_array() {
@@ -164,7 +206,9 @@ pub fn dulac(d: &Value) -> Result<Value, String> {
             let (x0, y0) = (q(&dir[0][0])?, q(&dir[0][1])?);
             let (dx, dy) = (q(&dir[1][0])?, q(&dir[1][1])?);
             let z = descartes_uniforme(&v, (&x0, &y0), (&dx, &dy), &pave, 24);
-            if let Some(k) = z { best = Some(best.map_or(k, |b| b.min(k))); }
+            if let Some(k) = z {
+                best = Some(best.map_or(k, |b| b.min(k)));
+            }
             zeros.push(json!(z));
         }
     }
@@ -178,7 +222,9 @@ pub fn escalier(d: &Value) -> Result<Value, String> {
     let pave = pave(d)?;
     let (p, qq, v) = (poly_affine(m, &d["P"])?, poly_affine(m, &d["Q"])?, poly_affine(m, &d["V"])?);
     let kappa = q(&d["kappa"])?;
-    if kappa == 0 { return Err("κ ≠ 0".into()); }
+    if kappa == 0 {
+        return Err("κ ≠ 0".into());
+    }
     let r0 = q(&d["R0"])?;
     let rh = q(&d["rayon_trou"])?.to_f64();
     let marches = u(d, "marches", 12);
@@ -187,8 +233,11 @@ pub fn escalier(d: &Value) -> Result<Value, String> {
     let (cartes, coins) = degenere::cartes_escalier(&r0, rh, marches);
     let (dd, rap) = verifier_m(&mp, &pave, &cartes, prof, prof_exact);
     let ok = dd % 2 == 0 && rap.iter().all(|c| c.issue == Issue::Prouve);
-    let cartes_j: Vec<Value> = rap.iter().filter(|c| c.issue != Issue::Prouve)
-        .map(|c| json!({"nom": c.nom, "issue": issue_json(&c.issue), "cellules": c.cellules})).collect();
+    let cartes_j: Vec<Value> = rap
+        .iter()
+        .filter(|c| c.issue != Issue::Prouve)
+        .map(|c| json!({"nom": c.nom, "issue": issue_json(&c.issue), "cellules": c.cellules}))
+        .collect();
     let zero = Rational::new();
     let mut zeros = vec![];
     let mut best: Option<usize> = None;
@@ -212,14 +261,21 @@ pub fn escalier(d: &Value) -> Result<Value, String> {
     for ((x0, y0), (dx, dy)) in departs {
         let (dx, dy) = (Rational::from(dx), Rational::from(dy));
         let z = descartes_uniforme(&v, (&x0, &y0), (&dx, &dy), &pave, 24);
-        if let Some(k) = z { best = Some(best.map_or(k, |b| b.min(k))); }
+        if let Some(k) = z {
+            best = Some(best.map_or(k, |b| b.min(k)));
+        }
         zeros.push(json!(z));
     }
     let borne = if ok { best.map(|b| b + 1) } else { None };
-    let rects: Vec<Value> = cartes.iter().filter_map(|(n, c)| match c {
-        crate::dulac::Carte::Rect { x0, x1, y0, y1 } => Some(json!([n, x0.to_string(), x1.to_string(), y0.to_string(), y1.to_string()])),
-        _ => None,
-    }).collect();
+    let rects: Vec<Value> = cartes
+        .iter()
+        .filter_map(|(n, c)| match c {
+            crate::dulac::Carte::Rect { x0, x1, y0, y1 } => {
+                Some(json!([n, x0.to_string(), x1.to_string(), y0.to_string(), y1.to_string()]))
+            }
+            _ => None,
+        })
+        .collect();
     Ok(json!({"ok": ok, "D": dd, "cartes_non_prouvees": cartes_j, "zeros": zeros, "borne_hors_trou": borne,
               "coins": coins.iter().map(|(a, b)| json!([a.to_string(), b.to_string()])).collect::<Vec<_>>(), "rects": rects}))
 }
@@ -233,12 +289,17 @@ fn pol_degenere(m: usize, v: &Value) -> Result<BTreeMap<(usize, usize), PolQ>, S
         let (i, j) = (t[0].as_u64().ok_or("i")? as usize, t[1].as_u64().ok_or("j")? as usize);
         let mut c = PolQ::new();
         for mon in t[2].as_array().ok_or("monômes")? {
-            let e: Vec<usize> = mon[0].as_array().ok_or("exposants")?.iter().map(|x| x.as_u64().unwrap_or(0) as usize).collect();
-            if e.len() != m { return Err("exposants de longueur m".into()); }
-            *c.entry(e).or_insert_with(Rational::new) += q(&mon[1])?;
+            let e: Vec<usize> =
+                mon[0].as_array().ok_or("exposants")?.iter().map(|x| x.as_u64().unwrap_or(0) as usize).collect();
+            if e.len() != m {
+                return Err("exposants de longueur m".into());
+            }
+            *c.entry(e).or_default() += q(&mon[1])?;
         }
         c.retain(|_, x| *x != 0);
-        if !c.is_empty() { z.insert((i, j), c); }
+        if !c.is_empty() {
+            z.insert((i, j), c);
+        }
     }
     Ok(z)
 }
@@ -247,26 +308,38 @@ pub fn degenere(d: &Value) -> Result<Value, String> {
     let m = d["m"].as_u64().ok_or("m absent")? as usize;
     let qc = qs(&d["centre"])?;
     let h = qs(&d["demi"])?;
-    if qc.len() != m || h.len() != m { return Err("centre et demi de longueur m".into()); }
+    if qc.len() != m || h.len() != m {
+        return Err("centre et demi de longueur m".into());
+    }
     let lam = (q(&d["lambda"][0])?, q(&d["lambda"][1])?);
     let ch = ChampDeg { m, p: pol_degenere(m, &d["P"])?, s: pol_degenere(m, &d["Q"])? };
     let mur = Mur {
-        k: u(d, "k", 1), n: u(d, "N", 9), nl: u(d, "Nl", 4), nq: u(d, "Nq", 4),
-        rc: q(&d["Rc"])?, rho: q(&d["rho"])?, prof: u(d, "prof", 20), prof_exact: u(d, "prof_exact", 4),
+        k: u(d, "k", 1),
+        n: u(d, "N", 9),
+        nl: u(d, "Nl", 4),
+        nq: u(d, "Nq", 4),
+        rc: q(&d["Rc"])?,
+        rho: q(&d["rho"])?,
+        prof: u(d, "prof", 20),
+        prof_exact: u(d, "prof_exact", 4),
         fn2: d["fn"].as_bool().unwrap_or(false),
     };
     let t0 = std::time::Instant::now();
     if d["serie"].as_bool().unwrap_or(false) {
         // Mode « série » : d_N(r0; ℓ, ε) = Σ_j Σ (2π)^a ℓ^n ε^α c r0^j, coefficients-intervalles c = [lo, hi] (f64, arrondi
         // dirigé), et ε_err ≥ sup |d − d_N| sur |r0| ≤ R' (complexe), ℓ ∈ [λlo, λhi], |ε_i| ≤ h_i.
-        let lmax = std::cmp::max(Rational::from(lam.0.clone().abs()), Rational::from(lam.1.clone().abs()));
+        let lmax = std::cmp::max(lam.0.clone().abs(), lam.1.clone().abs());
         let dev = degenere::developper_fn(&ch, &qc, mur.n, mur.nl, mur.nq, mur.fn2);
         let err = degenere::borne_erreur(&dev, &h, &lmax, &mur.rc);
         let mut termes = vec![];
         for j in 1..=mur.n {
             for ((a, al), c) in &dev.d[j] {
-                if c.lo == 0.0 && c.hi == 0.0 { continue; }
-                termes.push(json!({"r0": j, "deux_pi": a, "lambda": al[0], "eps": al[1..].to_vec(), "lo": c.lo, "hi": c.hi}));
+                if c.lo == 0.0 && c.hi == 0.0 {
+                    continue;
+                }
+                termes.push(
+                    json!({"r0": j, "deux_pi": a, "lambda": al[0], "eps": al[1..].to_vec(), "lo": c.lo, "hi": c.hi}),
+                );
             }
         }
         return Ok(json!({
@@ -295,7 +368,9 @@ pub fn echelle(d: &Value) -> Result<Value, String> {
     let (prof, prof_exact) = (u(d, "prof", 12), u(d, "prof_exact", 4));
     let phi = crate::echelle::poly_json(&d["poly"])?;
     let w: Vec<usize> = match d["poids"].as_array() {
-        Some(a) => a.iter().map(|x| x.as_u64().map(|x| x as usize).ok_or("poids illisible")).collect::<Result<_, _>>()?,
+        Some(a) => {
+            a.iter().map(|x| x.as_u64().map(|x| x as usize).ok_or("poids illisible")).collect::<Result<_, _>>()?
+        }
         None => vec![1; phi.nvars()],
     };
     let s0 = q(&d["s0"]).map_err(|e| format!("s0 : {e}"))?;

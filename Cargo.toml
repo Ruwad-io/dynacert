@@ -36,3 +36,6 @@ needless_range_loop = "allow"
 type_complexity = "allow"
 too_many_arguments = "allow"
 doc_lazy_continuation = "allow"
+doc_overindented_list_items = "allow"
+# `!(a > b)` est voulu : vrai aussi pour NaN, donc refus prudent dans les juges.
+neg_cmp_op_on_partial_ord = "allow"

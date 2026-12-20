@@ -9,16 +9,21 @@ use std::time::Instant;
 fn main() {
     let k: i64 = std::env::args().nth(1).map(|s| s.parse().unwrap()).unwrap_or(16);
     let mut st = 12345u64;
-    let mut alea = || { st = st.wrapping_mul(6364136223846793005).wrapping_add(1); ((st >> 33) % 201) as i64 - 100 };
+    let mut alea = || {
+        st = st.wrapping_mul(6364136223846793005).wrapping_add(1);
+        ((st >> 33) % 201) as i64 - 100
+    };
     let deg = vec![4, 4, 4];
     let n = Poly::<Rational>::taille(&deg);
     let mut c: Vec<Rational> = (0..n).map(|_| Rational::from((alea(), 37))).collect();
     c[0] = Rational::from(10_000); // constante dominante : positif
     let p = Poly { deg, c };
-    let cells: Vec<Boite> = (0..k * k * k).map(|i| {
-        let (a, b, d) = (i / (k * k), (i / k) % k, i % k);
-        [a, b, d].iter().map(|&j| (Rational::from((j, k)), Rational::from((j + 1, k)))).collect()
-    }).collect();
+    let cells: Vec<Boite> = (0..k * k * k)
+        .map(|i| {
+            let (a, b, d) = (i / (k * k), (i / k) % k, i % k);
+            [a, b, d].iter().map(|&j| (Rational::from((j, k)), Rational::from((j + 1, k)))).collect()
+        })
+        .collect();
     let pi = Prepare::<Iv>::new(&p);
     let pq = Prepare::<Rational>::new(&p);
     for (nom, fils) in [("1 fil", 1usize), ("parallèle", 0)] {

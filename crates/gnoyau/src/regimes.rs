@@ -16,7 +16,11 @@ pub fn zeta(m: &[Vec<i64>]) -> Vec<Integer> {
     let mut tr = vec![];
     for _ in 0..n {
         tr.push((0..n).fold(Integer::new(), |s, i| s + &p[i][i]));
-        p = (0..n).map(|i| (0..n).map(|j| (0..n).fold(Integer::new(), |s, k| s + Integer::from(&p[i][k] * &mi[k][j]))).collect()).collect();
+        p = (0..n)
+            .map(|i| {
+                (0..n).map(|j| (0..n).fold(Integer::new(), |s, k| s + Integer::from(&p[i][k] * &mi[k][j]))).collect()
+            })
+            .collect();
     }
     let mut c = vec![Integer::from(1)];
     for k in 1..=n {
@@ -25,7 +29,9 @@ pub fn zeta(m: &[Vec<i64>]) -> Vec<Integer> {
         assert!(r == 0, "identité de Newton : division non exacte");
         c.push(q);
     }
-    while c.len() > 1 && *c.last().unwrap() == 0 { c.pop(); }
+    while c.len() > 1 && *c.last().unwrap() == 0 {
+        c.pop();
+    }
     c
 }
 
@@ -37,7 +43,11 @@ pub fn indices_lefschetz(signee: &[Vec<i64>], pmax: usize) -> Vec<Integer> {
     let mut out = vec![];
     for _ in 0..pmax {
         out.push(-(0..n).fold(Integer::new(), |s, i| s + &p[i][i]));
-        p = (0..n).map(|i| (0..n).map(|j| (0..n).fold(Integer::new(), |s, k| s + Integer::from(&p[i][k] * &mi[k][j]))).collect()).collect();
+        p = (0..n)
+            .map(|i| {
+                (0..n).map(|j| (0..n).fold(Integer::new(), |s, k| s + Integer::from(&p[i][k] * &mi[k][j]))).collect()
+            })
+            .collect();
     }
     out
 }
@@ -57,14 +67,27 @@ pub enum Equilibre {
 fn a_un_potentiel(n: usize, aretes: &[(usize, usize, i32)]) -> bool {
     let mut sigma = vec![0i32; n];
     for depart in 0..n {
-        if sigma[depart] != 0 { continue; }
+        if sigma[depart] != 0 {
+            continue;
+        }
         sigma[depart] = 1;
         let mut pile = vec![depart];
         while let Some(v) = pile.pop() {
             for &(a, b, s) in aretes {
-                let (x, y) = if a == v { (a, b) } else if b == v { (b, a) } else { continue };
+                let (x, y) = if a == v {
+                    (a, b)
+                } else if b == v {
+                    (b, a)
+                } else {
+                    continue;
+                };
                 let attendu = sigma[x] * s;
-                if sigma[y] == 0 { sigma[y] = attendu; pile.push(y); } else if sigma[y] != attendu { return false; }
+                if sigma[y] == 0 {
+                    sigma[y] = attendu;
+                    pile.push(y);
+                } else if sigma[y] != attendu {
+                    return false;
+                }
             }
         }
     }
@@ -73,38 +96,62 @@ fn a_un_potentiel(n: usize, aretes: &[(usize, usize, i32)]) -> bool {
 
 /// Classe d'équilibre du graphe signé (à utiliser sur un graphe fortement connexe).
 pub fn equilibre(n: usize, aretes: &[(usize, usize, i32)]) -> Equilibre {
-    if a_un_potentiel(n, aretes) { return Equilibre::Equilibre; }
+    if a_un_potentiel(n, aretes) {
+        return Equilibre::Equilibre;
+    }
     let opp: Vec<(usize, usize, i32)> = aretes.iter().map(|&(a, b, s)| (a, b, -s)).collect();
-    if a_un_potentiel(n, &opp) { Equilibre::AntiEquilibre } else { Equilibre::Ni }
+    if a_un_potentiel(n, &opp) {
+        Equilibre::AntiEquilibre
+    } else {
+        Equilibre::Ni
+    }
 }
 
 /// Régime d'un cycle : flux par sommet f_v = (nombre de passages par v) / longueur. `cycle` liste les sommets visités,
 /// sans répéter le premier à la fin.
 pub fn regime_du_cycle(n: usize, cycle: &[usize]) -> Vec<Rational> {
     let mut f = vec![Rational::new(); n];
-    for &v in cycle { f[v] += Rational::from((1, cycle.len() as u64)); }
+    for &v in cycle {
+        f[v] += Rational::from((1, cycle.len() as u64));
+    }
     f
 }
 
 /// Fourchette certifiée de la moyenne en temps de h le long d'une orbite de régime f (U-L (c)) :
 /// moyenne = (Σ_k ∫_0^{τ_k} h) / (Σ_k τ_k), avec τ_k ∈ [τ⁻_v, τ⁺_v] et h ∈ [h⁻_v, h⁺_v] dans le tube v, fréquence f_v.
 /// Valable pour h de signe quelconque. Rend None si une donnée est incohérente (τ⁻ ≤ 0, bornes renversées, flux nul).
-pub fn fourchette_moyenne(f: &[Rational], tau_min: &[Rational], tau_max: &[Rational], h_min: &[Rational], h_max: &[Rational]) -> Option<(Rational, Rational)> {
+pub fn fourchette_moyenne(
+    f: &[Rational],
+    tau_min: &[Rational],
+    tau_max: &[Rational],
+    h_min: &[Rational],
+    h_max: &[Rational],
+) -> Option<(Rational, Rational)> {
     let n = f.len();
-    if [tau_min.len(), tau_max.len(), h_min.len(), h_max.len()].iter().any(|&l| l != n) { return None; }
+    if [tau_min.len(), tau_max.len(), h_min.len(), h_max.len()].iter().any(|&l| l != n) {
+        return None;
+    }
     let (mut n_lo, mut n_hi, mut d_lo, mut d_hi) = (Rational::new(), Rational::new(), Rational::new(), Rational::new());
     for v in 0..n {
-        if f[v] < 0 || tau_min[v] > tau_max[v] || h_min[v] > h_max[v] { return None; }
-        if f[v] == 0 { continue; }
-        if tau_min[v] <= 0 { return None; }
+        if f[v] < 0 || tau_min[v] > tau_max[v] || h_min[v] > h_max[v] {
+            return None;
+        }
+        if f[v] == 0 {
+            continue;
+        }
+        if tau_min[v] <= 0 {
+            return None;
+        }
         let (a, b) = (Rational::from(&tau_min[v] * &h_min[v]), Rational::from(&tau_max[v] * &h_min[v]));
         let (c, d) = (Rational::from(&tau_min[v] * &h_max[v]), Rational::from(&tau_max[v] * &h_max[v]));
-        n_lo += Rational::from(&f[v] * a.min(b));
-        n_hi += Rational::from(&f[v] * c.max(d));
+        n_lo += &f[v] * a.min(b);
+        n_hi += &f[v] * c.max(d);
         d_lo += Rational::from(&f[v] * &tau_min[v]);
         d_hi += Rational::from(&f[v] * &tau_max[v]);
     }
-    if d_lo <= 0 { return None; }
+    if d_lo <= 0 {
+        return None;
+    }
     let bas = if n_lo >= 0 { Rational::from(&n_lo / &d_hi) } else { Rational::from(&n_lo / &d_lo) };
     let haut = if n_hi >= 0 { Rational::from(&n_hi / &d_lo) } else { Rational::from(&n_hi / &d_hi) };
     Some((bas, haut))
@@ -122,7 +169,15 @@ pub fn polynome_torsion(n: usize, aretes: &[(usize, usize, i32)]) -> Vec<(Vec<us
     }
     // cycles simples : (arêtes triées, sommets, signe), chacun trouvé une fois depuis son plus petit sommet
     let mut cycles: Vec<(Vec<usize>, Vec<bool>, i32)> = Vec::new();
-    fn dfs(d: usize, v: usize, vus: &mut Vec<bool>, chemin: &mut Vec<usize>, sortantes: &[Vec<usize>], aretes: &[(usize, usize, i32)], cycles: &mut Vec<(Vec<usize>, Vec<bool>, i32)>) {
+    fn dfs(
+        d: usize,
+        v: usize,
+        vus: &mut Vec<bool>,
+        chemin: &mut Vec<usize>,
+        sortantes: &[Vec<usize>],
+        aretes: &[(usize, usize, i32)],
+        cycles: &mut Vec<(Vec<usize>, Vec<bool>, i32)>,
+    ) {
         for &i in &sortantes[v] {
             let w = aretes[i].1;
             if w == d {
@@ -146,7 +201,14 @@ pub fn polynome_torsion(n: usize, aretes: &[(usize, usize, i32)]) -> Vec<(Vec<us
         dfs(d, d, &mut vus, &mut Vec::new(), &sortantes, aretes, &mut cycles);
     }
     let mut termes = vec![(Vec::new(), 1)];
-    fn rec(k: usize, ar: &[usize], occ: &[bool], coeff: i32, cycles: &[(Vec<usize>, Vec<bool>, i32)], termes: &mut Vec<(Vec<usize>, i32)>) {
+    fn rec(
+        k: usize,
+        ar: &[usize],
+        occ: &[bool],
+        coeff: i32,
+        cycles: &[(Vec<usize>, Vec<bool>, i32)],
+        termes: &mut Vec<(Vec<usize>, i32)>,
+    ) {
         for j in k..cycles.len() {
             let (c, vs, s) = &cycles[j];
             if vs.iter().zip(occ).any(|(a, b)| *a && *b) {

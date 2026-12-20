@@ -41,7 +41,17 @@ pub struct Regles {
 }
 impl Regles {
     pub fn defaut() -> Self {
-        Regles { ordre: 10, pas_max: 1.0 / 40.0, pas_tour: 256, iter_picard: 30, gonfle: 0.2, largeur_max: 1e3, abs_max: 1e6, prof_compte: 16, doublements: 8 }
+        Regles {
+            ordre: 10,
+            pas_max: 1.0 / 40.0,
+            pas_tour: 256,
+            iter_picard: 30,
+            gonfle: 0.2,
+            largeur_max: 1e3,
+            abs_max: 1e6,
+            prof_compte: 16,
+            doublements: 8,
+        }
     }
 }
 
@@ -78,7 +88,11 @@ impl Champ {
 pub enum Ensemble {
     Boite(Vec<Iv>),
     /// c + B·r (Lohner) : pas encore implémenté (NonConclu)
-    Doubleton { centre: Vec<Iv>, b: Vec<Vec<f64>>, r: Vec<Iv> },
+    Doubleton {
+        centre: Vec<Iv>,
+        b: Vec<Vec<f64>>,
+        r: Vec<Iv>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -103,7 +117,11 @@ pub(crate) fn integrer_boite(c: &Champ, x0: &[Iv], duree: &Iv, n_pas: usize, r: 
     let mut u = x0.to_vec();
     let mut tubes = vec![];
     for k in 0..n_pas {
-        let hk = if k + 1 < n_pas { Iv { lo: h, hi: h } } else { duree.sub(&Iv { lo: h, hi: h }.mul(&Iv { lo: (n_pas - 1) as f64, hi: (n_pas - 1) as f64 })) };
+        let hk = if k + 1 < n_pas {
+            Iv { lo: h, hi: h }
+        } else {
+            duree.sub(&Iv { lo: h, hi: h }.mul(&Iv { lo: (n_pas - 1) as f64, hi: (n_pas - 1) as f64 }))
+        };
         if hk.lo < 0.0 {
             return None;
         }
@@ -152,7 +170,11 @@ mod tests {
 
     fn rotation() -> Champ {
         // u' = (u2, −u1)
-        Champ { n: 2, num: vec![depuis(2, &[(vec![0, 1], pt(1.0))]), depuis(2, &[(vec![1, 0], pt(-1.0))])], den: vec![None, None] }
+        Champ {
+            n: 2,
+            num: vec![depuis(2, &[(vec![0, 1], pt(1.0))]), depuis(2, &[(vec![1, 0], pt(-1.0))])],
+            den: vec![None, None],
+        }
     }
     fn fin(e: Issue<Enclos>) -> Vec<Iv> {
         match e {
@@ -203,7 +225,7 @@ mod tests {
             den: vec![None, None, None],
         };
         let u = fin(integrer(&c, &Ensemble::Boite(vec![pt(1.0); 3]), &pt(0.5), false));
-        let r = [1.198272968049544735633246, -8.867197729737150608166128, 32.45474021150375756296051];
+        let r = [1.198_272_968_049_544_8, -8.867_197_729_737_15, 32.454_740_211_503_754];
         for i in 0..3 {
             assert!(u[i].lo <= r[i] + 1e-14 && r[i] - 1e-14 <= u[i].hi, "{} {:?}", i, u[i]);
             // sans Lohner l'emballage élargit l'enclos (≈ 7e−4 ici) ; lohner.rs doit le resserrer (test 3)

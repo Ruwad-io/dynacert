@@ -69,13 +69,19 @@ fn krawczyk_cercle_et_diagonale() {
     let f2 = Creux { n: 2, mon: vec![(vec![1, 0], r("1")), (vec![0, 1], r("-1"))] };
     let sx = Creux { n: 2, mon: vec![(vec![1, 0], r("1"))] };
     let s = SystemeCreux(vec![f1, f2]);
-    let m = vec![Rational::from_f64(0.7071067811865476).unwrap(); 2];
+    let m = vec![Rational::from_f64(std::f64::consts::FRAC_1_SQRT_2).unwrap(); 2];
     let rap = temoin::krawczyk(&s, &m, None, None, &[sx], &temoin::Regles::defaut()).unwrap();
     assert!(rap.prouve, "{rap:?}");
     assert_eq!(rap.signes, vec![1]);
     // un mauvais point (loin du zéro) n'est pas prouvé avec un petit rayon
     let loin = vec![r("1/2"), r("1/2")];
-    let rap2 = temoin::krawczyk_test(&SystemeCreux(s.0.clone()), &loin, &[r("1/1000"), r("1/1000")], &[vec![r("1"), r("1")], vec![r("1"), r("-1")]], &[]);
+    let rap2 = temoin::krawczyk_test(
+        &SystemeCreux(s.0.clone()),
+        &loin,
+        &[r("1/1000"), r("1/1000")],
+        &[vec![r("1"), r("1")], vec![r("1"), r("-1")]],
+        &[],
+    );
     assert!(!rap2.prouve);
 }
 
@@ -108,16 +114,21 @@ fn affine_projection_exacte() {
 
 /// Polygone de sommets r·((1 − t²), 2t)/(1 + t²), t rationnel (points exacts d'un cercle), plus (−r, 0).
 fn polygone_cercle(rayon: &Rational) -> Vec<(Rational, Rational)> {
-    let ts = ["-8", "-4", "-2", "-3/2", "-1", "-3/4", "-1/2", "-1/4", "0", "1/4", "1/2", "3/4", "1", "3/2", "2", "4", "8"];
-    let mut v: Vec<(Rational, Rational)> = ts.iter().map(|t| {
-        let t = r(t);
-        let d = Rational::from(1) + Rational::from(&t * &t);
-        (Rational::from(1) - Rational::from(&t * &t)) * rayon.clone() / d.clone()
-    }).zip(ts.iter().map(|t| {
-        let t = r(t);
-        let d = Rational::from(1) + Rational::from(&t * &t);
-        Rational::from(2) * t * rayon.clone() / d
-    })).collect();
+    let ts =
+        ["-8", "-4", "-2", "-3/2", "-1", "-3/4", "-1/2", "-1/4", "0", "1/4", "1/2", "3/4", "1", "3/2", "2", "4", "8"];
+    let mut v: Vec<(Rational, Rational)> = ts
+        .iter()
+        .map(|t| {
+            let t = r(t);
+            let d = Rational::from(1) + Rational::from(&t * &t);
+            (Rational::from(1) - Rational::from(&t * &t)) * rayon.clone() / d.clone()
+        })
+        .zip(ts.iter().map(|t| {
+            let t = r(t);
+            let d = Rational::from(1) + Rational::from(&t * &t);
+            Rational::from(2) * t * rayon.clone() / d
+        }))
+        .collect();
     v.push((Rational::from(-rayon), Rational::new()));
     v
 }

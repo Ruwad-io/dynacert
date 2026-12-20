@@ -12,6 +12,9 @@ publish.workspace = true
 [lib]
 name = "gnoyau_py"
 crate-type = ["cdylib"]
+# Testé par pytest (crates/gnoyau_py/tests) : un test Rust ne peut pas lier extension-module sans libpython.
+test = false
+doctest = false
 
 [dependencies]
 gnoyau.workspace = true

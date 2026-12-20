@@ -59,7 +59,7 @@ impl Num for Rational {
     }
     fn lo_f64(&self) -> f64 {
         let f = self.to_f64();
-        if Rational::from_f64(f).map_or(false, |r| r > *self) {
+        if Rational::from_f64(f).is_some_and(|r| r > *self) {
             f.next_down()
         } else {
             f
@@ -95,10 +95,7 @@ impl Num for Iv {
         // to_f64 : erreur < 1 ulp ; on élargit d'un ulp de chaque côté, puis contrôle exact de l'encadrement
         let f = q.to_f64();
         let v = fini(Iv { lo: f.next_down(), hi: f.next_up() });
-        assert!(
-            Rational::from_f64(v.lo).unwrap() < *q && *q < Rational::from_f64(v.hi).unwrap(),
-            "encadrement"
-        );
+        assert!(Rational::from_f64(v.lo).unwrap() < *q && *q < Rational::from_f64(v.hi).unwrap(), "encadrement");
         v
     }
     fn from_i64(i: i64) -> Self {

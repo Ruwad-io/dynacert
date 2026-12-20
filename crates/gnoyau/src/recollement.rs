@@ -15,8 +15,8 @@
 //!    - « confinement » (MZ-R3) : j0 ≤ r_min e^{−2πC} et r_max e^{2πC} ≤ j1 (π et exp de `degenere`) ;
 //! 3. un rapport : composantes, total ou « hors champ », hypothèses prises du module appelant (non vérifiées ici).
 //! Écrit le 20 déc. 2026 par le fil « certificats relatifs et zones ». Énoncés : preuve IA, non relue.
-use crate::poly::{Boite, Poly};
 use crate::bernstein::Prepare;
+use crate::poly::{Boite, Poly};
 use crate::verdict::{positif, Issue};
 use rug::Rational;
 use serde_json::{json, Value};
@@ -42,10 +42,13 @@ pub fn composantes(n: usize, arcs: &[(usize, usize)]) -> Vec<Composante> {
     for &(i, j) in arcs {
         a[i][j] += 1;
     }
-    crate::analyse::composantes(&a).into_iter().map(|c| {
-        let triviale = c.len() == 1 && a[c[0]][c[0]] == 0;
-        Composante { zones: c, triviale }
-    }).collect()
+    crate::analyse::composantes(&a)
+        .into_iter()
+        .map(|c| {
+            let triviale = c.len() == 1 && a[c[0]][c[0]] == 0;
+            Composante { zones: c, triviale }
+        })
+        .collect()
 }
 
 /// MZ-2 : total = Σ bornes si toutes les composantes sont triviales et toutes les bornes connues.
@@ -136,7 +139,8 @@ fn sur_arete(p: &Creux2, x0: &Rational, y0: &Rational, ex: &Rational, ey: &Ratio
 }
 
 fn orient(a: &(Rational, Rational), b: &(Rational, Rational), c: &(Rational, Rational)) -> Ordering {
-    let v = Rational::from(&b.0 - &a.0) * Rational::from(&c.1 - &a.1) - Rational::from(&b.1 - &a.1) * Rational::from(&c.0 - &a.0);
+    let v = Rational::from(&b.0 - &a.0) * Rational::from(&c.1 - &a.1)
+        - Rational::from(&b.1 - &a.1) * Rational::from(&c.0 - &a.0);
     v.cmp0()
 }
 fn sur_segment(a: &(Rational, Rational), b: &(Rational, Rational), c: &(Rational, Rational)) -> bool {
@@ -144,13 +148,26 @@ fn sur_segment(a: &(Rational, Rational), b: &(Rational, Rational), c: &(Rational
     let (y0, y1) = if a.1 <= b.1 { (&a.1, &b.1) } else { (&b.1, &a.1) };
     *x0 <= c.0 && c.0 <= *x1 && *y0 <= c.1 && c.1 <= *y1
 }
-fn se_coupent(p1: &(Rational, Rational), p2: &(Rational, Rational), q1: &(Rational, Rational), q2: &(Rational, Rational)) -> bool {
+fn se_coupent(
+    p1: &(Rational, Rational),
+    p2: &(Rational, Rational),
+    q1: &(Rational, Rational),
+    q2: &(Rational, Rational),
+) -> bool {
     let (d1, d2, d3, d4) = (orient(q1, q2, p1), orient(q1, q2, p2), orient(p1, p2, q1), orient(p1, p2, q2));
-    if d1 != d2 && d3 != d4 && d1 != Ordering::Equal && d2 != Ordering::Equal && d3 != Ordering::Equal && d4 != Ordering::Equal {
+    if d1 != d2
+        && d3 != d4
+        && d1 != Ordering::Equal
+        && d2 != Ordering::Equal
+        && d3 != Ordering::Equal
+        && d4 != Ordering::Equal
+    {
         return true;
     }
-    (d1 == Ordering::Equal && sur_segment(q1, q2, p1)) || (d2 == Ordering::Equal && sur_segment(q1, q2, p2))
-        || (d3 == Ordering::Equal && sur_segment(p1, p2, q1)) || (d4 == Ordering::Equal && sur_segment(p1, p2, q2))
+    (d1 == Ordering::Equal && sur_segment(q1, q2, p1))
+        || (d2 == Ordering::Equal && sur_segment(q1, q2, p2))
+        || (d3 == Ordering::Equal && sur_segment(p1, p2, q1))
+        || (d4 == Ordering::Equal && sur_segment(p1, p2, q2))
 }
 
 /// Polygone simple (arêtes non adjacentes disjointes, arêtes adjacentes non repliées), au moins 3 sommets.
@@ -190,7 +207,13 @@ pub enum Sens {
 /// MZ-R2 : le champ V = (P, Q) traverse le polygone simple dans un seul sens, sommets compris.
 /// Pour chaque arête e de a à b, f(t) = det(e, V(a + t e)) = e_x Q − e_y P doit garder un signe strict sur [0, 1]
 /// (juge de Bernstein exact). Polygone parcouru dans le sens direct (aire > 0) : f > 0 partout ⇔ entrant.
-pub fn polygone_transverse(p: &Creux2, q: &Creux2, s: &[(Rational, Rational)], prof: usize, prof_exact: usize) -> Result<Sens, String> {
+pub fn polygone_transverse(
+    p: &Creux2,
+    q: &Creux2,
+    s: &[(Rational, Rational)],
+    prof: usize,
+    prof_exact: usize,
+) -> Result<Sens, String> {
     if !polygone_simple(s) {
         return Err("polygone non simple".into());
     }
@@ -215,10 +238,14 @@ pub fn polygone_transverse(p: &Creux2, q: &Creux2, s: &[(Rational, Rational)], p
         // la profondeur maximale sans jamais conclure ; l'exact rend « faux » au premier sommet de mauvais signe)
         let _ = prof_exact;
         let ok = |pp: &Poly<Rational>| positif(&Prepare::<Rational>::new(pp), &b01, prof).issue == Issue::Prouve;
-        let s_arete = if ok(&poly) { true } else if ok(&negp) { false } else {
+        let s_arete = if ok(&poly) {
+            true
+        } else if ok(&negp) {
+            false
+        } else {
             return Err(format!("arête {i} : contact du champ (signe de det(e, V) non constant ou non prouvé)"));
         };
-        if signe.map_or(false, |x| x != s_arete) {
+        if signe.is_some_and(|x| x != s_arete) {
             return Err(format!("arête {i} : sens de traversée différent des arêtes précédentes"));
         }
         signe = Some(s_arete);
@@ -230,7 +257,13 @@ pub fn polygone_transverse(p: &Creux2, q: &Creux2, s: &[(Rational, Rational)], p
 // ---------- MZ-R3 : confinement ----------
 
 /// Contrôle exact de j0 ≤ r_min · e^{−2πC} et r_max · e^{2πC} ≤ j1 (C ≥ 0).
-pub fn raccord_confinement(c: &Rational, r_min: &Rational, r_max: &Rational, j0: &Rational, j1: &Rational) -> Result<(), String> {
+pub fn raccord_confinement(
+    c: &Rational,
+    r_min: &Rational,
+    r_max: &Rational,
+    j0: &Rational,
+    j1: &Rational,
+) -> Result<(), String> {
     if c.cmp0() == Ordering::Less {
         return Err("C ≥ 0 attendu".into());
     }
@@ -254,26 +287,43 @@ fn q(v: &Value) -> Result<Rational, String> {
     crate::api::q(v)
 }
 fn creux2(v: &Value) -> Result<Creux2, String> {
-    v.as_array().ok_or("polynôme (x, y) attendu")?.iter().map(|t| {
-        let e = t[0].as_array().ok_or("exposants")?;
-        Ok(((e[0].as_u64().ok_or("exposant")? as usize, e[1].as_u64().ok_or("exposant")? as usize), q(&t[1])?))
-    }).collect()
+    v.as_array()
+        .ok_or("polynôme (x, y) attendu")?
+        .iter()
+        .map(|t| {
+            let e = t[0].as_array().ok_or("exposants")?;
+            Ok(((e[0].as_u64().ok_or("exposant")? as usize, e[1].as_u64().ok_or("exposant")? as usize), q(&t[1])?))
+        })
+        .collect()
 }
 fn signe(v: &Value) -> i8 {
     v.as_i64().map_or(0, |x| x.signum() as i8)
 }
 
 pub fn appeler_json(d: &Value, prof: usize, prof_exact: usize) -> Result<Value, String> {
-    let zones: Vec<Zone> = d["zones"].as_array().ok_or("zones absent")?.iter().map(|z| Zone {
-        nom: z["nom"].as_str().unwrap_or("?").to_string(),
-        sorte: z["sorte"].as_str().unwrap_or("?").to_string(),
-        borne: z["borne"].as_u64(),
-    }).collect();
+    let zones: Vec<Zone> = d["zones"]
+        .as_array()
+        .ok_or("zones absent")?
+        .iter()
+        .map(|z| Zone {
+            nom: z["nom"].as_str().unwrap_or("?").to_string(),
+            sorte: z["sorte"].as_str().unwrap_or("?").to_string(),
+            borne: z["borne"].as_u64(),
+        })
+        .collect();
     let n = zones.len();
-    let arcs: Vec<(usize, usize)> = d["arcs"].as_array().map_or(Ok(vec![]), |a| a.iter().map(|x| {
-        let (i, j) = (x[0].as_u64().ok_or("arc")? as usize, x[1].as_u64().ok_or("arc")? as usize);
-        if i >= n || j >= n { Err("arc hors limites".to_string()) } else { Ok((i, j)) }
-    }).collect::<Result<Vec<_>, String>>())?;
+    let arcs: Vec<(usize, usize)> = d["arcs"].as_array().map_or(Ok(vec![]), |a| {
+        a.iter()
+            .map(|x| {
+                let (i, j) = (x[0].as_u64().ok_or("arc")? as usize, x[1].as_u64().ok_or("arc")? as usize);
+                if i >= n || j >= n {
+                    Err("arc hors limites".to_string())
+                } else {
+                    Ok((i, j))
+                }
+            })
+            .collect::<Result<Vec<_>, String>>()
+    })?;
     let comps = composantes(n, &arcs);
     let tot = total(&zones, &comps);
     let mut raccords = vec![];
@@ -281,27 +331,48 @@ pub fn appeler_json(d: &Value, prof: usize, prof_exact: usize) -> Result<Value, 
         let sorte = r["sorte"].as_str().unwrap_or("?");
         let res: Result<Value, String> = match sorte {
             "section" => (|| {
-                let segs: Vec<Segment> = r["segments"].as_array().ok_or("segments")?.iter().map(|s| Ok(Segment {
-                    lo: q(&s["lo"])?, hi: q(&s["hi"])?, compte: s["compte"].as_u64().ok_or("compte")?,
-                    signe_lo: signe(&s["signe_lo"]), signe_hi: signe(&s["signe_hi"]) })).collect::<Result<_, String>>()?;
+                let segs: Vec<Segment> = r["segments"]
+                    .as_array()
+                    .ok_or("segments")?
+                    .iter()
+                    .map(|s| {
+                        Ok(Segment {
+                            lo: q(&s["lo"])?,
+                            hi: q(&s["hi"])?,
+                            compte: s["compte"].as_u64().ok_or("compte")?,
+                            signe_lo: signe(&s["signe_lo"]),
+                            signe_hi: signe(&s["signe_hi"]),
+                        })
+                    })
+                    .collect::<Result<_, String>>()?;
                 let c = r["couvre"].as_array().ok_or("couvre")?;
                 raccord_section(&segs, &q(&c[0])?, &q(&c[1])?).map(|t| json!({"compte_total": t}))
             })(),
             "polygone" => (|| {
                 let p = creux2(&r["champ"]["P"])?;
                 let qq = creux2(&r["champ"]["Q"])?;
-                let s: Vec<(Rational, Rational)> = r["sommets"].as_array().ok_or("sommets")?.iter()
-                    .map(|v| Ok((q(&v[0])?, q(&v[1])?))).collect::<Result<_, String>>()?;
-                polygone_transverse(&p, &qq, &s, prof, prof_exact).map(|x| json!({"sens": if x == Sens::Entrant { "entrant" } else { "sortant" }}))
+                let s: Vec<(Rational, Rational)> = r["sommets"]
+                    .as_array()
+                    .ok_or("sommets")?
+                    .iter()
+                    .map(|v| Ok((q(&v[0])?, q(&v[1])?)))
+                    .collect::<Result<_, String>>()?;
+                polygone_transverse(&p, &qq, &s, prof, prof_exact)
+                    .map(|x| json!({"sens": if x == Sens::Entrant { "entrant" } else { "sortant" }}))
             })(),
             "confinement" => (|| {
                 let seg = r["segment"].as_array().ok_or("segment")?;
-                raccord_confinement(&q(&r["c"])?, &q(&r["r_min"])?, &q(&r["r_max"])?, &q(&seg[0])?, &q(&seg[1])?).map(|_| json!({}))
+                raccord_confinement(&q(&r["c"])?, &q(&r["r_min"])?, &q(&r["r_max"])?, &q(&seg[0])?, &q(&seg[1])?)
+                    .map(|_| json!({}))
             })(),
             s => Err(format!("raccord inconnu « {s} »")),
         };
         raccords.push(match res {
-            Ok(mut v) => { v["sorte"] = json!(sorte); v["issue"] = json!("prouve"); v }
+            Ok(mut v) => {
+                v["sorte"] = json!(sorte);
+                v["issue"] = json!("prouve");
+                v
+            }
             Err(e) => json!({"sorte": sorte, "issue": "refus", "raison": e}),
         });
     }

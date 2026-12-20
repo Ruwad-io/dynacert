@@ -1,7 +1,9 @@
 //! Liaison Clarabel du constructeur de LP. Forme de Clarabel : min ½xᵀPx + qᵀx s.c. Ax + s = b, s ∈ cône (ici ℝ₊).
 use super::{Forme, ProblemeLp, Regles, SolutionLp, Statut};
 use clarabel::algebra::CscMatrix;
-use clarabel::solver::{DefaultSettingsBuilder, DefaultSolver, IPSolver, SolverStatus, SupportedConeT::NonnegativeConeT};
+use clarabel::solver::{
+    DefaultSettingsBuilder, DefaultSolver, IPSolver, SolverStatus, SupportedConeT::NonnegativeConeT,
+};
 
 pub(super) fn resoudre(p: &ProblemeLp, r: &Regles) -> SolutionLp {
     let (m, nb) = (p.n_lignes, p.n_base);
@@ -74,8 +76,19 @@ pub(super) fn resoudre(p: &ProblemeLp, r: &Regles) -> SolutionLp {
     let mut sol = match DefaultSolver::new(&pz, &q, &a, &b, &cones, reglages) {
         Ok(s) => s,
         Err(e) => {
-            return SolutionLp { statut: Statut::Echec(format!("{:?}", e)), primal: vec![], marge: f64::NAN, dual: vec![],
-                                dual_boite: vec![], defaut: f64::NAN, borne_retenue: r.borne_a, dual_interieur: false, moteur: "clarabel", secondes: 0.0, regles: r.clone() }
+            return SolutionLp {
+                statut: Statut::Echec(format!("{:?}", e)),
+                primal: vec![],
+                marge: f64::NAN,
+                dual: vec![],
+                dual_boite: vec![],
+                defaut: f64::NAN,
+                borne_retenue: r.borne_a,
+                dual_interieur: false,
+                moteur: "clarabel",
+                secondes: 0.0,
+                regles: r.clone(),
+            }
         }
     };
     sol.solve();

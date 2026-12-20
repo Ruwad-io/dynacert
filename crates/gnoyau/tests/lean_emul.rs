@@ -5,7 +5,8 @@
 use serde_json::Value;
 
 fn donnees() -> Value {
-    let s = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/donnees/lean_emul_S_reduit.json")).unwrap();
+    let s =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/donnees/lean_emul_S_reduit.json")).unwrap();
     serde_json::from_str(&s).unwrap()
 }
 

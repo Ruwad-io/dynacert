@@ -12,18 +12,26 @@ use rug::Rational;
 
 pub type M2 = [[Rational; 2]; 2];
 
-fn q(n: i64) -> Rational { Rational::from(n) }
+fn q(n: i64) -> Rational {
+    Rational::from(n)
+}
 
 fn mul(a: &M2, b: &M2) -> M2 {
     let e = |i: usize, j: usize| Rational::from(&a[i][0] * &b[0][j]) + Rational::from(&a[i][1] * &b[1][j]);
     [[e(0, 0), e(0, 1)], [e(1, 0), e(1, 1)]]
 }
-fn det(a: &M2) -> Rational { Rational::from(&a[0][0] * &a[1][1]) - Rational::from(&a[0][1] * &a[1][0]) }
+fn det(a: &M2) -> Rational {
+    Rational::from(&a[0][0] * &a[1][1]) - Rational::from(&a[0][1] * &a[1][0])
+}
 fn inv(a: &M2) -> Option<M2> {
     let d = det(a);
-    if d == 0 { return None; }
-    Some([[Rational::from(&a[1][1] / &d), Rational::from(-&a[0][1]) / &d],
-          [Rational::from(-&a[1][0]) / &d, Rational::from(&a[0][0] / &d)]])
+    if d == 0 {
+        return None;
+    }
+    Some([
+        [Rational::from(&a[1][1] / &d), Rational::from(-&a[0][1]) / &d],
+        [Rational::from(-&a[1][0]) / &d, Rational::from(&a[0][0] / &d)],
+    ])
 }
 fn comb(a0: &M2, a1: &M2, a2: &M2, z1: &Rational, z2: &Rational) -> M2 {
     let e = |i: usize, j: usize| a0[i][j].clone() + Rational::from(z1 * &a1[i][j]) + Rational::from(z2 * &a2[i][j]);
@@ -49,26 +57,58 @@ pub fn tester_arete(a0: &M2, a1: &M2, a2: &M2, mu: &Rational, kappa: &Rational) 
     let pm = [q(-1), q(1)];
     let trois = [q(-1), q(0), q(1)];
     let d0 = det(a0);
-    for z1 in &trois { for z2 in &trois { if det(&comb(a0, a1, a2, z1, z2)) != d0 { return None; } } }
-    if d0 == 0 { return None; }
+    for z1 in &trois {
+        for z2 in &trois {
+            if det(&comb(a0, a1, a2, z1, z2)) != d0 {
+                return None;
+            }
+        }
+    }
+    if d0 == 0 {
+        return None;
+    }
     let mut u = vec![];
-    for z1 in &pm { for z2 in &pm { for t in &pm {
-        let a = comb(a0, a1, a2, z1, z2);
-        let u1 = a[0][0].clone() + Rational::from(&a[0][1] * t);
-        let u2 = a[1][0].clone() + Rational::from(&a[1][1] * t);
-        u.push((u1, u2));
-    } } }
-    let sigma = if u.iter().all(|x| x.0 > 0) { 1 } else if u.iter().all(|x| x.0 < 0) { -1 } else { 0 };
+    for z1 in &pm {
+        for z2 in &pm {
+            for t in &pm {
+                let a = comb(a0, a1, a2, z1, z2);
+                let u1 = a[0][0].clone() + Rational::from(&a[0][1] * t);
+                let u2 = a[1][0].clone() + Rational::from(&a[1][1] * t);
+                u.push((u1, u2));
+            }
+        }
+    }
+    let sigma = if u.iter().all(|x| x.0 > 0) {
+        1
+    } else if u.iter().all(|x| x.0 < 0) {
+        -1
+    } else {
+        0
+    };
     let sg = q(sigma as i64);
     let min_u1 = u.iter().map(|x| Rational::from(&sg * &x.0)).min().unwrap();
-    let c1 = sigma != 0 && &min_u1 >= mu
-        && u.iter().all(|x| { let k = Rational::from(kappa * &sg) * &x.0; Rational::from(&k - &x.1) >= 0 && Rational::from(&k + &x.1) >= 0 });
+    let c1 = sigma != 0
+        && &min_u1 >= mu
+        && u.iter().all(|x| {
+            let k = Rational::from(kappa * &sg) * &x.0;
+            Rational::from(&k - &x.1) >= 0 && Rational::from(&k + &x.1) >= 0
+        });
     let mut v2 = vec![];
-    for z1 in &pm { for z2 in &pm { for s in &pm {
-        let ai = inv(&comb(a0, a1, a2, z1, z2))?;
-        v2.push(Rational::from(&ai[1][0] * s) + &ai[1][1]);
-    } } }
-    let s2 = if v2.iter().all(|x| *x > 0) { 1 } else if v2.iter().all(|x| *x < 0) { -1 } else { 0 };
+    for z1 in &pm {
+        for z2 in &pm {
+            for s in &pm {
+                let ai = inv(&comb(a0, a1, a2, z1, z2))?;
+                v2.push(Rational::from(&ai[1][0] * s) + &ai[1][1]);
+            }
+        }
+    }
+    let s2 = if v2.iter().all(|x| *x > 0) {
+        1
+    } else if v2.iter().all(|x| *x < 0) {
+        -1
+    } else {
+        0
+    };
     let min_v2 = v2.iter().map(|x| Rational::from(x.abs_ref())).min().unwrap();
     let c2 = s2 != 0 && &min_v2 >= mu;
     Some(VerdictCone { sigma, c1, c2, min_u1, min_v2 })
@@ -88,13 +128,17 @@ pub fn jacobienne_henon(a: &Rational, b: &Rational, pv: &[Rational; 2], mv: &M2,
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn rq(s: &str) -> Rational { s.parse::<Rational>().unwrap() }
+    fn rq(s: &str) -> Rational {
+        s.parse::<Rational>().unwrap()
+    }
 
     /// Le certificat de Hénon du fil temps-discret : les 20 arêtes passent (C1), (C2) avec μ = 6/5, κ = 9/10,
     /// et μ = 3/2 est refusé. Résultat identique aux deux programmes Python de pistes/quasi-prouves.
     #[test]
     fn henon_certificat() {
-        for nom in ["certificat_K12_5_cap1.json", "certificat_K12_5.json"] { henon_un(nom); }
+        for nom in ["certificat_K12_5_cap1.json", "certificat_K12_5.json"] {
+            henon_un(nom);
+        }
     }
 
     fn henon_un(nom: &str) {
@@ -104,14 +148,17 @@ mod tests {
             return;
         };
         let chemin = std::path::Path::new(&racine).join("temps-discret-jeux/henon").join(nom);
-        let txt = std::fs::read_to_string(&chemin).expect("certificat de Hénon introuvable : le test échoue au lieu de passer à vide");
+        let txt = std::fs::read_to_string(&chemin)
+            .expect("certificat de Hénon introuvable : le test échoue au lieu de passer à vide");
         let c: serde_json::Value = serde_json::from_str(&txt).unwrap();
         let (a, b) = (rq(c["a"].as_str().unwrap()), rq(c["b"].as_str().unwrap()));
         let carte = |v: &str| -> ([Rational; 2], M2) {
             let e = &c["cartes"][v];
             let p = [rq(e[0][0].as_str().unwrap()), rq(e[0][1].as_str().unwrap())];
-            let m = [[rq(e[1][0][0].as_str().unwrap()), rq(e[1][0][1].as_str().unwrap())],
-                     [rq(e[1][1][0].as_str().unwrap()), rq(e[1][1][1].as_str().unwrap())]];
+            let m = [
+                [rq(e[1][0][0].as_str().unwrap()), rq(e[1][0][1].as_str().unwrap())],
+                [rq(e[1][1][0].as_str().unwrap()), rq(e[1][1][1].as_str().unwrap())],
+            ];
             (p, m)
         };
         let (mu, kappa, mu_faux) = (rq("6/5"), rq("9/10"), rq("3/2"));

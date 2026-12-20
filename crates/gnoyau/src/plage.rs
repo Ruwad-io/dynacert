@@ -54,7 +54,7 @@ fn eval(a: &[Rational], s: &Rational) -> Rational {
 pub fn pire_valeur(t: &Tache, s: &Rational) -> Rational {
     let mut v = eval(&t.phi[0], s);
     for (j, r) in t.r.iter().enumerate() {
-        v -= Rational::from(r * eval(&t.phi[j + 1], s).abs());
+        v -= r * eval(&t.phi[j + 1], s).abs();
     }
     v
 }
@@ -79,15 +79,15 @@ pub fn verifier(t: &Tache, prof: usize) -> Verdict {
         for k in 0..=d {
             let mut v = bs[0][k].clone();
             for (j, r) in t.r.iter().enumerate() {
-                v -= Rational::from(r * bs[j + 1][k].clone().abs());
+                v -= r * bs[j + 1][k].clone().abs();
             }
-            if mn.as_ref().map_or(true, |x| v < *x) {
+            if mn.as_ref().is_none_or(|x| v < *x) {
                 mn = Some(v);
             }
         }
         let mn = mn.unwrap();
         if mn > 0 {
-            if marge_min.as_ref().map_or(true, |x| mn < *x) {
+            if marge_min.as_ref().is_none_or(|x| mn < *x) {
                 marge_min = Some(mn);
             }
             continue;
@@ -115,7 +115,12 @@ mod tests {
     #[test]
     fn plage_simple() {
         // Φ = 1 + s² + δ1 s, |δ1| ≤ r : positif sur [-1,1] ssi r < 2
-        let t = |r| Tache { phi: vec![vec![q(1, 1), q(0, 1), q(1, 1)], vec![q(0, 1), q(1, 1)]], r: vec![r], lo: q(-1, 1), hi: q(1, 1) };
+        let t = |r| Tache {
+            phi: vec![vec![q(1, 1), q(0, 1), q(1, 1)], vec![q(0, 1), q(1, 1)]],
+            r: vec![r],
+            lo: q(-1, 1),
+            hi: q(1, 1),
+        };
         assert!(matches!(verifier(&t(q(19, 10)), 30), Verdict::Prouve { .. }));
         // r = 21/10 : faux en s = 1 (1 + 1 − 2,1 < 0)
         match verifier(&t(q(21, 10)), 30) {

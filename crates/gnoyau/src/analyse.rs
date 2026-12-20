@@ -36,11 +36,13 @@ pub fn det_i_moins_t(traces: &[Integer], n: usize) -> Vec<Integer> {
     let mut c = vec![Integer::from(1)];
     for k in 1..=n {
         let s = (1..=k).fold(Integer::new(), |s, j| s + Integer::from(&traces[j - 1] * &c[k - j]));
-        let (q, r) = Integer::from(-s).div_rem(Integer::from(k));
+        let (q, r) = (-s).div_rem(Integer::from(k));
         assert!(r == 0, "Newton : division non exacte");
         c.push(q);
     }
-    while c.len() > 1 && *c.last().unwrap() == 0 { c.pop(); }
+    while c.len() > 1 && *c.last().unwrap() == 0 {
+        c.pop();
+    }
     c
 }
 
@@ -71,33 +73,68 @@ pub fn smith(m: &[Vec<Integer>]) -> (usize, Vec<Integer>) {
     while t < nr.min(nc) {
         // pivot : plus petit |a_ij| non nul dans la sous-matrice
         let mut piv = None;
-        for i in t..nr { for j in t..nc { if a[i][j] != 0 && piv.map_or(true, |(pi, pj): (usize, usize)| a[i][j].clone().abs() < a[pi][pj].clone().abs()) { piv = Some((i, j)); } } }
+        for i in t..nr {
+            for j in t..nc {
+                if a[i][j] != 0
+                    && piv.is_none_or(|(pi, pj): (usize, usize)| a[i][j].clone().abs() < a[pi][pj].clone().abs())
+                {
+                    piv = Some((i, j));
+                }
+            }
+        }
         let Some((pi, pj)) = piv else { break };
         a.swap(t, pi);
-        for r in a.iter_mut() { r.swap(t, pj); }
+        for r in a.iter_mut() {
+            r.swap(t, pj);
+        }
         loop {
             let mut fini = true;
             for i in t + 1..nr {
                 if a[i][t] != 0 {
                     let q = Integer::from(&a[i][t] / &a[t][t]);
-                    for j in t..nc { let x = Integer::from(&q * &a[t][j]); a[i][j] -= x; }
-                    if a[i][t] != 0 { fini = false; a.swap(t, i); }
+                    for j in t..nc {
+                        let x = Integer::from(&q * &a[t][j]);
+                        a[i][j] -= x;
+                    }
+                    if a[i][t] != 0 {
+                        fini = false;
+                        a.swap(t, i);
+                    }
                 }
             }
             for j in t + 1..nc {
                 if a[t][j] != 0 {
                     let q = Integer::from(&a[t][j] / &a[t][t]);
-                    for i in t..nr { let x = Integer::from(&q * &a[i][t]); a[i][j] -= x; }
-                    if a[t][j] != 0 { fini = false; for r in a.iter_mut() { r.swap(t, j); } }
+                    for i in t..nr {
+                        let x = Integer::from(&q * &a[i][t]);
+                        a[i][j] -= x;
+                    }
+                    if a[t][j] != 0 {
+                        fini = false;
+                        for r in a.iter_mut() {
+                            r.swap(t, j);
+                        }
+                    }
                 }
             }
             if fini {
                 // divisibilité : a_tt doit diviser tout le reste
                 let mut mauvais = None;
-                for i in t + 1..nr { for j in t + 1..nc { if Integer::from(&a[i][j] % &a[t][t]) != 0 { mauvais = Some(i); } } }
+                for i in t + 1..nr {
+                    for j in t + 1..nc {
+                        if Integer::from(&a[i][j] % &a[t][t]) != 0 {
+                            mauvais = Some(i);
+                        }
+                    }
+                }
                 match mauvais {
                     None => break,
-                    Some(i) => { for j in t..nc { let x = a[i][j].clone(); a[t][j] += x; } }
+                    Some(i) => {
+                        for j in t..nc {
+                            let x = a[i][j].clone();
+                            a[t][j] += x;
+                        }
+                    }
                 }
             }
         }
@@ -113,7 +150,11 @@ fn matpow_traces(m: &[Vec<Integer>], pmax: usize) -> Vec<Integer> {
     let mut out = vec![];
     for _ in 0..pmax {
         out.push((0..n).fold(Integer::new(), |s, i| s + &p[i][i]));
-        p = (0..n).map(|i| (0..n).map(|j| (0..n).fold(Integer::new(), |s, k| s + Integer::from(&p[i][k] * &m[k][j]))).collect()).collect();
+        p = (0..n)
+            .map(|i| {
+                (0..n).map(|j| (0..n).fold(Integer::new(), |s, k| s + Integer::from(&p[i][k] * &m[k][j]))).collect()
+            })
+            .collect();
     }
     out
 }
@@ -122,13 +163,27 @@ fn matpow_traces(m: &[Vec<Integer>], pmax: usize) -> Vec<Integer> {
 pub fn composantes(a: &[Vec<usize>]) -> Vec<Vec<usize>> {
     let n = a.len();
     let mut r: Vec<Vec<bool>> = (0..n).map(|i| (0..n).map(|j| i == j || a[i][j] > 0).collect()).collect();
-    for k in 0..n { for i in 0..n { if r[i][k] { for j in 0..n { if r[k][j] { r[i][j] = true; } } } } }
+    for k in 0..n {
+        for i in 0..n {
+            if r[i][k] {
+                for j in 0..n {
+                    if r[k][j] {
+                        r[i][j] = true;
+                    }
+                }
+            }
+        }
+    }
     let mut vu = vec![false; n];
     let mut out = vec![];
     for i in 0..n {
-        if vu[i] { continue; }
+        if vu[i] {
+            continue;
+        }
         let c: Vec<usize> = (0..n).filter(|&j| r[i][j] && r[j][i]).collect();
-        for &j in &c { vu[j] = true; }
+        for &j in &c {
+            vu[j] = true;
+        }
         out.push(c);
     }
     out
@@ -144,7 +199,9 @@ pub fn collatz_wielandt(a: &[Vec<usize>]) -> (Rational, Rational) {
     for c in composantes(a) {
         let m = c.len();
         let ac: Vec<Vec<u64>> = c.iter().map(|&i| c.iter().map(|&j| a[i][j] as u64).collect()).collect();
-        if ac.iter().all(|r| r.iter().all(|&x| x == 0)) { continue; }
+        if ac.iter().all(|r| r.iter().all(|&x| x == 0)) {
+            continue;
+        }
         let mut x = vec![1.0f64; m];
         for _ in 0..2000 {
             let y: Vec<f64> = (0..m).map(|i| x[i] + (0..m).map(|j| ac[i][j] as f64 * x[j]).sum::<f64>()).collect();
@@ -152,13 +209,19 @@ pub fn collatz_wielandt(a: &[Vec<usize>]) -> (Rational, Rational) {
             x = y.iter().map(|v| (v / s).max(1e-300)).collect();
         }
         let xq: Vec<Rational> = x.iter().map(|v| Rational::from_f64(*v).unwrap()).collect();
-        let r: Vec<Rational> = (0..m).map(|i| {
-            let ax = (0..m).fold(Rational::new(), |s, j| s + Rational::from(&xq[j] * ac[i][j]));
-            ax / &xq[i]
-        }).collect();
+        let r: Vec<Rational> = (0..m)
+            .map(|i| {
+                let ax = (0..m).fold(Rational::new(), |s, j| s + Rational::from(&xq[j] * ac[i][j]));
+                ax / &xq[i]
+            })
+            .collect();
         let (l, h) = (r.iter().min().unwrap().clone(), r.iter().max().unwrap().clone());
-        if l > lo { lo = l; }
-        if h > hi { hi = h; }
+        if l > lo {
+            lo = l;
+        }
+        if h > hi {
+            hi = h;
+        }
     }
     (lo, hi)
 }
@@ -174,7 +237,9 @@ pub fn rayon_pondere_sous_un(a: &[Vec<Rational>], kmax: usize) -> Option<usize> 
     let mut v = vec![un.clone(); n]; // v = A^K · 1 : sommes de lignes de A^K
     for k in 1..=kmax {
         v = (0..n).map(|i| (0..n).fold(Rational::new(), |s, j| s + Rational::from(&a[i][j] * &v[j]))).collect();
-        if v.iter().all(|x| *x < un) { return Some(k); }
+        if v.iter().all(|x| *x < un) {
+            return Some(k);
+        }
     }
     None
 }
@@ -184,19 +249,33 @@ fn cycles_simples(a: &[Vec<usize>], lmax: usize) -> Vec<Vec<usize>> {
     let mut out = vec![];
     fn dfs(a: &[Vec<usize>], debut: usize, v: usize, ch: &mut Vec<usize>, lmax: usize, out: &mut Vec<Vec<usize>>) {
         for w in 0..a.len() {
-            if a[v][w] == 0 { continue; }
-            if w == debut { out.push(ch.clone()); }
-            else if w > debut && !ch.contains(&w) && ch.len() < lmax { ch.push(w); dfs(a, debut, w, ch, lmax, out); ch.pop(); }
+            if a[v][w] == 0 {
+                continue;
+            }
+            if w == debut {
+                out.push(ch.clone());
+            } else if w > debut && !ch.contains(&w) && ch.len() < lmax {
+                ch.push(w);
+                dfs(a, debut, w, ch, lmax, out);
+                ch.pop();
+            }
         }
     }
-    for s in 0..n { let mut ch = vec![s]; dfs(a, s, s, &mut ch, lmax, &mut out); if out.len() > 1000 { break; } }
+    for s in 0..n {
+        let mut ch = vec![s];
+        dfs(a, s, s, &mut ch, lmax, &mut out);
+        if out.len() > 1000 {
+            break;
+        }
+    }
     out
 }
 
 /// `adj[v][w]` = nombre d'arêtes v → w ; `signee[w][v]` = (M±)_{wv}.
 pub fn analyser(adj: &[Vec<usize>], signee: &[Vec<i64>], pmax: usize) -> Analyse {
     let n = adj.len();
-    let i_m: Vec<Vec<Integer>> = (0..n).map(|i| (0..n).map(|j| Integer::from((i == j) as i64 - signee[i][j])).collect()).collect();
+    let i_m: Vec<Vec<Integer>> =
+        (0..n).map(|i| (0..n).map(|j| Integer::from((i == j) as i64 - signee[i][j])).collect()).collect();
     let (rang, facteurs) = smith(&i_m);
     let a_int: Vec<Vec<Integer>> = adj.iter().map(|r| r.iter().map(|&x| Integer::from(x)).collect()).collect();
     let m_int: Vec<Vec<Integer>> = signee.iter().map(|r| r.iter().map(|&x| Integer::from(x)).collect()).collect();
@@ -210,7 +289,9 @@ pub fn analyser(adj: &[Vec<usize>], signee: &[Vec<i64>], pmax: usize) -> Analyse
         dim_noyau: n - rang,
         h1_libre: n - rang,
         h1_torsion: facteurs.into_iter().filter(|d| *d > 1).collect(),
-        rho_min, rho_max, entropie_min,
+        rho_min,
+        rho_max,
+        entropie_min,
         det_i_moins_ta: det_i_moins_t(&tous_a, n),
         det_i_moins_tm: det_i_moins_t(&tous_m, n),
         traces_a: tous_a[..pmax].to_vec(),

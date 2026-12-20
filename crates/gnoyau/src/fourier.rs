@@ -75,6 +75,10 @@ impl<N: Num> Modes<N> {
         self.k.len()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.k.is_empty()
+    }
+
     /// B(ω, ω) projeté sur K (Galerkin).
     pub fn produit(&self, w: &[Cx<N>]) -> Vec<Cx<N>> {
         assert_eq!(w.len(), self.len());

@@ -26,7 +26,13 @@ fn logistique_sans_periode_3() {
     let mut fait = false;
     for n in [500usize, 1000, 2000, 4000, 8000, 16000, 32000] {
         let rp = periode_1d(&f, &q(0, 1), &q(1, 1), n, 3, &[u0.clone(), uq.clone()]);
-        println!("r = 19/5, n = {n} : arêtes {}, marches {}, retirées {}, reste {}", rp.aretes, rp.marches, rp.retirees, rp.marches - rp.retirees);
+        println!(
+            "r = 19/5, n = {n} : arêtes {}, marches {}, retirées {}, reste {}",
+            rp.aretes,
+            rp.marches,
+            rp.retirees,
+            rp.marches - rp.retirees
+        );
         if rp.marches == rp.retirees {
             fait = true;
             break;
@@ -114,7 +120,7 @@ fn n4_lorenz() {
     let v: serde_json::Value = serde_json::from_str(&txt).unwrap();
     let rho: Rational = v["rho"].as_str().unwrap().parse().unwrap();
     let sc: Rational = v["sc"].as_str().unwrap().parse().unwrap();
-    assert_eq!(Rational::from(&sc * &sc), Rational::from(q(8, 3) * Rational::from(&rho - 1)), "C± hors du champ");
+    assert_eq!(Rational::from(&sc * &sc), (q(8, 3) * Rational::from(&rho - 1)), "C± hors du champ");
     let g = lire_g(&chemin);
     let f = derivee_lie(&lorenz(&rho), &g);
     let delta = std::env::var("G_DELTA").ok().and_then(|s| s.parse::<i64>().ok()).unwrap_or(1024);
@@ -128,15 +134,23 @@ fn n4_lorenz() {
     for pt in &eqs {
         let by: Boite = (0..3).map(|_| (q(-1, delta), q(1, delta))).collect();
         let loc = n4_local(&f, pt, &by, 16).expect("factorisation");
-        println!("équilibre {:?} : mineurs de M > 0 sur ±1/{delta} : {:?}", pt.iter().map(|x| x.to_f64()).collect::<Vec<_>>(), loc);
+        println!(
+            "équilibre {:?} : mineurs de M > 0 sur ±1/{delta} : {:?}",
+            pt.iter().map(|x| x.to_f64()).collect::<Vec<_>>(),
+            loc
+        );
         assert_eq!(loc, vec![true, true, true]);
-        exclus.push(pt.iter().map(|c| (Rational::from(c - q(1, delta)), Rational::from(c + q(1, delta)))).collect::<Boite>());
+        exclus.push(pt.iter().map(|c| ((c - q(1, delta)), (c + q(1, delta)))).collect::<Boite>());
     }
     let c = Rational::from(&rho + 10);
     let r2 = Rational::from(&c * &c) * q(16, 15);
-    let rr = Rational::from(&c * q(1033, 1000)); // rr² ≥ 16c²/15
+    let rr = &c * q(1033, 1000); // rr² ≥ 16c²/15
     assert!(Rational::from(&rr * &rr) >= r2);
-    let z: Boite = vec![(Rational::from(-&rr), rr.clone()), (Rational::from(-&rr), rr.clone()), (Rational::from(&c - &rr), Rational::from(&c + &rr))];
+    let z: Boite = vec![
+        (Rational::from(-&rr), rr.clone()),
+        (Rational::from(-&rr), rr.clone()),
+        (Rational::from(&c - &rr), Rational::from(&c + &rr)),
+    ];
     let centre = vec![Rational::new(), Rational::new(), c.clone()];
     let prof = std::env::var("G_PROF").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
     let (ok, n, restes) = positif_hors(&f, &z, &exclus, Some((&centre, &r2)), prof);

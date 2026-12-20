@@ -60,7 +60,9 @@ impl Tranche {
         assert!(self.gamma.len() == n && self.e.len() == n && self.e.iter().all(|r| r.len() == m) && self.a.len() == m);
         let nv = n;
         // colonnes c_j(t) = E_{:,j}(t) a_j(t)
-        let col: Vec<Vec<P>> = (0..m).map(|j| (0..n).map(|i| al::produit(&en_t(nv, &self.e[i][j]), &en_t(nv, &self.a[j]))).collect()).collect();
+        let col: Vec<Vec<P>> = (0..m)
+            .map(|j| (0..n).map(|i| al::produit(&en_t(nv, &self.e[i][j]), &en_t(nv, &self.a[j]))).collect())
+            .collect();
         let phi: Vec<P> = (0..n)
             .map(|i| {
                 let mut s = en_t(nv, &self.gamma[i]);
@@ -125,7 +127,10 @@ pub fn verifier(tr: &Tranche, prof: usize, prof_exact: usize) -> Vec<Resultat> {
     let pol = tr.polynomes();
     let nv = tr.n;
     let b = boite_p(nv);
-    let mut out = vec![test("D".into(), &pol.det_dphi, &b, prof, prof_exact), test("T".into(), &pol.delta[0], &b, prof, prof_exact)];
+    let mut out = vec![
+        test("D".into(), &pol.det_dphi, &b, prof, prof_exact),
+        test("T".into(), &pol.delta[0], &b, prof, prof_exact),
+    ];
     let face = |j: usize, s: i64| -> (P, Boite) {
         let q = Rational::from(s);
         let mut bf = b.clone();

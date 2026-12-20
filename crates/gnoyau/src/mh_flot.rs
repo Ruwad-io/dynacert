@@ -54,7 +54,13 @@ pub fn base(dx: u32, dn: u32) -> Vec<(Vec<u32>, Vec<u32>)> {
 
 /// Monte le LP (forme marge) ; `points` : (x, n) avec |n| = 1 ; `echelle` : x est remplacé par x / echelle dans la base
 /// (conditionnement), sans changer le champ.
-pub fn monter(champ: &Champ, points: &[([f64; 3], [f64; 3])], b: &[(Vec<u32>, Vec<u32>)], c: f64, echelle: f64) -> ProblemeLp {
+pub fn monter(
+    champ: &Champ,
+    points: &[([f64; 3], [f64; 3])],
+    b: &[(Vec<u32>, Vec<u32>)],
+    c: f64,
+    echelle: f64,
+) -> ProblemeLp {
     let mut l = vec![];
     let mut psi = vec![];
     for (i, (x, n)) in points.iter().enumerate() {

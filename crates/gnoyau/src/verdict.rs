@@ -26,7 +26,8 @@ pub fn cellule<N: Num>(pr: &Prepare<N>, b: &Boite) -> Issue {
     if N::EXACT {
         for (idx, choix) in sommets(&q.deg) {
             if q.c[idx].nonpos() {
-                let temoin = b.iter().zip(&choix).map(|((lo, hi), &c)| if c { hi.clone() } else { lo.clone() }).collect();
+                let temoin =
+                    b.iter().zip(&choix).map(|((lo, hi), &c)| if c { hi.clone() } else { lo.clone() }).collect();
                 return Issue::Faux { temoin };
             }
         }

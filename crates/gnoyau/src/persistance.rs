@@ -15,12 +15,16 @@ fn mobius(mut n: u64) -> i64 {
     while p * p <= n {
         if n % p == 0 {
             n /= p;
-            if n % p == 0 { return 0; }
+            if n % p == 0 {
+                return 0;
+            }
             r = -r;
         }
         p += 1;
     }
-    if n > 1 { r = -r; }
+    if n > 1 {
+        r = -r;
+    }
     r
 }
 
@@ -34,10 +38,14 @@ pub fn dold(i: &[Integer]) -> (Vec<Integer>, bool) {
         for d in 1..=k {
             if k % d == 0 {
                 let m = mobius((k / d) as u64);
-                if m != 0 { s += Integer::from(&i[d - 1] * m); }
+                if m != 0 {
+                    s += Integer::from(&i[d - 1] * m);
+                }
             }
         }
-        if Integer::from(s.mod_u(k as u32)) != 0 { ok = false; }
+        if Integer::from(s.mod_u(k as u32)) != 0 {
+            ok = false;
+        }
         a.push(s);
     }
     (a, ok)
@@ -50,7 +58,11 @@ fn traces(m: &[Vec<i64>], pmax: usize) -> Vec<Integer> {
     let mut out = vec![];
     for _ in 0..pmax {
         out.push((0..n).fold(Integer::new(), |s, i| s + &p[i][i]));
-        p = (0..n).map(|i| (0..n).map(|j| (0..n).fold(Integer::new(), |s, k| s + Integer::from(&p[i][k] * &mi[k][j]))).collect()).collect();
+        p = (0..n)
+            .map(|i| {
+                (0..n).map(|j| (0..n).fold(Integer::new(), |s, k| s + Integer::from(&p[i][k] * &mi[k][j]))).collect()
+            })
+            .collect();
     }
     out
 }
@@ -72,22 +84,33 @@ pub fn moyenne_cycle_max(n: usize, aretes: &[(usize, usize, Rational)]) -> Optio
         for (u, w, p) in aretes {
             if let Some(x) = &d[k - 1][*u] {
                 let val = Rational::from(x + p);
-                if row[*w].as_ref().map_or(true, |y| val > *y) { row[*w] = Some(val); }
+                if row[*w].as_ref().is_none_or(|y| val > *y) {
+                    row[*w] = Some(val);
+                }
             }
         }
         d.push(row);
     }
     let mut best: Option<Rational> = None;
     for v in 0..n {
-        let dn = match &d[n][v] { Some(x) => x.clone(), None => continue };
+        let dn = match &d[n][v] {
+            Some(x) => x.clone(),
+            None => continue,
+        };
         let mut pire: Option<Rational> = None;
         for k in 0..n {
             if let Some(dk) = &d[k][v] {
                 let q = Rational::from(&dn - dk) / Rational::from((n - k) as u64);
-                if pire.as_ref().map_or(true, |y| q < *y) { pire = Some(q); }
+                if pire.as_ref().is_none_or(|y| q < *y) {
+                    pire = Some(q);
+                }
             }
         }
-        if let Some(q) = pire { if best.as_ref().map_or(true, |y| q > *y) { best = Some(q); } }
+        if let Some(q) = pire {
+            if best.as_ref().is_none_or(|y| q > *y) {
+                best = Some(q);
+            }
+        }
     }
     best
 }
@@ -106,11 +129,16 @@ mod tests {
     fn henon() -> (Vec<Vec<i64>>, Vec<Vec<i64>>, Vec<(usize, usize, i64)>) {
         let n = 19;
         let mut ar = vec![(0, 0, -1), (0, 1, -1)];
-        for k in 0..17 { ar.push((k + 1, k + 2, 1)); }
+        for k in 0..17 {
+            ar.push((k + 1, k + 2, 1));
+        }
         ar.push((18, 0, -1));
         let mut a = vec![vec![0i64; n]; n];
         let mut s = vec![vec![0i64; n]; n];
-        for &(u, w, sg) in &ar { a[w][u] += 1; s[w][u] += sg; }
+        for &(u, w, sg) in &ar {
+            a[w][u] += 1;
+            s[w][u] += sg;
+        }
         (a, s, ar)
     }
 
@@ -122,10 +150,15 @@ mod tests {
         let (a, ok) = dold(&ind);
         assert!(ok, "congruences de Dold");
         // det(I − tM±) = 1 + t − t^19 : tr(M±^p) = (−1)^p pour p < 19, d'où ind = −(−1)^p
-        for p in 1..19 { assert_eq!(ind[p - 1], if p % 2 == 1 { 1 } else { -1 }); }
+        for p in 1..19 {
+            assert_eq!(ind[p - 1], if p % 2 == 1 { 1 } else { -1 });
+        }
         // a_1 = 1 (le point fixe, selle à retournement : indice +1), a_2 = ind_2 − ind_1 = −2, a_n = 0 ensuite (n < 19)
-        assert_eq!(a[0], 1); assert_eq!(a[1], -2);
-        for k in 3..19 { assert_eq!(a[k - 1], 0, "a_{}", k); }
+        assert_eq!(a[0], 1);
+        assert_eq!(a[1], -2);
+        for k in 3..19 {
+            assert_eq!(a[k - 1], 0, "a_{}", k);
+        }
     }
 
     #[test]
@@ -155,8 +188,11 @@ mod tests {
     fn karp_henon_sommets_du_polytope() {
         // poids rationnels quelconques : la moyenne max vaut max(boucle, grand cycle), les deux sommets de Circ₁
         let (_, _, ar) = henon();
-        let w: Vec<(usize, usize, Rational)> = ar.iter().enumerate()
-            .map(|(i, &(u, v, _))| (u, v, Rational::from(((i * 7) % 11) as i64 - 3) / Rational::from(5))).collect();
+        let w: Vec<(usize, usize, Rational)> = ar
+            .iter()
+            .enumerate()
+            .map(|(i, &(u, v, _))| (u, v, Rational::from(((i * 7) % 11) as i64 - 3) / Rational::from(5)))
+            .collect();
         let boucle = w[0].2.clone();
         let grand: Rational = w[1..].iter().fold(Rational::new(), |s, x| s + &x.2) / Rational::from(19);
         let attendu = if boucle > grand { boucle.clone() } else { grand.clone() };

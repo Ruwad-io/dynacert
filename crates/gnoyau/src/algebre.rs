@@ -92,7 +92,11 @@ pub fn produit(a: &P, b: &P) -> P {
     let deg: Vec<usize> = a.deg.iter().zip(&b.deg).map(|(x, y)| x + y).collect();
     let mut r = P::zeros(deg.clone());
     let nb: Vec<(Vec<usize>, &Rational)> =
-        b.c.iter().enumerate().filter(|(_, c)| c.cmp0() != std::cmp::Ordering::Equal).map(|(i, c)| (multi(i, &b.deg), c)).collect();
+        b.c.iter()
+            .enumerate()
+            .filter(|(_, c)| c.cmp0() != std::cmp::Ordering::Equal)
+            .map(|(i, c)| (multi(i, &b.deg), c))
+            .collect();
     for (i, ca) in a.c.iter().enumerate() {
         if ca.cmp0() == std::cmp::Ordering::Equal {
             continue;
@@ -176,7 +180,7 @@ pub fn compose(monomes: &[(Vec<usize>, Rational)], phi: &[P], puissances: &mut H
 /// (sous-ensembles de colonnes) : O(2^n · n) produits, exact, sans division.
 pub fn determinant(m: &[Vec<P>]) -> P {
     let n = m.len();
-    assert!(n >= 1 && n <= 20 && m.iter().all(|r| r.len() == n));
+    assert!((1..=20).contains(&n) && m.iter().all(|r| r.len() == n));
     let nv = m[0][0].deg.len();
     // mineur(ligne de départ r, colonnes libres = masque) ; la ligne r est déterminée par le nombre de colonnes prises
     let mut memo: HashMap<u32, P> = HashMap::new();

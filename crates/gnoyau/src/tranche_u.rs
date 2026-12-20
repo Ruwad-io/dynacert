@@ -15,7 +15,7 @@ use rug::Rational;
 
 /// Variable d'environnement GU_EXACT=1 : tout en rationnels exacts.
 fn exact_seul() -> bool {
-    std::env::var("GU_EXACT").map_or(false, |v| v == "1")
+    std::env::var("GU_EXACT").is_ok_and(|v| v == "1")
 }
 
 #[derive(Debug)]
@@ -56,7 +56,10 @@ pub fn verifier_u(tr: &Tranche, u: usize, prof: usize, prof_exact: usize) -> Vec
     let pol = tr.polynomes();
     let nv = tr.n;
     let b = boite_p(nv);
-    let mut out = vec![test("D".into(), &pol.det_dphi, &b, prof, prof_exact), test("T".into(), &pol.delta[0], &b, prof, prof_exact)];
+    let mut out = vec![
+        test("D".into(), &pol.det_dphi, &b, prof, prof_exact),
+        test("T".into(), &pol.delta[0], &b, prof, prof_exact),
+    ];
     for j in 1..nv {
         for s in [1i64, -1] {
             let mut bf = b.clone();
@@ -86,7 +89,14 @@ pub fn tout_prouve(r: &[Resultat]) -> bool {
 /// - FU : Σ_{j≤u} z_j Δ_j + σ_U (1 − |z_U|²) > 0  (donc d|z_U|²/dt > 0 sur |z_U| = 1 : sortie) ;
 /// - FS : −Σ_{j>u} z_j Δ_j + σ_S (1 − |z_S|²) > 0 (donc d|z_S|²/dt < 0 sur |z_S| = 1 : entrée).
 /// σ_U, σ_S rationnels quelconques (multiplicateurs de la S-procédure, constants) : le terme s'annule sur la sphère.
-pub fn verifier_rond(tr: &Tranche, u: usize, sig_u: &Rational, sig_s: &Rational, prof: usize, prof_exact: usize) -> Vec<Resultat> {
+pub fn verifier_rond(
+    tr: &Tranche,
+    u: usize,
+    sig_u: &Rational,
+    sig_s: &Rational,
+    prof: usize,
+    prof_exact: usize,
+) -> Vec<Resultat> {
     let pol = tr.polynomes();
     let nv = tr.n;
     let m = tr.m();

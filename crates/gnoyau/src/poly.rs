@@ -106,9 +106,7 @@ pub fn substitue_affine<N: Num>(a: &[N], lo: &N, w: &N) -> Vec<N> {
 pub fn matrice_bernstein(d: usize) -> Vec<Vec<Rational>> {
     (0..=d)
         .map(|k| {
-            (0..=d)
-                .map(|j| if j <= k { Rational::from((binom(k, j), binom(d, j))) } else { Rational::new() })
-                .collect()
+            (0..=d).map(|j| if j <= k { Rational::from((binom(k, j), binom(d, j))) } else { Rational::new() }).collect()
         })
         .collect()
 }

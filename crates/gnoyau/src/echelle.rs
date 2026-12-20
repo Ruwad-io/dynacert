@@ -49,15 +49,25 @@ fn rang(deg: &[usize], e: &[usize]) -> usize {
 
 /// Ordre pondéré m = min Σ w_i α_i sur les monômes non nuls ; None si Φ = 0.
 pub fn ordre(phi: &Poly<Rational>, w: &[usize]) -> Option<usize> {
-    phi.c.iter().enumerate().filter(|(_, c)| c.cmp0() != std::cmp::Ordering::Equal)
-        .map(|(i, _)| multi(&phi.deg, i).iter().zip(w).map(|(a, wi)| a * wi).sum()).min()
+    phi.c
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.cmp0() != std::cmp::Ordering::Equal)
+        .map(|(i, _)| multi(&phi.deg, i).iter().zip(w).map(|(a, wi)| a * wi).sum())
+        .min()
 }
 
 /// Construit la carte (k, ±) : substitution exacte puis division par s^m.
 pub fn carte(phi: &Poly<Rational>, w: &[usize], k: usize, positif: bool, m: usize) -> Carte {
     let n = phi.nvars();
-    let dmax: usize = phi.c.iter().enumerate().filter(|(_, c)| c.cmp0() != std::cmp::Ordering::Equal)
-        .map(|(i, _)| multi(&phi.deg, i).iter().zip(w).map(|(a, wi)| a * wi).sum::<usize>()).max().unwrap();
+    let dmax: usize = phi
+        .c
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.cmp0() != std::cmp::Ordering::Equal)
+        .map(|(i, _)| multi(&phi.deg, i).iter().zip(w).map(|(a, wi)| a * wi).sum::<usize>())
+        .max()
+        .unwrap();
     let mut deg = vec![dmax - m];
     deg.extend((0..n).filter(|&i| i != k).map(|i| phi.deg[i]));
     let mut q = Poly::<Rational>::zeros(deg.clone());
@@ -113,9 +123,15 @@ pub struct Rapport {
 }
 
 /// Certificat relatif de Φ > 0 sur le voisinage pondéré {0 < ρ_w(x) ≤ s0} (THEORIE-RZ, REL-2).
-pub fn certifier(phi: &Poly<Rational>, w: &[usize], s0: &Rational, prof: usize, prof_exact: usize) -> Result<Rapport, String> {
+pub fn certifier(
+    phi: &Poly<Rational>,
+    w: &[usize],
+    s0: &Rational,
+    prof: usize,
+    prof_exact: usize,
+) -> Result<Rapport, String> {
     let n = phi.nvars();
-    if w.len() != n || w.iter().any(|&x| x == 0) {
+    if w.len() != n || w.contains(&0) {
         return Err("poids : un entier ≥ 1 par variable".into());
     }
     if s0.cmp0() != std::cmp::Ordering::Greater {
@@ -133,10 +149,16 @@ pub fn certifier(phi: &Poly<Rational>, w: &[usize], s0: &Rational, prof: usize, 
             // P a le degré 0 en s : son minorant sur la boîte entière est celui sur le diviseur s = 0
             let marge = if n == 1 { c.p.c[0].clone() } else { borne_inf(&Prepare::new(&c.p), &b, prof) };
             let rmin = borne_inf(&Prepare::new(&c.r), &b, prof);
-            let rmax = Rational::from(-borne_inf(&Prepare::new(&neg(&c.r)), &b, prof));
-            let reste = if Rational::from(-&rmin) > rmax { Rational::from(-rmin) } else { rmax };
+            let rmax = -borne_inf(&Prepare::new(&neg(&c.r)), &b, prof);
+            let reste = if Rational::from(-&rmin) > rmax { -rmin } else { rmax };
             let arret = marge > reste;
-            cartes.push(RapportCarte { nom: format!("x{}{}", k + 1, if positif { "+" } else { "-" }), issue, marge_principale: marge, reste_max: reste, arret });
+            cartes.push(RapportCarte {
+                nom: format!("x{}{}", k + 1, if positif { "+" } else { "-" }),
+                issue,
+                marge_principale: marge,
+                reste_max: reste,
+                arret,
+            });
         }
     }
     let prouve = cartes.iter().all(|c| c.issue == Issue::Prouve || c.arret);
@@ -145,12 +167,20 @@ pub fn certifier(phi: &Poly<Rational>, w: &[usize], s0: &Rational, prof: usize, 
 
 /// Polynôme dense en JSON : {"deg": [d1, …, dn], "monomes": [[[e1, …, en], "p/q"], …]}.
 pub fn poly_json(v: &Value) -> Result<Poly<Rational>, String> {
-    let deg: Vec<usize> = v["deg"].as_array().ok_or("deg absent")?.iter()
-        .map(|d| d.as_u64().map(|d| d as usize).ok_or("degré illisible")).collect::<Result<_, _>>()?;
+    let deg: Vec<usize> = v["deg"]
+        .as_array()
+        .ok_or("deg absent")?
+        .iter()
+        .map(|d| d.as_u64().map(|d| d as usize).ok_or("degré illisible"))
+        .collect::<Result<_, _>>()?;
     let mut mon = vec![];
     for t in v["monomes"].as_array().ok_or("monomes absent")? {
-        let e: Vec<usize> = t[0].as_array().ok_or("exposants")?.iter()
-            .map(|k| k.as_u64().map(|k| k as usize).ok_or("exposant illisible")).collect::<Result<_, _>>()?;
+        let e: Vec<usize> = t[0]
+            .as_array()
+            .ok_or("exposants")?
+            .iter()
+            .map(|k| k.as_u64().map(|k| k as usize).ok_or("exposant illisible"))
+            .collect::<Result<_, _>>()?;
         if e.len() != deg.len() || e.iter().zip(&deg).any(|(a, d)| a > d) {
             return Err("exposant hors du degré déclaré".into());
         }

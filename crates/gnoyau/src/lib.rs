@@ -9,17 +9,17 @@
 //! À venir (voir ARCHITECTURE.md §4) : simplexes (portage de verif_rs), recherche LP (HiGHS), tubes et jonctions,
 //! graphe de tubes, Koopman (fil K), Morse discrète (fil M), Galerkin + queue, Newton–Kantorovich.
 pub mod algebre;
-pub mod api;
 pub mod analyse;
+pub mod api;
 pub mod arith;
 pub mod bernstein;
-pub mod degenere;
-pub mod flot;
-pub mod dulac;
-pub mod echelle;
 pub mod cones_cubes;
 pub mod cones_torsion;
+pub mod degenere;
+pub mod dulac;
+pub mod echelle;
 pub mod entree;
+pub mod flot;
 pub mod fourier;
 pub mod graphe;
 pub mod lean_emul;

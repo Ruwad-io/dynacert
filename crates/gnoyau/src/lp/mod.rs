@@ -37,7 +37,11 @@ impl Regles {
 pub enum Forme {
     Marge,
     /// `cellule[i]` : cellule de la ligne i (0..n_cellules) ; `delta` : marge visée
-    Elastique { delta: f64, cellule: Vec<usize>, n_cellules: usize },
+    Elastique {
+        delta: f64,
+        cellule: Vec<usize>,
+        n_cellules: usize,
+    },
 }
 
 /// Instance discrétisée du schéma A : L creuse en triplets (ligne, colonne, valeur).
@@ -106,7 +110,10 @@ fn valider(p: &ProblemeLp) -> Result<(), String> {
     if let Some(&(i, j, _)) = p.l.iter().find(|&&(i, j, _)| i >= p.n_lignes || j >= p.n_base) {
         return Err(format!("entrée de L hors bornes : ({}, {})", i, j));
     }
-    if p.l.iter().chain(std::iter::empty()).any(|t| !t.2.is_finite()) || p.psi.iter().any(|x| !x.is_finite()) || !p.c.is_finite() {
+    if p.l.iter().chain(std::iter::empty()).any(|t| !t.2.is_finite())
+        || p.psi.iter().any(|x| !x.is_finite())
+        || !p.c.is_finite()
+    {
         return Err("valeur non finie dans L, ψ ou c".into());
     }
     if let Forme::Elastique { cellule, n_cellules, delta } = &p.forme {
@@ -175,13 +182,18 @@ fn completer(p: &ProblemeLp, s: &mut SolutionLp) {
 pub fn depuis_json(v: &serde_json::Value) -> Result<ProblemeLp, String> {
     let u = |k: &str| v[k].as_u64().map(|x| x as usize).ok_or(format!("champ {} manquant", k));
     let f = |x: &serde_json::Value| x.as_f64().ok_or("nombre attendu".to_string());
-    let l = v["l"].as_array().ok_or("champ l manquant")?.iter().map(|t| {
-        let a = t.as_array().ok_or("triplet attendu")?;
-        if a.len() != 3 {
-            return Err("triplet attendu".to_string());
-        }
-        Ok((a[0].as_u64().ok_or("indice")? as usize, a[1].as_u64().ok_or("indice")? as usize, f(&a[2])?))
-    }).collect::<Result<Vec<_>, String>>()?;
+    let l = v["l"]
+        .as_array()
+        .ok_or("champ l manquant")?
+        .iter()
+        .map(|t| {
+            let a = t.as_array().ok_or("triplet attendu")?;
+            if a.len() != 3 {
+                return Err("triplet attendu".to_string());
+            }
+            Ok((a[0].as_u64().ok_or("indice")? as usize, a[1].as_u64().ok_or("indice")? as usize, f(&a[2])?))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     let psi = v["psi"].as_array().ok_or("champ psi manquant")?.iter().map(f).collect::<Result<Vec<_>, _>>()?;
     let forme = match &v["forme"] {
         serde_json::Value::String(s) if s == "marge" => Forme::Marge,
@@ -189,7 +201,12 @@ pub fn depuis_json(v: &serde_json::Value) -> Result<ProblemeLp, String> {
             let e = &e["elastique"];
             Forme::Elastique {
                 delta: f(&e["delta"])?,
-                cellule: e["cellule"].as_array().ok_or("cellule")?.iter().map(|x| x.as_u64().map(|y| y as usize).ok_or("indice".to_string())).collect::<Result<_, _>>()?,
+                cellule: e["cellule"]
+                    .as_array()
+                    .ok_or("cellule")?
+                    .iter()
+                    .map(|x| x.as_u64().map(|y| y as usize).ok_or("indice".to_string()))
+                    .collect::<Result<_, _>>()?,
                 n_cellules: e["n_cellules"].as_u64().ok_or("n_cellules")? as usize,
             }
         }
@@ -220,8 +237,9 @@ pub fn appeler_json(d: &serde_json::Value) -> Result<serde_json::Value, String> 
 pub fn probleme_vers_json(p: &ProblemeLp) -> serde_json::Value {
     let forme = match &p.forme {
         Forme::Marge => serde_json::json!("marge"),
-        Forme::Elastique { delta, cellule, n_cellules } =>
-            serde_json::json!({"elastique": {"delta": delta, "cellule": cellule, "n_cellules": n_cellules}}),
+        Forme::Elastique { delta, cellule, n_cellules } => {
+            serde_json::json!({"elastique": {"delta": delta, "cellule": cellule, "n_cellules": n_cellules}})
+        }
     };
     serde_json::json!({"n_lignes": p.n_lignes, "n_base": p.n_base,
         "l": p.l.iter().map(|&(i, j, v)| serde_json::json!([i, j, v])).collect::<Vec<_>>(),

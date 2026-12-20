@@ -20,11 +20,11 @@
 //! (Bernstein exact), s = 2k + 1, d_N = p(2π, ·) − r0.
 //! Conséquence (THEORIE-D, théorème R) : toute orbite périodique qui rencontre le disque ouvert de rayon ρ0 = ρ e^{−2πC}
 //! est un cycle limite, contenu dans le disque de rayon ρ ; il y en a au plus k (somme des multiplicités ≤ k).
+use crate::arith::{Iv, Num};
 use crate::poly::{Boite, Poly};
 use crate::verdict::{positif_auto, Issue};
 use rug::ops::Pow;
 use rug::{Integer, Rational};
-use crate::arith::{Iv, Num};
 use std::collections::{BTreeMap, HashMap};
 
 /// Monôme en (ℓ, ε_1, …, ε_m) : exposants, ℓ en tête.
@@ -63,6 +63,7 @@ const MASQUE_AL: u64 = !((1u64 << 17) - 1);
 /// bas, donc le défaut de la série est nul sur lui (THEORIE-D §2).
 pub type Lim = (usize, usize);
 pub const SANS: Lim = (usize::MAX, usize::MAX);
+#[allow(dead_code)] // version lisible de garde_k (THEORIE-D §2)
 fn garde(al: &Al, lim: Lim) -> bool {
     (al[0] as usize) <= lim.0 && al[1..].iter().map(|&e| e as usize).sum::<usize>() <= lim.1
 }
@@ -217,14 +218,21 @@ impl Trig {
     }
     /// Majorants par (degré en ℓ, degré en ε) : sup_{θ ∈ [0, 2π], |ε_i| ≤ h_i} |partie homogène| (θ^a ≤ (2π̄)^a,
     /// |cos|, |sin| ≤ 1, |ε^α| ≤ h^α).
-    pub fn normes(&self, nal: usize, nl: usize, nq: usize, deux_pi_haut: &Rational, h: &[Rational]) -> Vec<Vec<Rational>> {
+    pub fn normes(
+        &self,
+        nal: usize,
+        nl: usize,
+        nq: usize,
+        deux_pi_haut: &Rational,
+        h: &[Rational],
+    ) -> Vec<Vec<Rational>> {
         let mut v = vec![vec![Rational::new(); nq + 1]; nl + 1];
         for (k, c) in &self.t {
             let (a, _g, _b, al) = detasse(*k, nal);
-            let mut t = iv_abs_haut(c) * Rational::from(deux_pi_haut.clone().pow(a as i32));
+            let mut t = iv_abs_haut(c) * deux_pi_haut.clone().pow(a as i32);
             let mut de = 0usize;
             for (i, e) in al[1..].iter().enumerate() {
-                t *= Rational::from(h[i].clone().pow(*e as i32));
+                t *= h[i].clone().pow(*e as i32);
                 de += *e as usize;
             }
             v[al[0] as usize][de] += t;
@@ -252,13 +260,13 @@ fn primitive(a: u16, g: u8, b: u16, fac: &Rational, out: &mut Vec<(u16, u8, u16,
     if g == 0 {
         out.push((a, 1, b, Rational::from(fac / &bq)));
         if a > 0 {
-            let f2 = Rational::from(-(fac * Rational::from(a as u32)) / &bq);
+            let f2 = -(fac * Rational::from(a as u32)) / &bq;
             primitive(a - 1, 1, b, &f2, out);
         }
     } else {
         out.push((a, 0, b, -Rational::from(fac / &bq)));
         if a > 0 {
-            let f2 = Rational::from(fac * Rational::from(a as u32) / &bq);
+            let f2 = fac * Rational::from(a as u32) / &bq;
             primitive(a - 1, 0, b, &f2, out);
         }
     }
@@ -286,7 +294,7 @@ fn decale(c: &PolQ, qc: &[Rational], m: usize) -> Vec<(Al, Rational)> {
             for (al, x) in &termes {
                 for k in 0..=e[i] {
                     let bin = Rational::from(crate::arith::binom(e[i], k));
-                    let pw = Rational::from(qc[i].clone().pow((e[i] - k) as i32));
+                    let pw = qc[i].clone().pow((e[i] - k) as i32);
                     let mut al2 = al.clone();
                     al2[i] += k as u8;
                     nv.push((al2, Rational::from(x * &bin) * pw));
@@ -297,7 +305,7 @@ fn decale(c: &PolQ, qc: &[Rational], m: usize) -> Vec<(Al, Rational)> {
         for (al, x) in termes {
             let mut k: Al = vec![0];
             k.extend(al);
-            *z.entry(k).or_insert_with(Rational::new) += x;
+            *z.entry(k).or_default() += x;
         }
     }
     z.into_iter().filter(|(_, c)| *c != 0).collect()
@@ -591,8 +599,8 @@ pub fn exp_majorant(x: &Rational) -> Rational {
         t = t * x / Rational::from(k);
         s += &t;
         k += 1;
-        if Rational::from(k + 1) > x.clone() * Rational::from(2) && t < Rational::from((1, 1_000_000_000_000u64)) {
-            let reste = Rational::from(&t * x) / Rational::from(k) / (Rational::from(1) - Rational::from(x / Rational::from(k + 1)));
+        if k + 1 > x.clone() * Rational::from(2) && t < Rational::from((1, 1_000_000_000_000u64)) {
+            let reste = Rational::from(&t * x) / Rational::from(k) / (Rational::from(1) - (x / Rational::from(k + 1)));
             return s + reste;
         }
     }
@@ -663,7 +671,14 @@ fn conv(x: &Tab, y: &Tab) -> Tab {
 
 /// Σ T[j][n][e] R'^j λmax^n (ou, si `derivee`, Σ j T[j][n][e] R'^{j−1} λmax^n), sur les indices gardés
 /// (hors = false) ou hors de l'ensemble gardé (hors = true).
-fn evalue_d(t: &Tab, r: &Rational, l: &Rational, garde3: Option<(usize, usize, usize)>, hors: bool, derivee: bool) -> Rational {
+fn evalue_d(
+    t: &Tab,
+    r: &Rational,
+    l: &Rational,
+    garde3: Option<(usize, usize, usize)>,
+    hors: bool,
+    derivee: bool,
+) -> Rational {
     let mut s = Rational::new();
     for (j, p) in t.iter().enumerate() {
         for (nn, q) in p.iter().enumerate() {
@@ -677,13 +692,13 @@ fn evalue_d(t: &Tab, r: &Rational, l: &Rational, garde3: Option<(usize, usize, u
                         continue;
                     }
                 }
-                let lp = Rational::from(l.clone().pow(nn as i32));
+                let lp = l.clone().pow(nn as i32);
                 if derivee {
                     if j > 0 {
-                        s += Rational::from(v * Rational::from(r.clone().pow((j - 1) as i32))) * lp * Rational::from(j as u32);
+                        s += (v * r.clone().pow((j - 1) as i32)) * lp * Rational::from(j as u32);
                     }
                 } else {
-                    s += Rational::from(v * Rational::from(r.clone().pow(j as i32))) * lp;
+                    s += (v * r.clone().pow(j as i32)) * lp;
                 }
             }
         }
@@ -739,7 +754,7 @@ fn tab_coef(t: &Trig, nal: usize, nqmax: usize, deux_pi_haut: &Rational, h: &[Ra
 fn somme_tab(t: &Tab, lmax: &Rational) -> Rational {
     let mut s = Rational::new();
     for (l, q) in t[0].iter().enumerate() {
-        let w = Rational::from(lmax.clone().pow(l as i32));
+        let w = lmax.clone().pow(l as i32);
         for v in q {
             s += Rational::from(v * &w);
         }
@@ -846,8 +861,15 @@ pub fn borne_erreur(dev: &Developpement, h: &[Rational], lmax: &Rational, rc: &R
     let phimin = Rational::from(1) - &eta - &queue_phi;
     let phimax = haut(&(Rational::from(1) + &eta + &queue_phi));
     if std::env::var("GDEG_DEBUG").is_ok() {
-        eprintln!("eta {:e} queue_phi {:e} defaut {:e} defaut_r {:e} pbar {:e} ppbar {:e}", eta.to_f64(), queue_phi.to_f64(),
-            defaut.to_f64(), defaut_r.to_f64(), pbar.to_f64(), ppbar.to_f64());
+        eprintln!(
+            "eta {:e} queue_phi {:e} defaut {:e} defaut_r {:e} pbar {:e} ppbar {:e}",
+            eta.to_f64(),
+            queue_phi.to_f64(),
+            defaut.to_f64(),
+            defaut_r.to_f64(),
+            pbar.to_f64(),
+            ppbar.to_f64()
+        );
     }
     if phimin <= Rational::from((1, 10)) {
         return None;
@@ -857,16 +879,23 @@ pub fn borne_erreur(dev: &Developpement, h: &[Rational], lmax: &Rational, rc: &R
     //   K = (½ A'' + ½ B'' P̄')/b_min + L_G B'/b_min² sur |r| ≤ R̄ = P̄ + Φ_max W.
     // Amorçage : f(W) = 2π/φ_min [K Φ_max² W² + (δ̄ + δ̄_r W)/b_min] < W ⇒ |w| ≤ W sur [0, 2π].
     let f = |w: &Rational| -> Option<(Rational, Rational, Rational, Rational)> {
-        let rbar = Rational::from(&pbar + Rational::from(&phimax * w));
-        let (mut beta, mut lg, mut b1, mut a2, mut b2) = (Rational::new(), lmax.clone(), Rational::new(), Rational::new(), Rational::new());
+        let rbar = &pbar + Rational::from(&phimax * w);
+        let (mut beta, mut lg, mut b1, mut a2, mut b2) =
+            (Rational::new(), lmax.clone(), Rational::new(), Rational::new(), Rational::new());
         for k in 2..=kmax {
-            let rk = |e: i32| -> Rational { if e < 0 { Rational::new() } else { Rational::from(rbar.clone().pow(e)) } };
-            beta += Rational::from(&bk[k] * rk(k as i32 - 1));
-            lg += Rational::from(&ak[k] * Rational::from(k as u32)) * rk(k as i32 - 1);
-            b1 += Rational::from(&bk[k] * Rational::from((k - 1) as u32)) * rk(k as i32 - 2);
-            a2 += Rational::from(&ak[k] * Rational::from((k * (k - 1)) as u32)) * rk(k as i32 - 2);
+            let rk = |e: i32| -> Rational {
+                if e < 0 {
+                    Rational::new()
+                } else {
+                    rbar.clone().pow(e)
+                }
+            };
+            beta += &bk[k] * rk(k as i32 - 1);
+            lg += (&ak[k] * Rational::from(k as u32)) * rk(k as i32 - 1);
+            b1 += (&bk[k] * Rational::from((k - 1) as u32)) * rk(k as i32 - 2);
+            a2 += (&ak[k] * Rational::from((k * (k - 1)) as u32)) * rk(k as i32 - 2);
             if k >= 3 {
-                b2 += Rational::from(&bk[k] * Rational::from(((k - 1) * (k - 2)) as u32)) * rk(k as i32 - 3);
+                b2 += (&bk[k] * Rational::from(((k - 1) * (k - 2)) as u32)) * rk(k as i32 - 3);
             }
         }
         lg += Rational::from(&ppbar * &b1);
@@ -874,19 +903,30 @@ pub fn borne_erreur(dev: &Developpement, h: &[Rational], lmax: &Rational, rc: &R
             return None;
         }
         let bmin = Rational::from(1) - &beta;
-        let kk = (Rational::from(&a2 / 2) + Rational::from(&b2 * &ppbar) / 2) / &bmin + Rational::from(&lg * &b1) / Rational::from(&bmin * &bmin);
+        let kk = (Rational::from(&a2 / 2) + Rational::from(&b2 * &ppbar) / 2) / &bmin
+            + Rational::from(&lg * &b1) / Rational::from(&bmin * &bmin);
         let e = Rational::from(&phimax * w);
         let val = Rational::from(&deux_pi_haut / &phimin)
-            * (Rational::from(&kk * &e) * &e + (Rational::from(&defaut + Rational::from(&defaut_r * w))) / &bmin);
+            * (Rational::from(&kk * &e) * &e + (&defaut + Rational::from(&defaut_r * w)) / &bmin);
         Some((haut(&val), rbar, lg, bmin))
     };
     let mut w = Rational::new();
     for _ in 0..80 {
         let (nouveau, rbar, lg, bmin) = f(&w)?;
         if std::env::var("GDEG_DEBUG").is_ok() {
-            eprintln!("defaut {:e} defaut_r {:e} pbar {:e} ppbar {:e} phi [{:e}, {:e}] rbar {:e} lg {:e} W {:e} -> {:e}", defaut.to_f64(),
-                defaut_r.to_f64(), pbar.to_f64(), ppbar.to_f64(), phimin.to_f64(), phimax.to_f64(), rbar.to_f64(), lg.to_f64(),
-                w.to_f64(), nouveau.to_f64());
+            eprintln!(
+                "defaut {:e} defaut_r {:e} pbar {:e} ppbar {:e} phi [{:e}, {:e}] rbar {:e} lg {:e} W {:e} -> {:e}",
+                defaut.to_f64(),
+                defaut_r.to_f64(),
+                pbar.to_f64(),
+                ppbar.to_f64(),
+                phimin.to_f64(),
+                phimax.to_f64(),
+                rbar.to_f64(),
+                lg.to_f64(),
+                w.to_f64(),
+                nouveau.to_f64()
+            );
         }
         if w > 0 && nouveau < w {
             // f croissante en W : de f(W) < W on tire |w| ≤ f(W) sur [0, 2π]. On resserre tant que f(W') < W'
@@ -907,7 +947,7 @@ pub fn borne_erreur(dev: &Developpement, h: &[Rational], lmax: &Rational, rc: &R
             return Some(Erreur { eps, defaut, pbar, rbar: extra.0, l_g: extra.1, b_min: extra.2 });
         }
         w = haut(&(nouveau * Rational::from(2)));
-        if w > Rational::from(1) {
+        if w > 1 {
             return None;
         }
     }
@@ -949,9 +989,24 @@ pub struct RapportMur {
 }
 
 fn vide(issue: &str) -> RapportMur {
-    RapportMur { ok: false, signe: 0, rho: Rational::new(), rho0: Rational::new(), gsup: Rational::new(), rho0_r: Rational::new(), c: Rational::new(), eps: Rational::new(),
-        defaut: Rational::new(), reste: Rational::new(), erreur_pi: Rational::new(), issue: issue.into(), cellules: 0,
-        valeur_centre: 0.0, coeffs: vec![], secondes_serie: 0.0 }
+    RapportMur {
+        ok: false,
+        signe: 0,
+        rho: Rational::new(),
+        rho0: Rational::new(),
+        gsup: Rational::new(),
+        rho0_r: Rational::new(),
+        c: Rational::new(),
+        eps: Rational::new(),
+        defaut: Rational::new(),
+        reste: Rational::new(),
+        erreur_pi: Rational::new(),
+        issue: issue.into(),
+        cellules: 0,
+        valeur_centre: 0.0,
+        coeffs: vec![],
+        secondes_serie: 0.0,
+    }
 }
 
 /// Vérifie le mur sur le pavé : λ ∈ [lam.0, lam.1], q ∈ ∏[qc_i − h_i, qc_i + h_i].
@@ -960,7 +1015,7 @@ pub fn verifier(ch: &Champ, qc: &[Rational], h: &[Rational], lam: (&Rational, &R
     let s = 2 * mur.k + 1;
     assert!(mur.n >= s, "N ≥ 2k + 1");
     assert!(mur.rho < mur.rc, "ρ < R'");
-    let lmax = std::cmp::max(Rational::from(lam.0.clone().abs()), Rational::from(lam.1.clone().abs()));
+    let lmax = std::cmp::max(lam.0.clone().abs(), lam.1.clone().abs());
     let t0 = std::time::Instant::now();
     let dev = developper_fn(ch, qc, mur.n, mur.nl, mur.nq, mur.fn2);
     let secondes_serie = t0.elapsed().as_secs_f64();
@@ -976,14 +1031,15 @@ pub fn verifier(ch: &Champ, qc: &[Rational], h: &[Rational], lam: (&Rational, &R
     for i in 1..=s {
         fs *= i as u64;
     }
-    let reste = haut(&(Rational::from(&err.eps * Rational::from(fs)) / Rational::from(Rational::from(&mur.rc - &mur.rho).pow(s as i32))));
+    let reste = haut(&((&err.eps * Rational::from(fs)) / Rational::from(&mur.rc - &mur.rho).pow(s as i32)));
     let (pi, epi) = pi_rationnel();
     let (pi_lo, pi_hi) = (Rational::from(&pi - &epi), Rational::from(&pi + &epi));
     let rho = mur.rho.clone();
     let nvar = m + 2;
     let mut mons: BTreeMap<Vec<usize>, Rational> = BTreeMap::new();
     let mut erreur_pi = Rational::new();
-    let bornes: Vec<Rational> = std::iter::once(rho.clone()).chain(std::iter::once(lmax.clone())).chain(h.iter().cloned()).collect();
+    let bornes: Vec<Rational> =
+        std::iter::once(rho.clone()).chain(std::iter::once(lmax.clone())).chain(h.iter().cloned()).collect();
     let mut coeffs_txt = vec![];
     for j in s..=mur.n {
         let mut fac = Integer::from(1);
@@ -991,9 +1047,9 @@ pub fn verifier(ch: &Champ, qc: &[Rational], h: &[Rational], lam: (&Rational, &R
             fac *= i as u64;
         }
         for ((a, al), c) in &dev.d[j] {
-            let pa = Rational::from(Rational::from(2 * &pi).pow(*a as i32));
-            let p_lo = Rational::from(Rational::from(2 * &pi_lo).pow(*a as i32));
-            let p_hi = Rational::from(Rational::from(2 * &pi_hi).pow(*a as i32));
+            let pa = Rational::from(2 * &pi).pow(*a as i32);
+            let p_lo = Rational::from(2 * &pi_lo).pow(*a as i32);
+            let p_hi = Rational::from(2 * &pi_hi).pow(*a as i32);
             let errp = std::cmp::max(Rational::from(&p_hi - &pa), Rational::from(&pa - &p_lo));
             // c ∈ [lo, hi] : milieu exact + rayon dans la marge
             let (lo, hi) = (Rational::from_f64(c.lo).unwrap(), Rational::from_f64(c.hi).unwrap());
@@ -1004,10 +1060,10 @@ pub fn verifier(ch: &Champ, qc: &[Rational], h: &[Rational], lam: (&Rational, &R
             e.extend(al.iter().map(|&x| x as usize));
             let mut bm = Rational::from(1);
             for (v, ex) in bornes.iter().zip(&e) {
-                bm *= Rational::from(v.clone().pow(*ex as i32));
+                bm *= v.clone().pow(*ex as i32);
             }
             erreur_pi += (iv_abs_haut(c) * &errp + ray * &p_hi) * Rational::from(fac.clone()) * bm;
-            *mons.entry(e).or_insert_with(Rational::new) += coef;
+            *mons.entry(e).or_default() += coef;
         }
         if j == s {
             for ((a, al), c) in &dev.d[j] {
@@ -1019,12 +1075,18 @@ pub fn verifier(ch: &Champ, qc: &[Rational], h: &[Rational], lam: (&Rational, &R
     }
     mons.retain(|_, c| *c != 0);
     let v0 = mons.get(&vec![0; nvar]).cloned().unwrap_or_default();
-    let signe = if v0 > 0 { 1 } else if v0 < 0 { -1 } else { 0 };
+    let signe = if v0 > 0 {
+        1
+    } else if v0 < 0 {
+        -1
+    } else {
+        0
+    };
     // confinement réel : C = (λmax + Σ A_k ρ^{k−1}) / (1 − Σ B_k ρ^{k−1}) ; ρ0 = ρ e^{−2πC}
     let deux_pi_haut = Rational::from(2) * Rational::from(&pi + &epi);
     let (mut beta, mut num) = (Rational::new(), lmax.clone());
     for k in 2..=dev.kmax {
-        let pk = Rational::from(rho.clone().pow((k - 1) as i32));
+        let pk = rho.clone().pow((k - 1) as i32);
         let na = somme_tab(&tab_coef(&dev.a[k], dev.nal, degre_eps(&dev.a[k], dev.nal), &deux_pi_haut, h), &lmax);
         let nb = somme_tab(&tab_coef(&dev.b[k], dev.nal, degre_eps(&dev.b[k], dev.nal), &deux_pi_haut, h), &lmax);
         beta += Rational::from(&nb * &pk);
@@ -1047,17 +1109,19 @@ pub fn verifier(ch: &Champ, qc: &[Rational], h: &[Rational], lam: (&Rational, &R
     let c = haut(&(num / (Rational::from(1) - beta)));
     rap.c = c.clone();
     let x = Rational::from(&deux_pi_haut * &c);
-    rap.rho0 = Rational::from(&rho / exp_majorant(&x));
+    rap.rho0 = &rho / exp_majorant(&x);
     // Coordonnée d'origine (forme normale r = s + g s²) : |r| ≥ |s|(1 − G|s|), croissant pour |s| ≤ 1/(2G).
     // Si 2Gρ < 1, tout point de D_r(ρ0 (1 − G ρ0)) a son antécédent dans D_s(ρ0).
     {
-        let gs = dev.g.normes(dev.nal, 0, degre_eps(&dev.g, dev.nal), &deux_pi_haut, h)[0].iter().fold(Rational::new(), |a, x| a + x);
+        let gs = dev.g.normes(dev.nal, 0, degre_eps(&dev.g, dev.nal), &deux_pi_haut, h)[0]
+            .iter()
+            .fold(Rational::new(), |a, x| a + x);
         let gs = haut(&gs);
-        if Rational::from(2 * Rational::from(&gs * &rho)) >= 1 {
+        if (2 * Rational::from(&gs * &rho)) >= 1 {
             rap.issue = "forme normale : 2 G ρ ≥ 1".into();
             return rap;
         }
-        rap.rho0_r = Rational::from(&rap.rho0 * Rational::from(1 - Rational::from(&gs * &rap.rho0)));
+        rap.rho0_r = &rap.rho0 * (1 - Rational::from(&gs * &rap.rho0));
         rap.gsup = gs;
     }
     if signe == 0 {
@@ -1071,7 +1135,8 @@ pub fn verifier(ch: &Champ, qc: &[Rational], h: &[Rational], lam: (&Rational, &R
         }
     }
     let marge = Rational::from(&reste + &erreur_pi);
-    let mut liste: Vec<(Vec<usize>, Rational)> = mons.iter().map(|(e, c)| (e.clone(), Rational::from(c * signe))).collect();
+    let mut liste: Vec<(Vec<usize>, Rational)> =
+        mons.iter().map(|(e, c)| (e.clone(), Rational::from(c * signe))).collect();
     liste.push((vec![0; nvar], -marge));
     let poly = Poly::<Rational>::depuis_monomes(degv, &liste);
     let mut boite: Boite = vec![(-rho.clone(), rho.clone()), (lam.0.clone(), lam.1.clone())];
@@ -1094,7 +1159,11 @@ pub fn verifier(ch: &Champ, qc: &[Rational], h: &[Rational], lam: (&Rational, &R
 /// vers le bas (rationnels de dénominateur 2^20) sur le cercle aux angles φ_i = (i + ½)(π/2)/(K + 1). Renvoie les
 /// cartes rectangles fermées dont l'union est [−R0, R0]² privé de l'intérieur de H, plus les quatre cartes à l'infini,
 /// et les coins (a_i, b_i). H est connexe, contient 0 et est contenu dans le disque fermé de rayon rh.
-pub fn cartes_escalier(r0: &Rational, rh: f64, marches: usize) -> (Vec<(String, crate::dulac::Carte)>, Vec<(Rational, Rational)>) {
+pub fn cartes_escalier(
+    r0: &Rational,
+    rh: f64,
+    marches: usize,
+) -> (Vec<(String, crate::dulac::Carte)>, Vec<(Rational, Rational)>) {
     use crate::dulac::Carte;
     let den = (1u64 << 20) as f64;
     let bas = |x: f64| Rational::from(((x * den).floor() as i64, 1u64 << 20));
@@ -1120,9 +1189,13 @@ pub fn cartes_escalier(r0: &Rational, rh: f64, marches: usize) -> (Vec<(String, 
         let (ai, bi) = &coins[i];
         let lo = if i + 1 < k1 { coins[i + 1].0.clone() } else { Rational::new() };
         // colonnes |x| ∈ [lo, a_i], |y| ≥ b_i (la colonne centrale x ∈ [−a_K, a_K] d'un seul tenant)
-        let cols: Vec<(Rational, Rational)> = if i + 1 < k1 { vec![(lo.clone(), ai.clone()), (neg(ai), neg(&lo))] } else { vec![(neg(ai), ai.clone())] };
+        let cols: Vec<(Rational, Rational)> =
+            if i + 1 < k1 { vec![(lo.clone(), ai.clone()), (neg(ai), neg(&lo))] } else { vec![(neg(ai), ai.clone())] };
         for (j, (x0, x1)) in cols.into_iter().enumerate() {
-            v.push((format!("marche_{}_{}_h", i, j), Carte::Rect { x0: x0.clone(), x1: x1.clone(), y0: bi.clone(), y1: r0.clone() }));
+            v.push((
+                format!("marche_{}_{}_h", i, j),
+                Carte::Rect { x0: x0.clone(), x1: x1.clone(), y0: bi.clone(), y1: r0.clone() },
+            ));
             v.push((format!("marche_{}_{}_b", i, j), Carte::Rect { x0, x1, y0: m.clone(), y1: neg(bi) }));
         }
     }
@@ -1140,7 +1213,11 @@ mod tests {
         // ẋ = λx − y − x(x² + y²), ẏ = x + λy − y(x² + y²) : ṙ = λr − r³, θ̇ = 1
         let mut p = BTreeMap::new();
         let mut s = BTreeMap::new();
-        let un = |c: i64| -> PolQ { let mut z = PolQ::new(); z.insert(vec![], Rational::from(c)); z };
+        let un = |c: i64| -> PolQ {
+            let mut z = PolQ::new();
+            z.insert(vec![], Rational::from(c));
+            z
+        };
         p.insert((3, 0), un(-1));
         p.insert((1, 2), un(-1));
         s.insert((2, 1), un(-1));
@@ -1185,7 +1262,17 @@ mod tests {
     fn mur_hopf_k1() {
         let ch = champ_hopf();
         let lam = (Rational::from((-1, 100)), Rational::from((1, 100)));
-        let mur = Mur { k: 1, n: 15, nl: 4, nq: 0, rc: Rational::from((1, 8)), rho: Rational::from((1, 20)), prof: 18, prof_exact: 4, fn2: false };
+        let mur = Mur {
+            k: 1,
+            n: 15,
+            nl: 4,
+            nq: 0,
+            rc: Rational::from((1, 8)),
+            rho: Rational::from((1, 20)),
+            prof: 18,
+            prof_exact: 4,
+            fn2: false,
+        };
         let r = verifier(&ch, &[], &[], (&lam.0, &lam.1), &mur);
         assert!(r.ok, "{} eps {}", r.issue, r.eps.to_f64());
         assert_eq!(r.signe, -1);
@@ -1224,7 +1311,16 @@ mod tests {
                 let z = Iv { lo: 0.0, hi: 0.0 };
                 let x = d0.d[j].get(&c).copied().unwrap_or(z);
                 let y = d1.d[j].get(&c).copied().unwrap_or(z);
-                assert!(x.lo <= y.hi + 1e-12 && y.lo <= x.hi + 1e-12, "j {} clé {:?} : [{}, {}] contre [{}, {}]", j, c, x.lo, x.hi, y.lo, y.hi);
+                assert!(
+                    x.lo <= y.hi + 1e-12 && y.lo <= x.hi + 1e-12,
+                    "j {} clé {:?} : [{}, {}] contre [{}, {}]",
+                    j,
+                    c,
+                    x.lo,
+                    x.hi,
+                    y.lo,
+                    y.hi
+                );
             }
         }
     }

@@ -54,8 +54,19 @@ pub(super) fn resoudre(p: &ProblemeLp, r: &Regles) -> SolutionLp {
     let t0 = Instant::now();
     let res = mo.try_solve();
     let secondes = t0.elapsed().as_secs_f64();
-    let vide = |st: Statut| SolutionLp { statut: st, primal: vec![], marge: f64::NAN, dual: vec![], dual_boite: vec![], defaut: f64::NAN,
-                                         borne_retenue: r.borne_a, dual_interieur: false, moteur: "highs", secondes, regles: r.clone() };
+    let vide = |st: Statut| SolutionLp {
+        statut: st,
+        primal: vec![],
+        marge: f64::NAN,
+        dual: vec![],
+        dual_boite: vec![],
+        defaut: f64::NAN,
+        borne_retenue: r.borne_a,
+        dual_interieur: false,
+        moteur: "highs",
+        secondes,
+        regles: r.clone(),
+    };
     let sm = match res {
         Ok(s) => s,
         Err(e) => return vide(Statut::Echec(format!("{:?}", e))),
@@ -76,6 +87,17 @@ pub(super) fn resoudre(p: &ProblemeLp, r: &Regles) -> SolutionLp {
     };
     // z_k = −(Lᵀy)_k (identité Lᵀy + z = 0) ; HiGHS donne le coût réduit de la colonne, au signe près
     let dual_boite: Vec<f64> = sol.dual_columns()[..nb].iter().map(|v| -v).collect();
-    SolutionLp { statut, primal: x[..nb].to_vec(), marge, dual: y, dual_boite, defaut: f64::NAN, borne_retenue: r.borne_a,
-                 dual_interieur: false, moteur: "highs", secondes, regles: r.clone() }
+    SolutionLp {
+        statut,
+        primal: x[..nb].to_vec(),
+        marge,
+        dual: y,
+        dual_boite,
+        defaut: f64::NAN,
+        borne_retenue: r.borne_a,
+        dual_interieur: false,
+        moteur: "highs",
+        secondes,
+        regles: r.clone(),
+    }
 }
