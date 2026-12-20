@@ -1,14 +1,14 @@
-//! LP du théorème MH-F (mesure-hyperbolicite-g/THEORIE-MH.md §I.4 bis) : alternative infinitésimale pour l'aire des
-//! plans d'un flot de ℝ³, lue comme direction de la normale sous le flot adjoint.
+//! LP of theorem MH-F (THEORIE-MH §I.4 bis): infinitesimal alternative for the area of
+//! planes of a flow on ℝ³, read as the direction of the normal under the adjoint flow.
 //!
-//! Sur des points de test (x, n) (|n| = 1), avec A = DX(x) :
-//!   ψ_a(x, n) = tr A − ⟨Aᵀn, n⟩ ;   X̂(x, n) = (X(x), −Aᵀn + ⟨Aᵀn, n⟩ n) ;
-//!   ligne : ψ_a + Σ_k a_k (X̂ m_k)(x, n) ≥ c + t,  m_k(x, n) = x^α n^β (|β| pair : fonction de [n]).
-//! Le module ne fait que **monter** le LP (une ligne par point) ; gnoyau::lp le résout ; rien n'est prouvé ici. Les
-//! points de test sont fournis par l'appelant (orchestration Python).
+//! On test points (x, n) (|n| = 1), with A = DX(x):
+//!   ψ_a(x, n) = tr A − ⟨Aᵀn, n⟩;   X̂(x, n) = (X(x), −Aᵀn + ⟨Aᵀn, n⟩ n);
+//!   row: ψ_a + Σ_k a_k (X̂ m_k)(x, n) ≥ c + t,  m_k(x, n) = x^α n^β (|β| even: function of [n]).
+//! The module only **builds** the LP (one row per point); gnoyau::lp solves it; nothing is proved here. The
+//! test points are provided by the caller (Python orchestration).
 use crate::lp::{Forme, ProblemeLp};
 
-/// Champ polynomial : pour chaque composante, liste (exposants, coefficient).
+/// Polynomial field: for each component, list of (exponents, coefficient).
 pub type Champ = Vec<Vec<(Vec<u32>, f64)>>;
 
 fn monome(e: &[u32], x: &[f64]) -> f64 {
@@ -19,7 +19,7 @@ fn eval(c: &[(Vec<u32>, f64)], x: &[f64]) -> f64 {
     c.iter().map(|(e, a)| a * monome(e, x)).sum()
 }
 
-/// ∂/∂x_j d'un polynôme.
+/// ∂/∂x_j of a polynomial.
 fn derive(c: &[(Vec<u32>, f64)], j: usize, x: &[f64]) -> f64 {
     c.iter()
         .filter(|(e, _)| e[j] > 0)
@@ -31,7 +31,7 @@ fn derive(c: &[(Vec<u32>, f64)], j: usize, x: &[f64]) -> f64 {
         .sum()
 }
 
-/// Exposants (α, β) : |α| ≤ dx, |β| ∈ {0, 2, …, dn} pair.
+/// Exponents (α, β): |α| ≤ dx, |β| ∈ {0, 2, …, dn} even.
 pub fn base(dx: u32, dn: u32) -> Vec<(Vec<u32>, Vec<u32>)> {
     let mut v = vec![];
     for a0 in 0..=dx {
@@ -52,8 +52,8 @@ pub fn base(dx: u32, dn: u32) -> Vec<(Vec<u32>, Vec<u32>)> {
     v
 }
 
-/// Monte le LP (forme marge) ; `points` : (x, n) avec |n| = 1 ; `echelle` : x est remplacé par x / echelle dans la base
-/// (conditionnement), sans changer le champ.
+/// Build the LP (margin form); `points`: (x, n) with |n| = 1; `echelle`: x is replaced by x / echelle in the basis
+/// (conditioning), without changing the field.
 pub fn monter(
     champ: &Champ,
     points: &[([f64; 3], [f64; 3])],
@@ -100,8 +100,8 @@ pub fn monter(
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// Champ linéaire diagonal X = diag(−1, 2, 3) x : au point x = 0, l'aire du plan n^⊥ croît au taux tr A − ⟨Aᵀn, n⟩ ;
-    /// pour n = e₁, plan (y, z) : 2 + 3 = 5.
+    /// Diagonal linear field X = diag(−1, 2, 3) x: at the point x = 0, the area of the plane n^⊥ grows at rate tr A − ⟨Aᵀn, n⟩;
+    /// for n = e₁, plane (y, z): 2 + 3 = 5.
     #[test]
     fn taux_aire_diagonal() {
         let ch: Champ = vec![vec![(vec![1, 0, 0], -1.0)], vec![(vec![0, 1, 0], 2.0)], vec![(vec![0, 0, 1], 3.0)]];

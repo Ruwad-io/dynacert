@@ -1,14 +1,14 @@
-//! Lecture du graphe de tubes vérifié (THEORIE-G §6 (b)–(c), §13), tout en entiers ou rationnels exacts :
-//! - indice de Conley homologique du bloc abstrait : H₂ ≅ ker(I − M±), H₁ ≅ coker(I − M±) (forme de Smith exacte) ;
-//! - entropie : encadrement exact de ρ(A_𝒢) par Collatz–Wielandt (min et max de (A x)_i / x_i, x > 0 rationnel),
-//!   h_top(F) ≥ log ρ(A_𝒢) (théorème G (c)) ;
-//! - orbites périodiques : tr(A^p) chemins fermés de longueur p ; au moins une orbite par cycle, jonctions renversées
-//!   comprises (union-g/UNION.md C1, indice de Dold, sans Pireddu–Zanolin) ; cycles simples courts ;
-//! - indice de Lefschetz de F^p : L(F^p) = −tr(M±^p) (UNION.md C2) ; par cycle ζ : indice −s_ζ, multiplicateur
-//!   instable de signe s_ζ (C3) ;
-//! - polynômes exacts det(I − tA) et det(I − tM±) (identités de Newton sur les traces) ; ρ(M±) ≤ ρ(A) se lit sur le
-//!   second (U-D).
-//! Statut : formules de THEORIE-G et UNION.md (preuves de l'IA, non relues) ; ce module ne fait que les calculer.
+//! Reading of the checked tube graph (THEORIE-G §6 (b)–(c), §13), all in integers or exact rationals:
+//! - homological Conley index of the abstract block: H₂ ≅ ker(I − M±), H₁ ≅ coker(I − M±) (exact Smith form);
+//! - entropy: exact enclosure of ρ(A_𝒢) by Collatz–Wielandt (min and max of (A x)_i / x_i, x > 0 rational),
+//!   h_top(F) ≥ log ρ(A_𝒢) (theorem G (c));
+//! - periodic orbits: tr(A^p) closed paths of length p; at least one orbit per cycle, reversed junctions
+//!   included (UNION C1, Dold index, without Pireddu–Zanolin); short simple cycles;
+//! - Lefschetz index of F^p: L(F^p) = −tr(M±^p) (UNION C2); per cycle ζ: index −s_ζ, unstable
+//!   multiplier of sign s_ζ (C3);
+//! - exact polynomials det(I − tA) and det(I − tM±) (Newton identities on the traces); ρ(M±) ≤ ρ(A) can be read on the
+//!   second one (U-D).
+//! Status: formulas of THEORIE-G and UNION (AI-written proofs, not yet reviewed); this module only computes them.
 use rug::{Integer, Rational};
 use serde_json::{json, Value};
 
@@ -17,7 +17,7 @@ pub struct Analyse {
     pub rang_i_moins_m: usize,
     /// H₂ = Z^{dim_noyau}
     pub dim_noyau: usize,
-    /// H₁ = Z^{rang libre} ⊕ ⊕ Z/d_i (facteurs invariants d_i > 1)
+    /// H₁ = Z^{free rank} ⊕ ⊕ Z/d_i (invariant factors d_i > 1)
     pub h1_libre: usize,
     pub h1_torsion: Vec<Integer>,
     pub rho_min: Rational,
@@ -26,12 +26,12 @@ pub struct Analyse {
     pub traces_a: Vec<Integer>,
     pub traces_m: Vec<Integer>,
     pub cycles: Vec<Vec<usize>>,
-    /// coefficients de det(I − tA) et det(I − tM±), degrés 0..n
+    /// coefficients of det(I − tA) and det(I − tM±), degrees 0..n
     pub det_i_moins_ta: Vec<Integer>,
     pub det_i_moins_tm: Vec<Integer>,
 }
 
-/// det(I − tX) à partir de tr(X^p), p = 1..n (identités de Newton : k c_k = −Σ_{j=1..k} tr(X^j) c_{k−j}).
+/// det(I − tX) from tr(X^p), p = 1..n (Newton identities: k c_k = −Σ_{j=1..k} tr(X^j) c_{k−j}).
 pub fn det_i_moins_t(traces: &[Integer], n: usize) -> Vec<Integer> {
     let mut c = vec![Integer::from(1)];
     for k in 1..=n {
@@ -64,14 +64,14 @@ impl Analyse {
     }
 }
 
-/// Facteurs invariants (forme de Smith) d'une matrice entière : rend (rang, facteurs non nuls d_1 | d_2 | …).
+/// Invariant factors (Smith form) of an integer matrix: returns (rank, non-zero factors d_1 | d_2 | …).
 pub fn smith(m: &[Vec<Integer>]) -> (usize, Vec<Integer>) {
     let mut a: Vec<Vec<Integer>> = m.to_vec();
     let (nr, nc) = (a.len(), a.first().map_or(0, |r| r.len()));
     let mut diag = vec![];
     let mut t = 0;
     while t < nr.min(nc) {
-        // pivot : plus petit |a_ij| non nul dans la sous-matrice
+        // pivot: smallest non-zero |a_ij| in the submatrix
         let mut piv = None;
         for i in t..nr {
             for j in t..nc {
@@ -118,7 +118,7 @@ pub fn smith(m: &[Vec<Integer>]) -> (usize, Vec<Integer>) {
                 }
             }
             if fini {
-                // divisibilité : a_tt doit diviser tout le reste
+                // divisibility: a_tt must divide all the rest
                 let mut mauvais = None;
                 for i in t + 1..nr {
                     for j in t + 1..nc {
@@ -159,7 +159,7 @@ fn matpow_traces(m: &[Vec<Integer>], pmax: usize) -> Vec<Integer> {
     out
 }
 
-/// Composantes fortement connexes (fermeture transitive, n modeste).
+/// Strongly connected components (transitive closure, modest n).
 pub fn composantes(a: &[Vec<usize>]) -> Vec<Vec<usize>> {
     let n = a.len();
     let mut r: Vec<Vec<bool>> = (0..n).map(|i| (0..n).map(|j| i == j || a[i][j] > 0).collect()).collect();
@@ -189,11 +189,11 @@ pub fn composantes(a: &[Vec<usize>]) -> Vec<Vec<usize>> {
     out
 }
 
-/// Encadrement exact de ρ(A) pour A ≥ 0, graphe réductible permis : ρ(A) = max_C ρ(A_C) sur les composantes fortement
-/// connexes. Sur chaque C non triviale, x > 0 obtenu par puissances de A_C + I (flottant, hors preuve ; converge aussi
-/// pour une composante périodique), puis min_i (A_C x)_i/x_i ≤ ρ(A_C) ≤ max_i (A_C x)_i/x_i en rationnels exacts
-/// (Collatz–Wielandt). Correction signalée par le fil cœur G (outils/rho_cw.py, e69c033) : sans découpage, le minorant
-/// valait 0 sur un graphe réductible.
+/// Exact enclosure of ρ(A) for A ≥ 0, reducible graph allowed: ρ(A) = max_C ρ(A_C) over the strongly connected
+/// components. On each non-trivial C, x > 0 obtained by powers of A_C + I (floating point, outside the proof; also converges
+/// for a periodic component), then min_i (A_C x)_i/x_i ≤ ρ(A_C) ≤ max_i (A_C x)_i/x_i in exact rationals
+/// (Collatz–Wielandt). Fix reported by an independent checker (rho_cw.py): without splitting, the lower bound
+/// was 0 on a reducible graph.
 pub fn collatz_wielandt(a: &[Vec<usize>]) -> (Rational, Rational) {
     let (mut lo, mut hi) = (Rational::new(), Rational::new());
     for c in composantes(a) {
@@ -226,15 +226,15 @@ pub fn collatz_wielandt(a: &[Vec<usize>]) -> (Rational, Rational) {
     (lo, hi)
 }
 
-/// Certificat exact de ρ(A) < 1 pour une matrice A ≥ 0 à poids rationnels (matrice de graphe pondérée) : le plus petit
-/// K ≤ kmax tel que toutes les sommes de lignes de A^K soient < 1 (alors ‖A^K‖_∞ < 1, donc ρ(A) < 1). `None` si aucun
-/// K ≤ kmax ne convient (ne prouve pas ρ ≥ 1). Sert aux conditions de fuite (E1), (E2) de pistes/union-g/FLOT.md §3
-/// (poids 1/m_ε et κ_ε par arête). Fil union de G, 19 déc. 2026.
+/// Exact certificate of ρ(A) < 1 for a matrix A ≥ 0 with rational weights (weighted graph matrix): the smallest
+/// K ≤ kmax such that all row sums of A^K are < 1 (then ‖A^K‖_∞ < 1, hence ρ(A) < 1). `None` if no
+/// K ≤ kmax works (does not prove ρ ≥ 1). Used for the escape conditions (E1), (E2) of FLOT §3
+/// (weights 1/m_ε and κ_ε per edge). Added on 2026-12-19.
 pub fn rayon_pondere_sous_un(a: &[Vec<Rational>], kmax: usize) -> Option<usize> {
     let n = a.len();
     assert!(a.iter().all(|r| r.len() == n && r.iter().all(|x| *x >= 0)));
     let un = Rational::from(1);
-    let mut v = vec![un.clone(); n]; // v = A^K · 1 : sommes de lignes de A^K
+    let mut v = vec![un.clone(); n]; // v = A^K · 1: row sums of A^K
     for k in 1..=kmax {
         v = (0..n).map(|i| (0..n).fold(Rational::new(), |s, j| s + Rational::from(&a[i][j] * &v[j]))).collect();
         if v.iter().all(|x| *x < un) {
@@ -271,7 +271,7 @@ fn cycles_simples(a: &[Vec<usize>], lmax: usize) -> Vec<Vec<usize>> {
     out
 }
 
-/// `adj[v][w]` = nombre d'arêtes v → w ; `signee[w][v]` = (M±)_{wv}.
+/// `adj[v][w]` = number of edges v → w; `signee[w][v]` = (M±)_{wv}.
 pub fn analyser(adj: &[Vec<usize>], signee: &[Vec<i64>], pmax: usize) -> Analyse {
     let n = adj.len();
     let i_m: Vec<Vec<Integer>> =

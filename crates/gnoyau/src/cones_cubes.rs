@@ -1,13 +1,13 @@
-//! Cônes sur un graphe de cubes en dimension 2 (pistes/quasi-prouves/THEOREME-HENON-CONES.md, fil « quasi-prouvés »).
+//! Cones on a graph of cubes in dimension 2 (THEOREME-HENON-CONES).
 //!
-//! Pour une arête v → w d'un graphe de cubes d'une application F du plan, h = c_w⁻¹ ∘ F ∘ c_v. Quand la jacobienne
-//! Dh(z) est AFFINE en z ∈ [−1, 1]² (cas de Hénon), on teste en rationnels exacts, avec le cône C = {|v₂| ≤ |v₁|} :
-//! - (C1) ∃ σ ∈ {±1} : pour v = (1, t), |t| ≤ 1 : σ (Dh v)₁ ≥ μ et |(Dh v)₂| ≤ κ |(Dh v)₁| ;
-//! - (C2) pour w = (s, 1), |s| ≤ 1 : |(Dh⁻¹ w)₂| ≥ μ (det Dh constant non nul exigé).
-//! Les quantités testées sont multi-affines en (z₁, z₂, t) ou (z₁, z₂, s) : le test aux 8 sommets est complet.
-//! Conséquence (lemmes U et S du texte) : sur tout cycle, au plus un point fixe ; il est de type selle et le signe de
-//! son multiplicateur instable est le produit des σ. Statut : prouvé par l'IA, relecture en cours ; ce module ne fait
-//! que les tests finis.
+//! For an edge v → w of a cube graph of a planar map F, h = c_w⁻¹ ∘ F ∘ c_v. When the Jacobian
+//! Dh(z) is AFFINE in z ∈ [−1, 1]² (Hénon case), we test in exact rationals, with the cone C = {|v₂| ≤ |v₁|}:
+//! - (C1) ∃ σ ∈ {±1}: for v = (1, t), |t| ≤ 1: σ (Dh v)₁ ≥ μ and |(Dh v)₂| ≤ κ |(Dh v)₁|;
+//! - (C2) for w = (s, 1), |s| ≤ 1: |(Dh⁻¹ w)₂| ≥ μ (constant non-zero det Dh required).
+//! The tested quantities are multi-affine in (z₁, z₂, t) or (z₁, z₂, s): the test at the 8 vertices is complete.
+//! Consequence (lemmas U and S of the text): on every cycle, at most one fixed point; it is a saddle and the sign of
+//! its unstable multiplier is the product of the σ. Status: proved by AI, review in progress; this module only runs
+//! the finite tests.
 use rug::Rational;
 
 pub type M2 = [[Rational; 2]; 2];
@@ -38,21 +38,21 @@ fn comb(a0: &M2, a1: &M2, a2: &M2, z1: &Rational, z2: &Rational) -> M2 {
     [[e(0, 0), e(0, 1)], [e(1, 0), e(1, 1)]]
 }
 
-/// Résultat des tests (C1), (C2) pour une arête.
+/// Result of the tests (C1), (C2) for one edge.
 #[derive(Debug, Clone)]
 pub struct VerdictCone {
     pub sigma: i32,
     pub c1: bool,
     pub c2: bool,
-    /// min σ (Dh v)₁ sur les sommets (expansion)
+    /// min σ (Dh v)₁ over the vertices (expansion)
     pub min_u1: Rational,
-    /// min |(Dh⁻¹ w)₂| sur les sommets
+    /// min |(Dh⁻¹ w)₂| over the vertices
     pub min_v2: Rational,
 }
 
-/// Teste (C1), (C2) pour Dh(z) = a0 + z₁ a1 + z₂ a2. Exige det constant (vérifié aux 4 coins et au centre, ce qui
-/// suffit : det d'une matrice affine en z est un polynôme de degré ≤ 2 en z ; égal aux 4 coins, au centre et aux
-/// 4 milieux, il est constant — on teste ces 9 points).
+/// Test (C1), (C2) for Dh(z) = a0 + z₁ a1 + z₂ a2. Requires a constant det (checked at the 4 corners and the centre, which
+/// is enough: det of a matrix affine in z is a polynomial of degree ≤ 2 in z; equal at the 4 corners, the centre and the
+/// 4 midpoints, it is constant — we test these 9 points).
 pub fn tester_arete(a0: &M2, a1: &M2, a2: &M2, mu: &Rational, kappa: &Rational) -> Option<VerdictCone> {
     let pm = [q(-1), q(1)];
     let trois = [q(-1), q(0), q(1)];
@@ -114,7 +114,7 @@ pub fn tester_arete(a0: &M2, a1: &M2, a2: &M2, mu: &Rational, kappa: &Rational) 
     Some(VerdictCone { sigma, c1, c2, min_u1, min_v2 })
 }
 
-/// Jacobienne affine de h = c_w⁻¹ ∘ Hénon ∘ c_v : Dh(z) = M_w⁻¹ [[−2a x₁(z), 1], [b, 0]] M_v, x₁(z) = p_v0 + (M_v z)₀.
+/// Affine Jacobian of h = c_w⁻¹ ∘ Hénon ∘ c_v: Dh(z) = M_w⁻¹ [[−2a x₁(z), 1], [b, 0]] M_v, x₁(z) = p_v0 + (M_v z)₀.
 pub fn jacobienne_henon(a: &Rational, b: &Rational, pv: &[Rational; 2], mv: &M2, mw: &M2) -> Option<(M2, M2, M2)> {
     let mwi = inv(mw)?;
     let deux_a = Rational::from(a * 2);
@@ -132,8 +132,8 @@ mod tests {
         s.parse::<Rational>().unwrap()
     }
 
-    /// Le certificat de Hénon du fil temps-discret : les 20 arêtes passent (C1), (C2) avec μ = 6/5, κ = 9/10,
-    /// et μ = 3/2 est refusé. Résultat identique aux deux programmes Python de pistes/quasi-prouves.
+    /// The Hénon certificate: all 20 edges pass (C1), (C2) with μ = 6/5, κ = 9/10,
+    /// and μ = 3/2 is refused. Same result as the two independent Python checkers.
     #[test]
     fn henon_certificat() {
         for nom in ["certificat_K12_5_cap1.json", "certificat_K12_5.json"] {
@@ -142,7 +142,7 @@ mod tests {
     }
 
     fn henon_un(nom: &str) {
-        // Donnée externe : GNOYAU_PISTES absent ⇒ sauté (CI) ; présent et fichier absent ⇒ échec, jamais à vide.
+        // External data: GNOYAU_PISTES unset ⇒ skipped (CI); set and file missing ⇒ failure, never vacuous.
         let Some(racine) = std::env::var_os("GNOYAU_PISTES") else {
             eprintln!("GNOYAU_PISTES absent : certificat de Hénon {nom} sauté");
             return;
@@ -182,7 +182,7 @@ mod tests {
         assert!(refus, "μ = 3/2 doit être refusé sur au moins une arête");
     }
 
-    /// Mutation : une jacobienne non hyperbolique (rotation) est refusée.
+    /// Mutation: a non-hyperbolic Jacobian (rotation) is refused.
     #[test]
     fn rotation_refusee() {
         let z = || [[q(0), q(0)], [q(0), q(0)]];

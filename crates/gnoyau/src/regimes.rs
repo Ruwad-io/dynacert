@@ -1,14 +1,14 @@
-//! Lecture du graphe de tubes par les énoncés de l'union (pistes/union-g/UNION.md), en entiers ou rationnels exacts :
-//! - indices de Lefschetz : ind(F^p) = −tr(M±^p), et fonction zêta de Lefschetz exp(Σ ind(F^p) t^p / p) = det(I − t M±)
-//!   (corollaire C2) ; le même calcul sur A_𝒢 donne det(I − t A_𝒢) (zêta d'Artin–Mazur du décalage) ;
-//! - graphe signé équilibré ou anti-équilibré : pour A_𝒢 primitive, ρ(M±) = ρ(A_𝒢) si et seulement si l'un des deux
-//!   (proposition U-D (iii)) ; sinon la borne d'entropie par l'homologie est strictement plus faible que G (c) ;
-//! - régime d'un cycle (flux par sommet) et fourchette certifiée de la moyenne en temps d'une observable le long des
-//!   orbites de ce régime (théorème U-L (c)), à partir des temps de vol τ⁻ ≤ τ ≤ τ⁺ et des bornes h⁻ ≤ h ≤ h⁺ par tube.
-//! Statut : énoncés de UNION.md (prouvés par l'IA, pas de relecture humaine) ; ce module ne fait que les calculer.
+//! Reading of the tube graph through the statements of UNION, in integers or exact rationals:
+//! - Lefschetz indices: ind(F^p) = −tr(M±^p), and Lefschetz zeta function exp(Σ ind(F^p) t^p / p) = det(I − t M±)
+//!   (corollary C2); the same computation on A_𝒢 gives det(I − t A_𝒢) (Artin–Mazur zeta of the shift);
+//! - balanced or anti-balanced signed graph: for primitive A_𝒢, ρ(M±) = ρ(A_𝒢) if and only if one of the two
+//!   (proposition U-D (iii)); otherwise the entropy bound from homology is strictly weaker than G (c);
+//! - regime of a cycle (flux per vertex) and certified range of the time average of an observable along the
+//!   orbits of this regime (theorem U-L (c)), from the flight times τ⁻ ≤ τ ≤ τ⁺ and the bounds h⁻ ≤ h ≤ h⁺ per tube.
+//! Status: statements of UNION (proved by AI, no human review); this module only computes them.
 use rug::{Integer, Rational};
 
-/// Coefficients c_0, …, c_n de det(I − t M) = Σ c_k t^k (identités de Newton, divisions exactes dans ℤ).
+/// Coefficients c_0, …, c_n of det(I − t M) = Σ c_k t^k (Newton identities, exact divisions in ℤ).
 pub fn zeta(m: &[Vec<i64>]) -> Vec<Integer> {
     let n = m.len();
     let mi: Vec<Vec<Integer>> = m.iter().map(|r| r.iter().map(|&x| Integer::from(x)).collect()).collect();
@@ -35,7 +35,7 @@ pub fn zeta(m: &[Vec<i64>]) -> Vec<Integer> {
     c
 }
 
-/// ind(F^p) = −tr(M±^p) pour p = 1, …, pmax (`signee` = M±, convention indifférente : la trace ignore la transposition).
+/// ind(F^p) = −tr(M±^p) for p = 1, …, pmax (`signee` = M±, convention irrelevant: the trace ignores transposition).
 pub fn indices_lefschetz(signee: &[Vec<i64>], pmax: usize) -> Vec<Integer> {
     let n = signee.len();
     let mi: Vec<Vec<Integer>> = signee.iter().map(|r| r.iter().map(|&x| Integer::from(x)).collect()).collect();
@@ -54,16 +54,16 @@ pub fn indices_lefschetz(signee: &[Vec<i64>], pmax: usize) -> Vec<Integer> {
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Equilibre {
-    /// tout cycle a le signe +1 : M± est conjuguée à A_𝒢 par une matrice diagonale de signes
+    /// every cycle has sign +1: M± is conjugate to A_𝒢 by a diagonal sign matrix
     Equilibre,
-    /// tout cycle a le signe (−1)^longueur : −M± est conjuguée à A_𝒢
+    /// every cycle has sign (−1)^length: −M± is conjugate to A_𝒢
     AntiEquilibre,
-    /// ni l'un ni l'autre : ρ(M±) < ρ(A_𝒢) si A_𝒢 est primitive
+    /// neither: ρ(M±) < ρ(A_𝒢) if A_𝒢 is primitive
     Ni,
 }
 
-/// Existence d'un potentiel σ : sommets → ±1 avec s_ε = σ(v) σ(w) sur toute arête (v, w, s_ε).
-/// Sur un graphe fortement connexe, c'est équivalent à « tout cycle orienté a le signe +1 ».
+/// Existence of a potential σ: vertices → ±1 with s_ε = σ(v) σ(w) on every edge (v, w, s_ε).
+/// On a strongly connected graph, this is equivalent to "every directed cycle has sign +1".
 fn a_un_potentiel(n: usize, aretes: &[(usize, usize, i32)]) -> bool {
     let mut sigma = vec![0i32; n];
     for depart in 0..n {
@@ -94,7 +94,7 @@ fn a_un_potentiel(n: usize, aretes: &[(usize, usize, i32)]) -> bool {
     true
 }
 
-/// Classe d'équilibre du graphe signé (à utiliser sur un graphe fortement connexe).
+/// Balance class of the signed graph (use on a strongly connected graph).
 pub fn equilibre(n: usize, aretes: &[(usize, usize, i32)]) -> Equilibre {
     if a_un_potentiel(n, aretes) {
         return Equilibre::Equilibre;
@@ -107,8 +107,8 @@ pub fn equilibre(n: usize, aretes: &[(usize, usize, i32)]) -> Equilibre {
     }
 }
 
-/// Régime d'un cycle : flux par sommet f_v = (nombre de passages par v) / longueur. `cycle` liste les sommets visités,
-/// sans répéter le premier à la fin.
+/// Regime of a cycle: flux per vertex f_v = (number of visits to v) / length. `cycle` lists the visited vertices,
+/// without repeating the first one at the end.
 pub fn regime_du_cycle(n: usize, cycle: &[usize]) -> Vec<Rational> {
     let mut f = vec![Rational::new(); n];
     for &v in cycle {
@@ -117,9 +117,9 @@ pub fn regime_du_cycle(n: usize, cycle: &[usize]) -> Vec<Rational> {
     f
 }
 
-/// Fourchette certifiée de la moyenne en temps de h le long d'une orbite de régime f (U-L (c)) :
-/// moyenne = (Σ_k ∫_0^{τ_k} h) / (Σ_k τ_k), avec τ_k ∈ [τ⁻_v, τ⁺_v] et h ∈ [h⁻_v, h⁺_v] dans le tube v, fréquence f_v.
-/// Valable pour h de signe quelconque. Rend None si une donnée est incohérente (τ⁻ ≤ 0, bornes renversées, flux nul).
+/// Certified range of the time average of h along an orbit with regime f (U-L (c)):
+/// average = (Σ_k ∫_0^{τ_k} h) / (Σ_k τ_k), with τ_k ∈ [τ⁻_v, τ⁺_v] and h ∈ [h⁻_v, h⁺_v] in tube v, frequency f_v.
+/// Valid for h of any sign. Returns None if some data is inconsistent (τ⁻ ≤ 0, reversed bounds, zero flux).
 pub fn fourchette_moyenne(
     f: &[Rational],
     tau_min: &[Rational],
@@ -157,17 +157,17 @@ pub fn fourchette_moyenne(
     Some((bas, haut))
 }
 
-/// Polynôme de torsion Δ(x) = det(I − M(x)), M(x)[w][v] = Σ_{ε : v → w} s_ε x_ε, une indéterminée par arête
-/// (union-g/POLYNOME.md, théorème U-T). Rend la liste de ses termes : (arêtes triées de la collection, coefficient),
-/// une collection étant un ensemble de cycles simples deux à deux disjoints ; le coefficient vaut ∏ (−s_ζ) = ±1.
-/// Le premier terme est la collection vide (coefficient 1). Les termes d'un seul cycle donnent les cycles simples
-/// avec leur indice de point fixe −s_ζ. Exponentiel en général : pour de petits graphes ou des graphes peu branchés.
+/// Torsion polynomial Δ(x) = det(I − M(x)), M(x)[w][v] = Σ_{ε : v → w} s_ε x_ε, one indeterminate per edge
+/// (POLYNOME, theorem U-T). Returns the list of its terms: (sorted edges of the collection, coefficient),
+/// a collection being a set of pairwise disjoint simple cycles; the coefficient equals ∏ (−s_ζ) = ±1.
+/// The first term is the empty collection (coefficient 1). The single-cycle terms give the simple cycles
+/// with their fixed-point index −s_ζ. Exponential in general: for small or sparsely branched graphs.
 pub fn polynome_torsion(n: usize, aretes: &[(usize, usize, i32)]) -> Vec<(Vec<usize>, i32)> {
     let mut sortantes = vec![Vec::new(); n];
     for (i, &(v, _, _)) in aretes.iter().enumerate() {
         sortantes[v].push(i);
     }
-    // cycles simples : (arêtes triées, sommets, signe), chacun trouvé une fois depuis son plus petit sommet
+    // simple cycles: (sorted edges, vertices, sign), each found once from its smallest vertex
     let mut cycles: Vec<(Vec<usize>, Vec<bool>, i32)> = Vec::new();
     fn dfs(
         d: usize,

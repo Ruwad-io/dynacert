@@ -1,40 +1,40 @@
-//! Certificat relatif par éclatement quasi-homogène (pistes/certificats-relatifs-g/THEORIE-RZ.md, partie I,
-//! théorème REL-1 et proposition REL-2).
+//! Relative certificate by quasi-homogeneous blow-up (THEORIE-RZ, part I,
+//! theorem REL-1 and proposition REL-2).
 //!
-//! Problème : près d'un point dégénéré (ici l'origine), Φ s'annule ; aucune borne **absolue** Φ ≥ e > 0 n'existe, et
-//! un juge à erreur absolue e échoue sur tout un voisinage. Remède : éclater, puis diviser exactement.
-//! Trois étapes, toutes exactes (aucun flottant) :
-//! 1. Substitution pondérée, carte (k, ±) : x_k = ±s^{w_k}, x_i = s^{w_i} X_i (i ≠ k), s ∈ [0, s0], |X_i| ≤ 1.
-//!    s reste **une seule** variable (relâcher s² en un paramètre libre casse les annulations : échec de
-//!    degenerescences-g/code/eclate63.py).
-//! 2. Division par s^m, m = plus petit degré pondéré Σ w_i α_i des monômes de Φ (le même dans toutes les cartes).
-//! 3. Juge de Bernstein (`verdict::positif_auto`) sur le quotient Q = Φ / s^m.
-//! Si Q > 0 sur toutes les cartes : Φ(x) ≥ q_min · ρ_w(x)^m pour 0 < ρ_w(x) ≤ s0, où ρ_w(x) = max_k |x_k|^{1/w_k}.
+//! Problem: near a degenerate point (here the origin), Φ vanishes; no **absolute** bound Φ ≥ e > 0 exists, and
+//! a judge with absolute error e fails on a whole neighbourhood. Remedy: blow up, then divide exactly.
+//! Three steps, all exact (no floating point):
+//! 1. Weighted substitution, chart (k, ±): x_k = ±s^{w_k}, x_i = s^{w_i} X_i (i ≠ k), s ∈ [0, s0], |X_i| ≤ 1.
+//!    s stays **a single** variable (relaxing s² into a free parameter breaks the cancellations: failure of
+//!    an earlier prototype, eclate63.py).
+//! 2. Division by s^m, m = smallest weighted degree Σ w_i α_i of the monomials of Φ (the same in every chart).
+//! 3. Bernstein judge (`verdict::positif_auto`) on the quotient Q = Φ / s^m.
+//! If Q > 0 on every chart: Φ(x) ≥ q_min · ρ_w(x)^m for 0 < ρ_w(x) ≤ s0, where ρ_w(x) = max_k |x_k|^{1/w_k}.
 //!
-//! Critère d'arrêt (demande du fil « renormalisation ») : P(X) = Q(0, X) est la partie principale quasi-homogène, lue
-//! sur le diviseur exceptionnel s = 0. Si un minorant certifié de P dépasse un majorant certifié de |Q − P| sur la
-//! carte, Q > 0 est prouvé par la partie principale seule (« arret » = vrai) : inutile d'éclater plus.
-//! Écrit le 20 déc. 2026 par le fil « certificats relatifs et zones ». Énoncés : preuve IA, non relue.
+//! Stop criterion (requested by the renormalisation work): P(X) = Q(0, X) is the quasi-homogeneous principal part, read
+//! on the exceptional divisor s = 0. If a certified lower bound of P exceeds a certified upper bound of |Q − P| on the
+//! chart, Q > 0 is proved by the principal part alone ("arret" = true): no need to blow up further.
+//! Written on 2026-12-20. Statements: AI-written proof, not yet reviewed.
 use crate::bernstein::{borne_inf, Prepare};
 use crate::poly::{Boite, Poly};
 use crate::verdict::{positif_auto, Issue};
 use rug::Rational;
 use serde_json::{json, Value};
 
-/// Carte (k, signe) de l'éclatement : variables (s, X_i pour i ≠ k).
+/// Chart (k, sign) of the blow-up: variables (s, X_i for i ≠ k).
 #[derive(Clone, Debug)]
 pub struct Carte {
     pub k: usize,
     pub positif: bool,
-    /// quotient Q(s, X) = Φ / s^m dans cette carte
+    /// quotient Q(s, X) = Φ / s^m in this chart
     pub q: Poly<Rational>,
-    /// partie principale P(X) = Q(0, X) (polynôme en les X seuls ; constante si n = 1)
+    /// principal part P(X) = Q(0, X) (polynomial in the X only; constant if n = 1)
     pub p: Poly<Rational>,
-    /// reste R = Q − P (termes de degré ≥ 1 en s)
+    /// remainder R = Q − P (terms of degree ≥ 1 in s)
     pub r: Poly<Rational>,
 }
 
-/// Indices multi → rangement de `Poly` (dernière variable la plus rapide).
+/// Multi-indices → `Poly` storage (last variable fastest).
 fn multi(deg: &[usize], mut idx: usize) -> Vec<usize> {
     let mut e = vec![0; deg.len()];
     for i in (0..deg.len()).rev() {
@@ -47,7 +47,7 @@ fn rang(deg: &[usize], e: &[usize]) -> usize {
     e.iter().zip(deg).fold(0, |a, (k, d)| a * (d + 1) + k)
 }
 
-/// Ordre pondéré m = min Σ w_i α_i sur les monômes non nuls ; None si Φ = 0.
+/// Weighted order m = min Σ w_i α_i over the non-zero monomials; None if Φ = 0.
 pub fn ordre(phi: &Poly<Rational>, w: &[usize]) -> Option<usize> {
     phi.c
         .iter()
@@ -57,7 +57,7 @@ pub fn ordre(phi: &Poly<Rational>, w: &[usize]) -> Option<usize> {
         .min()
 }
 
-/// Construit la carte (k, ±) : substitution exacte puis division par s^m.
+/// Build the chart (k, ±): exact substitution then division by s^m.
 pub fn carte(phi: &Poly<Rational>, w: &[usize], k: usize, positif: bool, m: usize) -> Carte {
     let n = phi.nvars();
     let dmax: usize = phi
@@ -83,7 +83,7 @@ pub fn carte(phi: &Poly<Rational>, w: &[usize], k: usize, positif: bool, m: usiz
         let j = rang(&deg, &e);
         q.c[j] += Rational::from(c * signe);
     }
-    // P = Q(0, X) : tranche s⁰ ; R = Q − P
+    // P = Q(0, X): slice s⁰; R = Q − P
     let mut degp = deg.clone();
     degp[0] = 0;
     let mut p = Poly::<Rational>::zeros(degp.clone());
@@ -106,11 +106,11 @@ fn neg(p: &Poly<Rational>) -> Poly<Rational> {
 pub struct RapportCarte {
     pub nom: String,
     pub issue: Issue,
-    /// minorant certifié de P sur le diviseur (X ∈ [−1, 1]^{n−1})
+    /// certified lower bound of P on the divisor (X ∈ [−1, 1]^{n−1})
     pub marge_principale: Rational,
-    /// majorant certifié de |Q − P| sur [0, s0] × [−1, 1]^{n−1}
+    /// certified upper bound of |Q − P| on [0, s0] × [−1, 1]^{n−1}
     pub reste_max: Rational,
-    /// marge_principale > reste_max : Q > 0 prouvé par la partie principale seule
+    /// marge_principale > reste_max: Q > 0 proved by the principal part alone
     pub arret: bool,
 }
 
@@ -118,11 +118,11 @@ pub struct RapportCarte {
 pub struct Rapport {
     pub ordre: usize,
     pub cartes: Vec<RapportCarte>,
-    /// toutes les cartes prouvées
+    /// every chart proved
     pub prouve: bool,
 }
 
-/// Certificat relatif de Φ > 0 sur le voisinage pondéré {0 < ρ_w(x) ≤ s0} (THEORIE-RZ, REL-2).
+/// Relative certificate of Φ > 0 on the weighted neighbourhood {0 < ρ_w(x) ≤ s0} (THEORIE-RZ, REL-2).
 pub fn certifier(
     phi: &Poly<Rational>,
     w: &[usize],
@@ -146,7 +146,7 @@ pub fn certifier(
             b.extend((1..n).map(|_| (Rational::from(-1), Rational::from(1))));
             let (ri, re) = positif_auto(&c.q, &b, prof, prof_exact);
             let issue = re.map_or(ri.issue, |r| r.issue);
-            // P a le degré 0 en s : son minorant sur la boîte entière est celui sur le diviseur s = 0
+            // P has degree 0 in s: its lower bound on the whole box is the one on the divisor s = 0
             let marge = if n == 1 { c.p.c[0].clone() } else { borne_inf(&Prepare::new(&c.p), &b, prof) };
             let rmin = borne_inf(&Prepare::new(&c.r), &b, prof);
             let rmax = -borne_inf(&Prepare::new(&neg(&c.r)), &b, prof);
@@ -165,7 +165,7 @@ pub fn certifier(
     Ok(Rapport { ordre: m, cartes, prouve })
 }
 
-/// Polynôme dense en JSON : {"deg": [d1, …, dn], "monomes": [[[e1, …, en], "p/q"], …]}.
+/// Dense polynomial as JSON: {"deg": [d1, …, dn], "monomes": [[[e1, …, en], "p/q"], …]}.
 pub fn poly_json(v: &Value) -> Result<Poly<Rational>, String> {
     let deg: Vec<usize> = v["deg"]
         .as_array()

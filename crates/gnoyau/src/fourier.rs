@@ -1,12 +1,12 @@
-//! Couche Fourier 2D pour Navier–Stokes (forme vorticité) sur le tore [0, 2π]², modes bas seulement.
+//! 2D Fourier layer for Navier–Stokes (vorticity form) on the torus [0, 2π]², low modes only.
 //!
-//! Équation : ∂_t ω + B(ω, ω) = ν Δω + f, avec u = ∇^⊥ψ, Δψ = −ω. En Fourier, ψ_k = ω_k / |k|² et
+//! Equation: ∂_t ω + B(ω, ω) = ν Δω + f, with u = ∇^⊥ψ, Δψ = −ω. In Fourier, ψ_k = ω_k / |k|² and
 //!   B(ω, ω)_k = Σ_{p + q = k, p, q ∈ K} (p₁ q₂ − p₂ q₁) / |p|² · ω_p ω_q .
-//! Les coefficients (p × q) / |p|² sont rationnels : ils sont exacts en `Rational` et encadrés en `Iv`.
-//! Coefficients complexes stockés comme paires (ré, im) d'une arithmétique `Num`. L'ensemble K contient k et −k ;
-//! un champ réel vérifie ω_{−k} = conj(ω_k) (non imposé ici, contrôlé par `hermitien`).
+//! The coefficients (p × q) / |p|² are rational: they are exact in `Rational` and enclosed in `Iv`.
+//! Complex coefficients stored as pairs (re, im) of a `Num` arithmetic. The set K contains k and −k;
+//! a real field satisfies ω_{−k} = conj(ω_k) (not enforced here, checked by `hermitien`).
 //!
-//! Statut : premier livrable de ARCHITECTURE.md §6 (19 déc. 2026). Pas encore de queue ni de FFT.
+//! Status: first deliverable of ARCHITECTURE §6 (2026-12-19). No tail or FFT yet.
 use crate::arith::Num;
 use rug::Rational;
 use std::collections::HashMap;
@@ -35,11 +35,11 @@ impl<N: Num> Cx<N> {
     }
 }
 
-/// Ensemble des modes bas K = {k ∈ Z² : 0 < |k|² ≤ km2}, rangé, avec les triades (p, q, k = p + q) précalculées.
+/// Set of low modes K = {k ∈ Z² : 0 < |k|² ≤ km2}, sorted, with the triads (p, q, k = p + q) precomputed.
 pub struct Modes<N> {
     pub k: Vec<(i64, i64)>,
     pub index: HashMap<(i64, i64), usize>,
-    /// triades (indice p, indice q, indice k, coefficient (p × q)/|p|²), coefficient non nul seulement
+    /// triads (index p, index q, index k, coefficient (p × q)/|p|²), non-zero coefficient only
     pub triades: Vec<(usize, usize, usize, N)>,
 }
 
@@ -79,7 +79,7 @@ impl<N: Num> Modes<N> {
         self.k.is_empty()
     }
 
-    /// B(ω, ω) projeté sur K (Galerkin).
+    /// B(ω, ω) projected on K (Galerkin).
     pub fn produit(&self, w: &[Cx<N>]) -> Vec<Cx<N>> {
         assert_eq!(w.len(), self.len());
         let mut b = vec![Cx::zero(); self.len()];
@@ -89,7 +89,7 @@ impl<N: Num> Modes<N> {
         b
     }
 
-    /// Vrai si ω_{−k} = conj(ω_k) pour tout k (exact seulement en `Rational`).
+    /// True if ω_{−k} = conj(ω_k) for every k (exact only in `Rational`).
     pub fn hermitien(&self, w: &[Cx<N>]) -> bool
     where
         N: PartialEq,
@@ -97,7 +97,7 @@ impl<N: Num> Modes<N> {
         self.k.iter().enumerate().all(|(i, &(a, b))| w[self.index[&(-a, -b)]] == w[i].conj())
     }
 
-    /// |k|² du mode i (entier).
+    /// |k|² of mode i (integer).
     pub fn norme2(&self, i: usize) -> i64 {
         let (a, b) = self.k[i];
         a * a + b * b
