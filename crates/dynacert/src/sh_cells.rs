@@ -179,9 +179,18 @@ pub fn build_graph_tau(grid: &Grid, cells: Vec<Cell>, field: &[P], tau: &Rationa
     let h = grid.h.to_f64();
     // enclosure of φ_τ(box) as a range of cell indices; one split into 8 if the whole box fails
     let range = |x0: Vec<Iv>| -> Option<Vec<(i64, i64)>> {
-        match integrate_(&f, &Set::BoxDomain(x0), &dur, false) {
+        // Lohner set c + I·r (wrapping control of flow::lohner)
+        let center: Vec<Iv> = x0.iter().map(|v| Iv { lo: 0.5 * (v.lo + v.hi), hi: 0.5 * (v.lo + v.hi) }).collect();
+        let rad: Vec<Iv> = x0.iter().zip(&center).map(|(v, c)| v.sub(c)).collect();
+        let eye: Vec<Vec<f64>> = (0..3).map(|i| (0..3).map(|j| if i == j { 1.0 } else { 0.0 }).collect()).collect();
+        match integrate_(&f, &Set::Doubleton { center, b: eye, r: rad }, &dur, false) {
             FIssue::Proved(e) => {
-                let Set::BoxDomain(u) = e.end_ else { return None };
+                let u: Vec<Iv> = match e.end_ {
+                    Set::BoxDomain(u) => u,
+                    Set::Doubleton { center, b, r } => (0..3)
+                        .map(|k| (0..3).fold(center[k], |acc, j| acc.add(&Iv { lo: b[k][j], hi: b[k][j] }.mul(&r[j]))))
+                        .collect(),
+                };
                 Some(
                     (0..3)
                         .map(|k| {
@@ -350,6 +359,38 @@ pub fn invariant_part(g: &CellGraph) -> Vec<usize> {
     (0..g.cells.len()).filter(|&i| fwd[i] && bwd[i]).collect()
 }
 
+/// {g ≤ 0} ⊂ interior of the box: some constraint is proved positive on every tile of side h of the six faces.
+/// Needed so that U = box ∩ {g ≤ 0} equals {g ≤ 0} (the set that contains the attractor).
+pub fn constraint_set_inside_box(t: &Tests, bbox: &BoxDomain, h: &Rational) -> bool {
+    let tiles = |k: usize| -> Vec<(Rational, Rational)> {
+        let n = Rational::from(&bbox[k].1 - &bbox[k].0) / h;
+        let n = n.ceil().numer().to_i64().unwrap_or(0).max(1);
+        (0..n)
+            .map(|i| {
+                let a = &bbox[k].0 + Rational::from(h * i);
+                let b = (&bbox[k].0 + Rational::from(h * (i + 1))).min(bbox[k].1.clone());
+                (a, b)
+            })
+            .collect()
+    };
+    let mut faces = vec![];
+    for k in 0..3 {
+        let (u, v) = ((k + 1) % 3, (k + 2) % 3);
+        for side in [&bbox[k].0, &bbox[k].1] {
+            for tu in tiles(u) {
+                for tv in tiles(v) {
+                    let mut b: BoxDomain = vec![(Rational::new(), Rational::new()); 3];
+                    b[k] = (side.clone(), side.clone());
+                    b[u] = tu.clone();
+                    b[v] = tv;
+                    faces.push(b);
+                }
+            }
+        }
+    }
+    faces.par_iter().all(|b| t.outside(b))
+}
+
 /// Initial cells of a box (multiple of h), minus the cells proved outside U.
 pub fn initial_cells(grid: &Grid, bbox: &BoxDomain, t: &Tests) -> Vec<Cell> {
     let n: Vec<(i64, i64)> = (0..3)
@@ -418,6 +459,39 @@ pub fn cover(
     (grid, cells, log)
 }
 
+/// Lemma SH-A: if Ẇ < 0 on every cell of U (cells not proved outside U) that is not proved inside {W < m}, then
+/// Inv(U) ⊂ {W < m}. Returns (cells tested, cells where Ẇ < 0 was not proved).
+pub fn absorbing(
+    field: &[P],
+    constraints: &[P],
+    w: &P,
+    m: &Rational,
+    bbox: &BoxDomain,
+    h: &Rational,
+    r: &Rules,
+) -> (usize, usize) {
+    let t = Tests::new(field, constraints, r);
+    let grid = Grid { lo: [bbox[0].0.clone(), bbox[1].0.clone(), bbox[2].0.clone()], h: h.clone() };
+    let cells = initial_cells(&grid, bbox, &t);
+    let inside = Prepare::<Iv>::new(&al::difference(&al::constant(3, m.clone()), w));
+    let wdot = (0..3).fold(al::constant(3, Rational::new()), |acc, k| {
+        al::sum_(&acc, &al::product_(&al::derivative(w, k), &field[k]))
+    });
+    let minus_wdot = Prepare::<Iv>::new(&al::scale(&wdot, &Rational::from(-1)));
+    let tested: Vec<bool> = cells
+        .par_iter()
+        .filter_map(|c| {
+            let b = grid.cell_box(c);
+            if t.pos(&inside, &b) {
+                None
+            } else {
+                Some(t.pos(&minus_wdot, &b))
+            }
+        })
+        .collect();
+    (tested.len(), tested.iter().filter(|&&ok| !ok).count())
+}
+
 fn rational(v: &Value) -> Result<Rational, String> {
     match v {
         Value::String(s) => s.parse::<Rational>().map_err(|_| format!("unreadable rational: {s}")),
@@ -474,6 +548,30 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
     let h0 = rational(&d["h0"])?;
     if h0 <= 0 {
         return Err("h0 must be positive".into());
+    }
+    if !constraints.is_empty() && !constraint_set_inside_box(&Tests::new(&field, &constraints, &r), &bbox, &h0) {
+        return Err("the constraint set {g ≤ 0} is not proved inside the box".into());
+    }
+    if let Some(a) = d.get("absorbing") {
+        // {"w": monomials, "m": q, "h": q}: check Lemma SH-A, then add W − m ≤ 0 to the constraints if it holds
+        let w = poly3(&monomials(&a["w"])?);
+        let m = rational(&a["m"])?;
+        let ha = rational(&a["h"])?;
+        let (n, bad) = absorbing(&field, &constraints, &w, &m, &bbox, &ha, &r);
+        if bad > 0 {
+            return Ok(json!({"absorbing": {"cells": n, "not_proved": bad}, "verdict": "absorbing set not proved"}));
+        }
+        let mut constraints = constraints;
+        constraints.push(al::difference(&w, &al::constant(3, m)));
+        let levels = d["levels"].as_u64().unwrap_or(0) as usize;
+        let tau = match d.get("tau") {
+            Some(v) if !v.is_null() => Some(rational(v)?),
+            _ => None,
+        };
+        let (grid, cells, log) = cover(&field, &constraints, &bbox, &h0, levels, tau.as_ref(), &r);
+        return Ok(json!({"absorbing": {"cells": n, "not_proved": 0}, "levels": log,
+                         "grid": {"lo": grid.lo.iter().map(|q| q.to_string()).collect::<Vec<_>>(), "h": grid.h.to_string()},
+                         "cells": cells, "rules": {"depth": r.depth}}));
     }
     let levels = d["levels"].as_u64().unwrap_or(0) as usize;
     let tau = match d.get("tau") {

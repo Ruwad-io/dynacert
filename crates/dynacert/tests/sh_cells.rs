@@ -38,3 +38,36 @@ fn bad_input_is_refused() {
     e["h0"] = json!("-1");
     assert!(call_json(&e).is_err());
 }
+
+/// Lorenz-type linear test: X = (−x, −y, −z), W = x² + y² + z²: Ẇ < 0 off the origin, so {W < 1/4} absorbs.
+fn sink(m: &str) -> serde_json::Value {
+    json!({
+        "field": [[[[1, 0, 0], "-1"]], [[[0, 1, 0], "-1"]], [[[0, 0, 1], "-1"]]],
+        "constraints": [[[[2, 0, 0], "1"], [[0, 2, 0], "1"], [[0, 0, 2], "1"], [[0, 0, 0], "-1"]]],
+        "box": [["-2", "2"], ["-2", "2"], ["-2", "2"]], "h0": "1/2", "levels": 0, "tau": "1/2",
+        "absorbing": {"w": [[[2, 0, 0], "1"], [[0, 2, 0], "1"], [[0, 0, 2], "1"]], "m": m, "h": "1/8"}
+    })
+}
+
+#[test]
+fn absorbing_ball_is_proved_and_used() {
+    let s = call_json(&sink("1/4")).unwrap();
+    assert_eq!(s["absorbing"]["not_proved"], 0, "{s}");
+    assert!(!s["cells"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn absorbing_ball_with_wrong_derivative_is_refused() {
+    // reversed field X = (x, y, z): Ẇ > 0, the claim must fail
+    let mut e = sink("1/4");
+    e["field"] = json!([[[[1, 0, 0], "1"]], [[[0, 1, 0], "1"]], [[[0, 0, 1], "1"]]]);
+    let s = call_json(&e).unwrap();
+    assert!(s["absorbing"]["not_proved"].as_u64().unwrap() > 0, "{s}");
+}
+
+#[test]
+fn constraint_set_outside_the_box_is_refused() {
+    let mut e = sink("1/4");
+    e["box"] = json!([["-1/2", "1/2"], ["-2", "2"], ["-2", "2"]]);
+    assert!(call_json(&e).is_err());
+}
