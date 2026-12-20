@@ -53,3 +53,13 @@ def test_shooting_barrier_replay():
         assert replay["proof"] == r["proof"] and replay["cycles"] == n
         data["proof"]["controls"][0] = 0
         assert json.loads(dynacert.call("shooting", json.dumps(data)))["status"] == "not_concluded"
+
+
+def test_shooting_exact_endpoint():
+    shape = {"family": "shifted", "a": "19/40", "b": 3}
+    r = json.loads(dynacert.call("shooting", json.dumps(dict(shape, task="threshold"))))
+    assert r["exact"] and r["lo"] == r["hi"] == "1/9"
+    point = dict(shape, mu=r["lo"], proof=r["lower"]["proof"])
+    assert json.loads(dynacert.call("shooting", json.dumps(point)))["position"] == "equal"
+    point["proof"]["right_order"] = 2
+    assert json.loads(dynacert.call("shooting", json.dumps(point)))["status"] == "not_concluded"

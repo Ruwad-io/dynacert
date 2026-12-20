@@ -15,7 +15,9 @@ All inputs use integers or exact rational strings. The four polynomial arrays ar
 
 A lower certificate requires a strictly positive residual including both endpoints. An upper certificate requires a strictly negative one. The weight must have nonnegative Bernstein coefficients in its declared degree with at least one positive, ensuring positivity on (0,1). The checker requires positive controls and calls the rational Bernstein judge on the signed residual, without subdivision. The output margin is its minimum Bernstein coefficient at the reported degree. For the example it is 4/3. The user of the scalar inequality must establish the starting order and comparison hypotheses for the application.
 
-Only `side` and `controls` are proof inputs. The checker recomputes degrees and margins. A failed sufficient test yields `not_concluded`, with no inferred cycle count. Malformed input is refused. Degree elevation can certify every strictly signed polynomial eventually. A zero margin at an endpoint cannot pass.
+The optional integer `proof.right_order` defaults to zero. A positive k requests a zero of **exactly** order k at x=1. The kernel applies x=1−t, computes the order with `scale`, divides out tᵏ, and checks strict positivity of the signed quotient. In this case the margin refers to the quotient at the reported residual degree minus k. A zero polynomial, a wrong order, a zero at the other end or a failed sign check never suffices. For example, change f0 to [1,-2,1], controls to [1] and right_order to 2 above. The quotient is one.
+
+Only `side`, `controls` and `right_order` are proof inputs. The checker recomputes degrees and margins. A failed sufficient test yields `not_concluded`, with no inferred cycle count. Malformed input is refused. Degree elevation can certify every strictly signed polynomial eventually. An undeclared endpoint zero cannot pass.
 
 ## Planar systems
 
@@ -46,7 +48,9 @@ assert shoot({"family": "constant", "a_squared": "3/4",
               "gamma": "1/4", "mu": "3/16"})["cycles"] == 0
 ```
 
-A point request returns `proved` with `cycles` equal to 0 or 1, or `not_concluded`. A threshold request takes just the shape parameters. It returns a **certified enclosure** lo ≤ μg < hi and the exact Hopf value. The initial interval is [0,μH]. Each interior point with a proved count moves one bound. The fixed budget is 32 rounds, targeting one 32-bit word of relative interval reduction by bisection. If the midpoint is inconclusive, try the two quarter points in order. If all three are inconclusive, keep the current bounds. Endpoints carry the last justification. For a barrier endpoint pass its `proof` at the corresponding `mu` for direct replay. At an implicit threshold equality a finite search may be inconclusive. The threshold itself always has zero cycles.
+A point request returns `proved` with `cycles` equal to 0 or 1, or `not_concluded`. The field `position` compares the input μ to the **lower** critical rate μg. It is `below`, `equal` or `above`. The value `above` also applies at and beyond Hopf where the cycle count is zero. No position is inferred on failure.
+
+A threshold request takes just the shape parameters. It returns a **certified enclosure** lo ≤ μg ≤ hi and the exact Hopf value. If `exact` is true the bounds coincide, with a proof of equality. If false neither the width nor a floating point tolerance decides equality. The initial interval is [0,μH]. Before bisection the ordinary point checker tests a rational candidate if available, using exact square roots for a possible double root. Each interior point with a proved count moves one bound. The fixed budget is 32 rounds, targeting one 32-bit word of relative interval reduction by bisection. If the midpoint is inconclusive, try the two quarter points in order. If all three are inconclusive, keep the current bounds. Endpoints carry the last justification. For a barrier endpoint pass its `proof` at the corresponding `mu` for direct replay. At an implicit threshold equality a finite search may be inconclusive. The threshold itself always has zero cycles.
 
 ## What the tests mean
 
@@ -59,7 +63,26 @@ At or above μH the weighted divergence test excludes cycles. Below μH the equi
 
       −x² Q(v) + (μ/a)x(1−x)(1−a−v) + (1−x)²(μ/a−v).
 
-A strict lower certificate forces escape for sufficiently small starting minima, ruling out cycles. A strict upper certificate must additionally satisfy 2p(1)<ℓ. Together with Q(p(1))>0 this places its endpoint below α. All increasing arcs then turn within a uniform bound, giving one cycle. The test suite rejects a large constant on the wrong side of both roots. Supplied proofs bypass discovery and require both offsets positive, a source and physical roots.
+A strict lower certificate forces escape for sufficiently small starting minima, ruling out cycles. A strict upper certificate must additionally satisfy 2p(1)≤ℓ. Together with Q(p(1))>0 this places its endpoint below α. All increasing arcs then turn within a uniform bound, giving one cycle. The test suite rejects a large constant on the wrong side of both roots. Supplied proofs bypass discovery and require both offsets positive, a source and physical roots.
+
+## Exact double-root equality and shape intervals
+
+For b>0 put r=1/(1+√(1+b)). At μ=r² the two roots coincide. Strict residuals on the closed interval cannot certify a lower barrier here. Setting p(1)=r allows an exact zero. Discovery fixes this last control, removes its variable and the identically zero final LP row, then checks the signed quotient by 1−x. The replay checker also accepts larger orders when supplied.
+
+* A lower barrier still forces an escaping shot. At a double root this implies μ=μg because μg≤r². At distinct roots an escaping shot implies μ<μg. At equality the limiting shot would approach α and a distinct escaping shot below it would also have to approach α, which contradicts growth of the squared gap.
+* An upper barrier with p(1)≤α still forces a uniform turn. For the squared gap p²−v² the additional damping is bounded by 4(p−α)₊/((s+a)p), integrable at infinity since x=s/(s+a). This includes a double root. When a point check uses the rational barrier at H=0 with distinct roots, equality is excluded by the strictly positive integral identity for a critical connection.
+* If all Bernstein controls are at most one, the field difference at fixed μ,b is μ(1/a_new−1/a)(1−x)(1−xp). The response `position_extends_to_a` gives a certified one-sided shape interval **for the position only**. A separate trace check is required for the number of cycles.
+
+For fixed b, μg equals r² on 0<a≤a_star and decreases strictly afterwards. A `plateau` request takes the shifted family and b alone, currently requiring b>0 with rational √(1+b). It brackets a_star in [r,1−r] by the same budgeted search, using equality as a lower bound and `above` as an upper bound. The output axis is `a` and the rate is `mu`. Replay a witness at its reported endpoint with both of these parameters. A search at a_star itself may be inconclusive. No general finite algorithm for deciding a rational simple-root connection is claimed.
+
+```python
+shape = {"family": "shifted", "a": "19/40", "b": 3}
+r = shoot(dict(shape, task="threshold"))
+assert r["exact"] and r["lo"] == r["hi"] == "1/9"
+assert shoot(dict(shape, mu=r["lo"], proof=r["lower"]["proof"]))["position"] == "equal"
+bounds = shoot({"family": "shifted", "task": "plateau", "b": 3})
+print(bounds["lo"], bounds["hi"])
+```
 
 ## Discovery and replay
 
