@@ -39,6 +39,7 @@ pub const COMMANDS: &[&str] = &[
     "lean_emul",
     "twist_cones",
     "mh_cells",
+    "walls",
 ];
 
 /// Single entry point. Old French command names, keys and values are accepted (see `legacy`).
@@ -70,6 +71,8 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         "twist_cones" => crate::twist_cones::call_json(d),
         // MH-F area-rate certificate of a polynomial flow on cells (THEORIE-MH §I.4 bis, THEORIE-SH (C2))
         "mh_cells" => crate::mh_cells::call_json(d),
+        // floating-point wall margins of a tube in dimension n (search layer, not a proof)
+        "walls" => crate::walls::call_json(d),
         _ => Err(format!("unknown command \"{name}\"; commands: {}", COMMANDS.join(", "))),
     }
 }

@@ -38,6 +38,7 @@ pub mod slice;
 pub mod slice_u;
 pub mod twist_cones;
 pub mod verdict;
+pub mod walls;
 pub mod witness;
 
 pub use arith::{Iv, Num};
