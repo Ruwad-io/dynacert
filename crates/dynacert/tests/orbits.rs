@@ -53,9 +53,17 @@ fn orbits_refuses_malformed_input() {
     d["task"] = json!("returns");
     d["points"] = json!([[1.0, 0.0, 0.0]]);
     assert!(dynacert::api::call("orbits", &d).is_err());
-    let mut d = base;
+    let mut d = base.clone();
     d["task"] = json!("returns");
     d["section"]["i"] = json!(3);
+    assert!(dynacert::api::call("orbits", &d).is_err());
+    let mut d = base;
+    d["task"] = json!("homoclinics");
+    d["period"] = json!(1);
+    d["p"] = json!([1.0, 0.0]);
+    d["lam"] = json!([2.0, 0.5]);
+    d["vec"] = json!([[1.0, 0.0], [0.0, 1.0]]);
+    d["delta"] = json!(-1e-3);
     assert!(dynacert::api::call("orbits", &d).is_err());
 }
 

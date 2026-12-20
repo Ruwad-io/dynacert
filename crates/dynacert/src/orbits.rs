@@ -712,6 +712,10 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
             let v = points(&d["vec"], 2)?;
             let mut r = HomoclinicRules::standard();
             r.mmax = usize_or(d, "mmax", r.mmax);
+            // start of the W^u curve: |s| from delta to delta·λ_u (the caller's search window, default 1e-3)
+            if let Some(x) = d.get("delta") {
+                r.delta = x.as_f64().filter(|x| *x > 0.0).ok_or("orbits: delta must be a positive number")?;
+            }
             let h = homoclinics(&fl, &s, per, &p, [lam[0], lam[1]], [[v[0][0], v[0][1]], [v[1][0], v[1][1]]], &r)?;
             Ok(
                 json!({ "homoclinics": h.iter().map(|h| json!({"side": h.side, "s": h.s, "m": h.m, "j": h.j, "b": h.b})).collect::<Vec<_>>() }),
