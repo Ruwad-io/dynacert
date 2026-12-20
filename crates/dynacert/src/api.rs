@@ -98,6 +98,7 @@ pub const COMMANDS: &[&str] = &[
     "transition_bound",
     "birth_death",
     "ordered_passage",
+    "delayed_passage",
     "min",
     "verify",
     "slice",
@@ -262,6 +263,7 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
         "transition_bound" => crate::persistence::transition::call_json(d),
         "birth_death" => crate::birth_death::call_json(d),
         "ordered_passage" => crate::birth_death::ordered_json(d),
+        "delayed_passage" => crate::birth_death::delayed_json(d),
         "verify" => {
             let mode = d["mode"].as_str().ok_or("verify: field \"mode\" (exact | interval) missing")?;
             crate::simplex::run_check(d, mode)

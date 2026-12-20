@@ -167,6 +167,33 @@ The list starts at level 1. Its fractions are exact lower bounds, potentially
 loose even on a Markov chain. The conditional bounds generally fail if the
 signal word is selected after observing the process.
 
+## Delayed passage on a line
+
+`delayed_passage` computes rational first-hit lower bounds when a block of
+physical trials cannot affect either the current or the next signal word.
+At positive level j, the next word offers at least one downward step with
+conditional probability at least `next_nonempty`. Count offers relative to
+the current level. The same word's downward count is complemented one level
+below. Conditional on the two words, a retained block can wait with probability
+at least `wait` or descend once with probability at least `isolated` times the
+offer count times `accept[j-1]`. The other paths receive a lower bound of zero.
+These conditions, including their validity after every retained transition,
+must be established separately. The target is level zero.
+
+```python
+import dynacert
+case = {"width": 3, "blocks": 2, "wait": "1/4", "isolated": "1/8",
+        "next_nonempty": "1/2", "accept": [1]}
+z = dynacert.call("delayed_passage", case)
+assert z["offers"] == [0, 1, 2, 3]
+assert z["lower_bounds"][1] == ["1/64", "9/64", "17/64", "25/64"]
+```
+
+The columns always correspond to 0, 1, width minus one and width. Some
+coincide for short words. The four-column recurrence uses a linear number
+of rational operations in the product of the number of blocks and levels.
+It does not scale with the logarithm of the number of blocks.
+
 ## Build requirements
 
 - Rust ≥ 1.86 (stable), a C/C++ compiler, `cmake` (HiGHS) and `m4` (GMP, built from source by `gmp-mpfr-sys`).

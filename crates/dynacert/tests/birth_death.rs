@@ -72,3 +72,36 @@ fn invalid_offer_words_are_rejected() {
         assert!(api::call("ordered_passage", &d).is_err(), "{d}");
     }
 }
+
+#[test]
+fn delayed_line_single_level() {
+    let mut d = json!({"width":3,"blocks":2,"wait":"1/4","isolated":"1/8","next_nonempty":"1/2","accept":[1]});
+    let result = api::call("delayed_passage", &d).unwrap();
+    // In two blocks this is w/8 + (1/4)*(1/2)*(1/8).
+    assert_eq!(result["offers"], json!([0, 1, 2, 3]));
+    assert_eq!(result["lower_bounds"], json!([["1", "1", "1", "1"], ["1/64", "9/64", "17/64", "25/64"]]));
+    d["width"] = json!(1);
+    let r = api::call("delayed_passage", &d).unwrap();
+    assert_eq!(r["lower_bounds"][1], json!(["1/64", "9/64", "1/64", "9/64"]));
+    d["blocks"] = json!(0);
+    assert_eq!(api::call("delayed_passage", &d).unwrap()["lower_bounds"][1], json!(["0", "0", "0", "0"]));
+}
+
+#[test]
+fn delayed_line_refuses_incoherent_rates() {
+    for (field, bad) in [
+        ("width", json!(0)),
+        ("width", json!(4294967296u64)),
+        ("blocks", json!(-1)),
+        ("accept", json!([])),
+        ("accept", json!(["3/2"])),
+        ("wait", json!(1)),
+        ("isolated", json!("1/3")),
+        ("next_nonempty", json!(-1)),
+        ("next_nonempty", json!(true)),
+    ] {
+        let mut d = json!({"width":3,"blocks":2,"wait":"1/4","isolated":"1/8","next_nonempty":"1/2","accept":[1]});
+        d[field] = bad;
+        assert!(api::call("delayed_passage", &d).is_err(), "{d}");
+    }
+}
