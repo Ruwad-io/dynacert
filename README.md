@@ -57,6 +57,17 @@ pip install ./crates/dynacert_py
 
 The first install compiles the Rust kernel (a few minutes; see [Build requirements](#build-requirements)).
 
+Docker (no Rust toolchain needed; `linux/amd64` and `linux/arm64`):
+
+```bash
+docker run --rm ghcr.io/ruwad-io/dynacert                                   # runs examples/quickstart.py
+docker run --rm -v "$PWD:/work" ghcr.io/ruwad-io/dynacert dynacert-call min input.json
+docker run --rm -it ghcr.io/ruwad-io/dynacert python                         # then: import dynacert
+```
+
+The image holds every `dynacert-*` binary and the Python module. Tags: `latest` and `0.1.0` for releases, `edge`
+for the current `main`. Build it yourself with `docker build -t dynacert .` from the repository root.
+
 ```python
 import dynacert
 print(dynacert.commands())
