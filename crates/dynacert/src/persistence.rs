@@ -17,6 +17,7 @@ pub mod automaton_tableau;
 mod binary;
 pub mod entropy_probe;
 pub mod forecast_balance;
+pub mod gram_tail;
 pub mod grid_contact;
 pub mod ks_modes;
 pub mod local_repair;
