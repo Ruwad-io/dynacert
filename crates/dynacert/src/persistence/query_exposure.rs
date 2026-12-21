@@ -10,15 +10,10 @@
 //! reads). Search maximizes the sum. Replay accepts smaller valid sums.
 //! All indices are zero-based. The score is a rational number, not an
 //! empirical estimate of the probability of the supplied table.
+use super::binary::{fields, index, label, tuple, Automaton};
 use rug::{Integer, Rational};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-
-struct Automaton {
-    initial: usize,
-    next: Vec<[usize; 2]>,
-    labels: Vec<u64>,
-}
 
 struct Row<'a> {
     bits: &'a [u8],
@@ -40,46 +35,7 @@ struct Rules<'a> {
 
 type Choices = Vec<Vec<Option<usize>>>;
 
-fn fields(v: &Value, allowed: &[&str]) -> Result<(), String> {
-    let m = v.as_object().ok_or("expected an object for query_exposure")?;
-    if m.keys().any(|k| !allowed.contains(&k.as_str())) {
-        return Err("unexpected field for query_exposure".into());
-    }
-    Ok(())
-}
-
-fn label(v: &Value) -> Result<u64, String> {
-    v.as_u64().ok_or("expected an unsigned automaton label".into())
-}
-
-fn index(v: &Value, bound: usize) -> Result<usize, String> {
-    v.as_u64().and_then(|x| usize::try_from(x).ok()).filter(|&x| x < bound).ok_or("invalid query_exposure index".into())
-}
-
-fn tuple(v: &Value, n: usize) -> Result<&[Value], String> {
-    v.as_array().filter(|a| a.len() == n).map(Vec::as_slice).ok_or("wrong query_exposure tuple length".into())
-}
-
 impl Automaton {
-    fn read(value: Option<&Value>) -> Result<Self, String> {
-        let Some(v) = value else { return Ok(Self { initial: 0, next: vec![[0, 1], [1, 0]], labels: vec![0, 1] }) };
-        fields(v, &["initial", "next", "labels"])?;
-        let labels = v["labels"]
-            .as_array()
-            .ok_or("expected automaton labels")?
-            .iter()
-            .map(label)
-            .collect::<Result<Vec<_>, _>>()?;
-        let n = labels.len();
-        let initial = index(&v["initial"], n)?;
-        let mut next = Vec::new();
-        for pair in tuple(&v["next"], n)? {
-            let pair = tuple(pair, 2)?;
-            next.push([index(&pair[0], n)?, index(&pair[1], n)?]);
-        }
-        Ok(Self { initial, next, labels })
-    }
-
     fn inspect<'a>(&self, word: &'a Value) -> Result<Row<'a>, String> {
         let bits = word.as_str().ok_or("expected a binary row")?.as_bytes();
         if bits.is_empty() || bits.iter().any(|&b| b != b'0' && b != b'1') {
@@ -135,7 +91,11 @@ impl Claim {
 impl<'a> Rules<'a> {
     fn standard(v: &'a Value) -> Result<Self, String> {
         fields(v, &["table", "claims", "automaton", "certificate"])?;
-        let automaton = Automaton::read(v.get("automaton"))?;
+        let automaton = if let Some(a) = v.get("automaton") {
+            Automaton::read(a)?
+        } else {
+            Automaton { initial: 0, next: vec![[0, 1], [1, 0]], labels: vec![0, 1] }
+        };
         let rows = v["table"]
             .as_array()
             .filter(|r| !r.is_empty())

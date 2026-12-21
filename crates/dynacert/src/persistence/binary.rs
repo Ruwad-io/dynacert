@@ -1,0 +1,51 @@
+//! A binary deterministic automaton with unsigned state labels.
+use serde_json::Value;
+
+pub(super) struct Automaton {
+    pub(super) initial: usize,
+    pub(super) next: Vec<[usize; 2]>,
+    pub(super) labels: Vec<u64>,
+}
+
+pub(super) fn fields(v: &Value, allowed: &[&str]) -> Result<(), String> {
+    let m = v.as_object().ok_or("expected an object for binary automaton")?;
+    if m.keys().any(|k| !allowed.contains(&k.as_str())) {
+        return Err("unexpected field for binary automaton".into());
+    }
+    Ok(())
+}
+
+pub(super) fn label(v: &Value) -> Result<u64, String> {
+    v.as_u64().ok_or("expected an unsigned automaton label".into())
+}
+
+pub(super) fn index(v: &Value, bound: usize) -> Result<usize, String> {
+    v.as_u64()
+        .and_then(|x| usize::try_from(x).ok())
+        .filter(|&x| x < bound)
+        .ok_or("invalid binary automaton index".into())
+}
+
+pub(super) fn tuple(v: &Value, n: usize) -> Result<&[Value], String> {
+    v.as_array().filter(|a| a.len() == n).map(Vec::as_slice).ok_or("wrong binary automaton tuple length".into())
+}
+
+impl Automaton {
+    pub(super) fn read(v: &Value) -> Result<Self, String> {
+        fields(v, &["initial", "next", "labels"])?;
+        let labels = v["labels"]
+            .as_array()
+            .ok_or("expected automaton labels")?
+            .iter()
+            .map(label)
+            .collect::<Result<Vec<_>, _>>()?;
+        let n = labels.len();
+        let initial = index(&v["initial"], n)?;
+        let mut next = Vec::new();
+        for pair in tuple(&v["next"], n)? {
+            let pair = tuple(pair, 2)?;
+            next.push([index(&pair[0], n)?, index(&pair[1], n)?]);
+        }
+        Ok(Self { initial, next, labels })
+    }
+}
