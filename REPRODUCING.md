@@ -17,14 +17,16 @@ export PATH="$PWD/target/release:$PATH"
 requirements are listed in [README.md](README.md#build-requirements).
 
 Then run the replay script or the commands given in the paper's README. Each command reads one JSON file and prints
-one JSON report: `dynacert-call <command> <input.json>`. Reports are deterministic, except the timing field
-`seconds`, which a comparison must ignore.
+one JSON report: `dynacert-call <command> <input.json>`. The exact parts of a report (verdicts, certificates,
+rationals) are reproducible. The timing field `seconds` is not, and floating-point summaries (for example an entropy
+bound printed as a float) may differ in the last digits between builds; compare them with a tolerance.
 
 ## Papers and commits
 
 | Paper | Commit | Commands | Replay |
 |---|---|---|---|
 | *A lower bound for topological entropy in classical homogeneous SU(2) Yang–Mills mechanics* (YM) | `a3e33dd7464bdda85bb41cf8605a44f6ec03f910` | `return_cover` | `code/run_all.sh` of the paper |
+| *Global classification of limit cycles in planar three-reaction quadratic mass-action systems* (R) | the commit that merges `shooting` (21 December 2026); the draft cites the private `c4a7c5e` | binary `dynacert-shooting` | `code/replay.sh` of the paper, with `DYNACERT_SHOOTING` set |
 | *Six limit cycles in a box of planar cubic vector fields* (Q03) | `59c6add61a2931dfa03cfbf19d42c4830bc71a06` | `section`, `separatrix_loop`, `return_branch`, `return_count`, `polar_barrier`, `cubic_frame`, `origin_slope`, `equilibrium_indices` | `cases.txt` and the loop in the review README |
 | *Two entropy bounds from a tube graph for the Lorenz flow at r = 18* (P5) | `59c6add61a2931dfa03cfbf19d42c4830bc71a06` | library use (`analysis`, `input`, `legacy`) | `replay.sh` of the review tree |
 | *From dynamical covers to certified averages* (GR-O) | `6a675ba` | `graph_lift`, `transition_bound` | `examples/*.json` with the `.out` files |
