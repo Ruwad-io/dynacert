@@ -16,6 +16,7 @@ pub mod forecast_balance;
 pub mod profile_parity;
 pub mod profile_roles;
 pub mod proof_balance;
+pub mod query_exposure;
 pub mod squeeze;
 pub mod stack;
 pub(crate) mod transfer;
