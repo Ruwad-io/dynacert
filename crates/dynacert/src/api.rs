@@ -23,6 +23,7 @@ use std::collections::BTreeMap;
 
 /// List of commands, for the bindings and the error messages.
 pub const COMMANDS: &[&str] = &[
+    "active_price",
     "affine_roundtrip",
     "word_factors",
     "automatic_balance",
@@ -145,6 +146,7 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
     let name = crate::legacy::command(name);
     let d = &crate::legacy::normalize(d);
     match name {
+        "active_price" => crate::persistence::active_price::call_json(d),
         "affine_roundtrip" => crate::persistence::affine_roundtrip::call_json(d),
         "word_factors" => crate::persistence::word_factors::call_json(d),
         "automatic_balance" => crate::persistence::automatic_balance::call_json(d),
