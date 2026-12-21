@@ -90,7 +90,47 @@ struct Graphs<'a> {
     size: usize,
 }
 
+mod frequency;
+mod mme;
+mod usc;
+
+enum Mode {
+    Entropy,
+    Usc,
+    Mme,
+    Frequency,
+}
+pub(crate) fn frequency_json(d: &Value) -> Result<Value, String> {
+    run(d, Mode::Frequency)
+}
+pub(crate) fn mme_json(d: &Value) -> Result<Value, String> {
+    run(d, Mode::Mme)
+}
+pub(crate) fn usc_json(d: &Value) -> Result<Value, String> {
+    run(d, Mode::Usc)
+}
 impl Graphs<'_> {
+    fn advance(&self, set: &Subset, (a, base, s): (usize, usize, u64), work: &mut Work) -> Result<Subset, String> {
+        let mut next = Subset::new();
+        for &(v, q, lt) in set {
+            for &(b, y, t) in &self.out[v] {
+                work.spend(1)?;
+                if self.comp[y] != self.comp[base] || (!lt && b > a) {
+                    continue;
+                }
+                if let Some(arcs) = self.relation.get(&(s, t)) {
+                    work.spend(arcs.len())?;
+                    for &(i, j) in arcs {
+                        if q == i {
+                            next.insert((y, j, lt || b < a));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(next)
+    }
+
     fn block(&self, start: usize, rules: &Rules, work: &mut Work) -> Result<Value, String> {
         let (base, word) = based_loop(start, self.out, self.comp);
         let left = tails(&word, self.size, self.relation, false, work)?;
@@ -112,23 +152,7 @@ impl Graphs<'_> {
                 if self.comp[x] != self.comp[base] {
                     continue;
                 }
-                let mut next = Subset::new();
-                for &(v, q, lt) in &set {
-                    for &(b, y, t) in &self.out[v] {
-                        work.spend(1)?;
-                        if self.comp[y] != self.comp[base] || (!lt && b > a) {
-                            continue;
-                        }
-                        if let Some(arcs) = self.relation.get(&(s, t)) {
-                            work.spend(arcs.len())?;
-                            for &(i, j) in arcs {
-                                if q == i {
-                                    next.insert((y, j, lt || b < a));
-                                }
-                            }
-                        }
-                    }
-                }
+                let next = self.advance(&set, (a, x, s), work)?;
                 let key = (x, next);
                 let to = if let Some(&j) = ids.get(&key) {
                     j
@@ -186,6 +210,9 @@ impl Graphs<'_> {
 }
 
 pub fn call_json(d: &Value) -> Result<Value, String> {
+    run(d, Mode::Entropy)
+}
+fn run(d: &Value, mode: Mode) -> Result<Value, String> {
     let rules = Rules::standard();
     let mut work = Work(rules.steps);
     let size = |name: &str| {
@@ -210,6 +237,12 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
     }
     let (comp, sizes) = scc(&adj);
     let graphs = Graphs { out: &out, comp: &comp, relation: &r, size: m };
+    match mode {
+        Mode::Frequency => return frequency::decide(&graphs, d, &rules, &mut work),
+        Mode::Mme => return mme::decide(&graphs, d, &rules, &mut work),
+        Mode::Usc => return usc::decide(&graphs, d, &rules, &mut work),
+        Mode::Entropy => (),
+    }
     let mut seen = BTreeSet::new();
     let mut blocks = Vec::new();
     for i in 0..n {

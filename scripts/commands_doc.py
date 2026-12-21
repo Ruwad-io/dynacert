@@ -17,7 +17,7 @@ SRC = ROOT / "crates/dynacert/src"
 TESTS = [ROOT / "crates/dynacert/tests", ROOT / "crates/dynacert_py/tests"]
 OUT = ROOT / "docs/COMMANDS.md"
 
-# Commands dispatched to a helper inside api.rs: the module that does the work.
+# Map dispatch helpers to the source file that documents each command.
 LOCAL = {
     "verify": "simplex",
     "slice": "slice",
@@ -32,6 +32,9 @@ LOCAL = {
     "section": "flow::section",
     "separatrix_loop": "separatrix",
     "focal_submersion": "focal",
+    "sofic_frequency": "persistence::sofic_entropy::frequency",
+    "sofic_mme": "persistence::sofic_entropy::mme",
+    "sofic_usc": "persistence::sofic_entropy::usc",
 }
 
 

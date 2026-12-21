@@ -79,3 +79,36 @@ fn three_nodes_and_exact_fractional_potentials() {
         }
     }
 }
+
+#[test]
+fn timed_rate_and_transient_budget() {
+    // Mean physical rate 1. The first step needs one unit of storage.
+    let mut d = json!({"task":"search","slope":3,"oscillation":1,"rate":1,"samples":[[[0],[1],1,2],[[1],[0],2,1]]});
+    let exact = run(&d);
+    assert_eq!(exact["sign"], "contact");
+    assert_eq!(exact["value_unit"], "surplus_per_row");
+    d["oscillation"] = json!("3/4");
+    let low = run(&d);
+    assert_eq!(low["certificate"]["value"], "-1/4");
+    d["task"] = json!("verify");
+    d["certificate"] = exact["certificate"].clone();
+    assert!(call("transition_bound", &d).is_err());
+    d["task"] = json!("search");
+    d["oscillation"] = json!(3);
+    d["rate"] = json!("1/2");
+    assert_eq!(run(&d)["certificate"]["value"], "3/4");
+    for bad in [json!(-1), json!(null), json!("invalid")] {
+        let mut v = d.clone();
+        v["oscillation"] = bad;
+        assert!(call("transition_bound", &v).is_err());
+    }
+    for bad in [json!(0), json!(-1), json!(null)] {
+        let mut v = d.clone();
+        v["samples"][0][3] = bad;
+        assert!(call("transition_bound", &v).is_err());
+    }
+    d["samples"][0] = json!([[0], [1], 1]);
+    assert!(call("transition_bound", &d).is_err());
+    let zero = json!({"task":"search","slope":5,"oscillation":0,"samples":[[[0],[1],-2],[[1],[0],2]]});
+    assert_eq!(run(&zero)["certificate"]["value"], "-2");
+}

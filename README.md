@@ -109,8 +109,14 @@ assert dynacert.call("mwu_basins", {"game": game})["exceptional_graph"] == "incr
 `transition_bound` maximizes the minimum of cost + g(start) − g(end) over functions of at most the given
 Lipschitz slope in the maximum norm. Rows are [start, end, cost]. The judge checks all potential inequalities
 and a matching cycle of row indices in exact arithmetic. The answer applies only to these finite transitions.
-Transfer to a continuum needs a coverage proof and an error bound. A negative value only rules out this slope
-on the stated data. Search uses the existing Karp table, cubic time and quadratic storage in the row count.
+Transfer to a continuum needs a coverage proof and an error bound. A negative value rules out this certificate under the stated budgets.
+Optionally set `oscillation` to a nonnegative rational B. The charge between rows becomes
+min(slope × distance, B), exactly imposing sup g − inf g ≤ B. If `rate` is specified, each row must be
+[start, end, total reward, positive duration]. Its cost is total reward minus rate × duration.
+The reported value is then the optimal surplus per row. Its sign tests the requested physical rate.
+For example, with slope 3, rate 1 and rows [[[0],[1],1,2],[[1],[0],2,1]], oscillation 1 gives
+contact, whereas 3/4 gives −1/4. The potential array contains graph labels s. Reconstruct g at x as
+max over rows j of s[j] minus the capped charge from x to start[j]. Search uses the existing Karp table, cubic time and quadratic storage in the row count.
 
 `mwu_basins` checks the four strict response gaps for simultaneous exponential multiplicative weights in a
 two-player two-action game. Profile order is 00, 01, 10, 11 for both players. For each fixed game in the

@@ -5,31 +5,37 @@ use crate::api::q;
 use rug::Rational as Q;
 use serde_json::{json, Value};
 
-struct Sample {
-    start: Vec<Q>,
-    end: Vec<Q>,
-    cost: Q,
+pub(super) struct Sample {
+    pub(super) start: Vec<Q>,
+    pub(super) end: Vec<Q>,
+    pub(super) cost: Q,
 }
 
-fn vector(v: &Value) -> Result<Vec<Q>, String> {
+pub(super) fn vector(v: &Value) -> Result<Vec<Q>, String> {
     v.as_array().ok_or("expected an array of rationals")?.iter().map(q).collect()
 }
 
-fn weight(a: &Sample, b: &Sample, slope: &Q) -> Q {
+pub(super) fn weight(a: &Sample, b: &Sample, slope: &Q) -> Q {
+    edge_weight(a, b, slope, None)
+}
+
+fn edge_weight(a: &Sample, b: &Sample, slope: &Q, oscillation: Option<&Q>) -> Q {
     let d = a.end.iter().zip(&b.start).map(|(x, y)| Q::from(x - y).abs()).max().unwrap_or_default();
-    slope * d + &a.cost
+    let jump = slope * d;
+    let charge = oscillation.map_or(&jump, |cap| cap.min(&jump));
+    Q::from(charge + &a.cost)
 }
 
 // Karp's table for negated costs yields shortest reduced path labels.
 // A minimizing vertex at length n has a tight path of length n ending there.
 // The first repetition along that path gives an optimal cycle.
-fn search(samples: &[Sample], slope: &Q) -> Result<Value, String> {
+fn search(samples: &[Sample], slope: &Q, cap: Option<&Q>) -> Result<Value, String> {
     let n = samples.len();
     let mut edges = Vec::new();
     edges.try_reserve_exact(n.checked_mul(n).ok_or("too many transitions")?).map_err(|_| "graph allocation failed")?;
     for (i, a) in samples.iter().enumerate() {
         for (j, b) in samples.iter().enumerate() {
-            edges.push((i, j, -weight(a, b, slope)));
+            edges.push((i, j, -edge_weight(a, b, slope, cap)));
         }
     }
     cycle_certificate(n, &edges)
@@ -70,8 +76,8 @@ pub(super) fn cycle_certificate(n: usize, edges: &[(usize, usize, Q)]) -> Result
     Err("missing tight cycle".into())
 }
 
-fn check(samples: &[Sample], slope: &Q, cert: &Value) -> Result<Q, String> {
-    check_graph(samples.len(), cert, |i, j| Some(weight(&samples[i], &samples[j], slope)))
+fn check(samples: &[Sample], slope: &Q, cap: Option<&Q>, cert: &Value) -> Result<Q, String> {
+    check_graph(samples.len(), cert, |i, j| Some(edge_weight(&samples[i], &samples[j], slope, cap)))
 }
 
 pub(super) fn check_graph(n: usize, cert: &Value, edge: impl Fn(usize, usize) -> Option<Q>) -> Result<Q, String> {
@@ -109,31 +115,48 @@ pub(super) fn check_graph(n: usize, cert: &Value, edge: impl Fn(usize, usize) ->
     Ok(value)
 }
 
-/// Each input row is [start, end, cost]. All distances use the maximum norm.
+/// Without rate, rows are [start, end, cost]. With rate, append a positive duration.
+/// The optional oscillation caps jump charges. All distances use the maximum norm.
 /// A zero value is an attained contact at this slope on the supplied data.
 pub fn call_json(d: &Value) -> Result<Value, String> {
     let slope = q(&d["slope"])?;
     if slope < 0 {
         return Err("negative Lipschitz slope".into());
     }
+    let rate = d.get("rate").map(q).transpose()?;
+    let cap = d.get("oscillation").map(q).transpose()?;
+    if cap.as_ref().is_some_and(|b| b < &0) {
+        return Err("negative oscillation".into());
+    }
     let rows = d["samples"].as_array().filter(|x| !x.is_empty()).ok_or("nonempty samples required")?;
     let mut samples = Vec::new();
     for row in rows {
-        if row.as_array().map(Vec::len) != Some(3) {
-            return Err("expected [start, end, cost]".into());
+        let width = if rate.is_some() { 4 } else { 3 };
+        if row.as_array().map(Vec::len) != Some(width) {
+            return Err(
+                "expected [start, end, cost], with a fourth duration field exactly when rate is supplied".into()
+            );
         }
-        let a = Sample { start: vector(&row[0])?, end: vector(&row[1])?, cost: q(&row[2])? };
+        let mut cost = q(&row[2])?;
+        if let Some(beta) = &rate {
+            let time = q(&row[3])?;
+            if time <= 0 {
+                return Err("positive duration required".into());
+            }
+            cost -= beta * time;
+        }
+        let a = Sample { start: vector(&row[0])?, end: vector(&row[1])?, cost };
         if a.start.len() != a.end.len() || samples.first().is_some_and(|b: &Sample| b.start.len() != a.start.len()) {
             return Err("dimension mismatch".into());
         }
         samples.push(a);
     }
     let cert = match d["task"].as_str() {
-        Some("search") => search(&samples, &slope)?,
+        Some("search") => search(&samples, &slope, cap.as_ref())?,
         Some("verify") => d["certificate"].clone(),
         _ => return Err("task must be search or verify".into()),
     };
-    let value = check(&samples, &slope, &cert)?;
+    let value = check(&samples, &slope, cap.as_ref(), &cert)?;
     let sign = if value > 0 {
         "strict"
     } else if value == 0 {
@@ -141,5 +164,13 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
     } else {
         "negative"
     };
-    Ok(json!({"scope":"finite_transitions","sign":sign,"certificate":cert}))
+    let mut out = json!({"scope":"finite_transitions","sign":sign,"certificate":cert});
+    if let Some(rate) = rate {
+        out["rate"] = json!(rate.to_string());
+        out["value_unit"] = json!("surplus_per_row");
+    }
+    if let Some(cap) = cap {
+        out["oscillation"] = json!(cap.to_string());
+    }
+    Ok(out)
 }
