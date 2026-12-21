@@ -88,3 +88,14 @@ The decreasing complementary error function receives an upper argument
 for a lower result. Both final endpoints are rounded outwards on a
 2^-128 grid. The analytic estimates and the arithmetic implementation
 are separate from any Lean proof.
+
+## Optional sharpening
+
+Set the boolean `hilbert_schmidt` to true for both search and verification
+to use a stronger bound on the Gram norm when d > 2 and n ≥ 1.
+Replace T² by the smaller of T² and S² (2n)^(2-d) / ((d-1)(d-2)).
+Indeed the squared Hilbert–Schmidt norm is at most the sum of
+S² (2n+1+i+j)^(-d) over i,j ≥ 0. On each unit square Jensen bounds the
+value at its centre by the integral. The full quadrant integral gives
+the stated rational expression. No change to lower bounds or historical
+certificates with the flag omitted.

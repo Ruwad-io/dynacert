@@ -50,6 +50,7 @@ struct Model {
     n: u64,
     scale: Q,
     attained: bool,
+    sharpen: bool,
     tolerance: Q,
 }
 impl Model {
@@ -66,7 +67,11 @@ impl Model {
         if d == 0 || d > MAX_POWER || n > MAX_INDEX || scale <= 0 || !(0..=1).contains(&tolerance) {
             return Err("unsupported exponent, prefix, scale or tolerance".into());
         }
-        Ok(Self { d: d as u32, n, scale, attained, tolerance })
+        let sharpen = match v.get("hilbert_schmidt") {
+            None => false,
+            Some(flag) => flag.as_bool().ok_or("expected a boolean")?,
+        };
+        Ok(Self { d: d as u32, n, scale, attained, sharpen, tolerance })
     }
 
     fn witness(&self) -> Option<u64> {
@@ -87,7 +92,12 @@ impl Model {
         }
         let b = 2 * self.n + 1;
         // T^2 is rational even for odd d. erf(sqrt(T/8)) is G(sqrt(T)).
-        let t2 = (self.scale.clone() * (Q::from((b, self.d - 2)) + 1u32)).square() / Integer::from(b).pow(self.d);
+        let mut t2 = (self.scale.clone() * (Q::from((b, self.d - 2)) + 1u32)).square() / Integer::from(b).pow(self.d);
+        if self.sharpen && self.n > 0 {
+            let hs =
+                self.scale.clone().square() / Integer::from(2 * self.n).pow(self.d - 2) / (self.d - 1) / (self.d - 2);
+            t2 = t2.min(hs);
+        }
         let mut x = fourth(t2 / 64u32, Round::Up);
         x.erf_round(Round::Up);
         endpoint(x, Round::Up)
@@ -150,12 +160,13 @@ impl Model {
 }
 
 pub fn call_json(d: &Value) -> Result<Value, String> {
-    let keys = ["task", "contract", "twice_power", "prefix", "scale_squared", "tolerance", "certificate"];
+    let keys =
+        ["task", "contract", "twice_power", "prefix", "scale_squared", "tolerance", "hilbert_schmidt", "certificate"];
     let verify = match d["task"].as_str() {
         Some("search") => false,
         Some("verify") => true,
         _ => return Err("expected search or verify".into()),
     };
-    fields(d, if verify { &keys } else { &keys[..6] })?;
+    fields(d, if verify { &keys } else { &keys[..7] })?;
     Model::read(d)?.check(verify.then_some(&d["certificate"]))
 }
