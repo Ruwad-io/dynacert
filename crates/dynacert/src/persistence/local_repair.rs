@@ -280,7 +280,7 @@ impl Program {
 
 // Propose a simple continued-fraction convergent of a finite binary value.
 // No decision relies on the choice of approximation or of its tolerance.
-fn approx(x: f64, eps: f64) -> Option<Q> {
+pub(super) fn approx(x: f64, eps: f64) -> Option<Q> {
     let binary = Q::from_f64(x)?;
     if eps == 0. {
         return Some(binary);
