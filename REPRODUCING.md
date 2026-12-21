@@ -24,14 +24,18 @@ one JSON report: `dynacert-call <command> <input.json>`. Reports are determinist
 
 | Paper | Commit | Commands | Replay |
 |---|---|---|---|
-| *A lower bound for topological entropy in classical homogeneous SU(2) Yang–Mills mechanics* (YM) | `a7f1c844d1b39f8462a8f85f8ae7a63191d6e495` | `return_cover` | `code/run_all.sh` of the paper |
-| *Six limit cycles in a box of planar cubic vector fields* (Q03) | `f9d82cadb13487d27a153455a9898dd0704e37d1` | `section`, `separatrix_loop`, `return_branch`, `return_count`, `polar_barrier`, `cubic_frame`, `origin_slope`, `equilibrium_indices` | `cases.txt` and the loop in the review README |
-| *Two entropy bounds from a tube graph for the Lorenz flow at r = 18* (P5) | `f9d82cadb13487d27a153455a9898dd0704e37d1` | library use (`analysis`, `input`, `legacy`) | `replay.sh` of the review tree |
-| *From dynamical covers to certified averages* (GR-O) | `a07f568` | `graph_lift`, `transition_bound` | `examples/*.json` with the `.out` files |
-| *Which experiments suffice for safe control?* (GR-suite) | `89ee925` or later | `mode_probe`, `entropy_probe`, `sofic_entropy` | `examples/*.json` with the `.out` files |
+| *A lower bound for topological entropy in classical homogeneous SU(2) Yang–Mills mechanics* (YM) | `a3e33dd7464bdda85bb41cf8605a44f6ec03f910` | `return_cover` | `code/run_all.sh` of the paper |
+| *Six limit cycles in a box of planar cubic vector fields* (Q03) | `59c6add61a2931dfa03cfbf19d42c4830bc71a06` | `section`, `separatrix_loop`, `return_branch`, `return_count`, `polar_barrier`, `cubic_frame`, `origin_slope`, `equilibrium_indices` | `cases.txt` and the loop in the review README |
+| *Two entropy bounds from a tube graph for the Lorenz flow at r = 18* (P5) | `59c6add61a2931dfa03cfbf19d42c4830bc71a06` | library use (`analysis`, `input`, `legacy`) | `replay.sh` of the review tree |
+| *From dynamical covers to certified averages* (GR-O) | `6a675ba` | `graph_lift`, `transition_bound` | `examples/*.json` with the `.out` files |
+| *Which experiments suffice for safe control?* (GR-suite) | `93e88ea` or later | `mode_probe`, `entropy_probe`, `sofic_entropy` | `examples/*.json` with the `.out` files |
 
 The JSON interface of each command is kept stable (see [ARCHITECTURE.md](ARCHITECTURE.md) §3), so a later commit
 should accept the same inputs. The pinned commit stays the reference: replay with it before reporting a difference.
+
+The history was rewritten once, on 21 December 2026, to correct the author address of three commits; trees did not
+change. Drafts written before that date cite the old identifiers: `a7f1c844` is now `a3e33dd7`, `f9d82ca` is
+`59c6add6`, `a07f568` is `6a675ba`, `89ee925` is `93e88ea`. Each pair has the same source tree.
 
 ## What a replay proves
 

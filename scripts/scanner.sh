@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 paths='(/Users/|/home/[a-z]|C:\\Users)'
 secrets='(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|xox[abp]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY)'
 emails='[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+\.[a-z]{2,}'
-allowed='abonur@ruwad.io|noreply@anthropic.com'
+allowed='abonur@ruwad.io|noreply@anthropic.com|noreply@github.com|[0-9]+\+abonur@users.noreply.github.com'
 found=0
 report() {
   local text; text=$(cat)
@@ -26,6 +26,7 @@ report() {
   done
   if [ "${1:-}" = "--history" ]; then
     git log --all -p --format='commit %h' -- . ':!scripts/scanner.sh' | grep -E '^\+[^+]' | report history
+    git log --all --format='%ae%n%ce' | sort -u | grep -vE "^($allowed)\$" | sed 's|^|[author address] history: |'
     git log --all -p --format='' -- . ':!scripts/scanner.sh' | grep -E '^\+[^+]' | grep -oE "$emails" \
       | grep -vE "$allowed" | sort -u | sed 's|^|[address] history: |'
   fi
