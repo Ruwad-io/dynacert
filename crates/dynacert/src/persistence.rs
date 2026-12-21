@@ -50,6 +50,7 @@ pub mod power_invariant;
 pub mod power_probe;
 pub mod priority_capacity;
 mod probability;
+pub mod profile_chain;
 pub mod profile_parity;
 pub mod profile_roles;
 pub mod proof_balance;
