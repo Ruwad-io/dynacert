@@ -5,10 +5,10 @@ use rug::Integer;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 pub(super) type Word = usize;
-const EMPTY: Word = 0;
+pub(super) const EMPTY: Word = 0;
 
 #[derive(Clone, Copy)]
-enum Node {
+pub(super) enum Node {
     Empty,
     Letter(usize),
     Join(Word, Word),
@@ -35,7 +35,11 @@ impl Words {
         &self.sizes[u]
     }
 
-    fn join(&mut self, a: Word, b: Word) -> Word {
+    pub(super) fn node(&self, w: Word) -> Node {
+        self.nodes[w]
+    }
+
+    pub(super) fn join(&mut self, a: Word, b: Word) -> Word {
         if a == EMPTY {
             return b;
         }
@@ -62,7 +66,7 @@ impl Words {
 
     // Rebuild the two truncated trees along a single descent. Neither
     // result has greater depth than the original. No recursive call stack.
-    fn split(&mut self, mut u: Word, mut k: Integer) -> (Word, Word) {
+    pub(super) fn split(&mut self, mut u: Word, mut k: Integer) -> (Word, Word) {
         let mut left = Vec::new();
         let mut right = Vec::new();
         while k != 0 && k != self.sizes[u] {
@@ -114,13 +118,31 @@ impl Words {
     }
 
     pub(super) fn check(&self) -> Result<(), String> {
-        if self.tests.is_empty() {
-            return Ok(());
+        if self.agree(&self.tests)? {
+            Ok(())
+        } else {
+            Err("stack trace reads a different symbol than the one present".into())
+        }
+    }
+
+    pub(super) fn equal(&self, u: Word, v: Word) -> Result<bool, String> {
+        if u == v {
+            return Ok(true);
+        }
+        if self.size(u) != self.size(v) {
+            return Ok(false);
+        }
+        self.agree(&BTreeSet::from([(u, v)]))
+    }
+
+    fn agree(&self, pairs: &BTreeSet<(Word, Word)>) -> Result<bool, String> {
+        if pairs.is_empty() {
+            return Ok(true);
         }
         // The two concatenations have the very same cut positions. A
         // mismatch inside any pair must be visible in the whole words.
         let mut used = vec![false; self.nodes.len()];
-        for &(u, v) in &self.tests {
+        for &(u, v) in pairs {
             used[u] = true;
             used[v] = true;
         }
@@ -142,13 +164,9 @@ impl Words {
                 };
             }
         }
-        rows.push(self.tests.iter().map(|&(u, _)| Ref(u)).collect());
-        rows.push(self.tests.iter().map(|&(_, v)| Ref(v)).collect());
-        if (Grammar { rows, next: self.alphabet }).equal()? {
-            Ok(())
-        } else {
-            Err("stack trace reads a different symbol than the one present".into())
-        }
+        rows.push(pairs.iter().map(|&(u, _)| Ref(u)).collect());
+        rows.push(pairs.iter().map(|&(_, v)| Ref(v)).collect());
+        Grammar { rows, next: self.alphabet }.equal()
     }
 }
 

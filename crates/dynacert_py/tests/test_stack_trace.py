@@ -44,3 +44,19 @@ class StackTrace(unittest.TestCase):
         data["certificate"] = [[0, 0]]
         with self.assertRaises(ValueError):
             dynacert.call("stack_trace", data)
+
+    def test_find_then_replay(self):
+        data = {"states": ["send", "read", "alarm"], "initial": 0, "bad": 2,
+                "alphabet": ["a"], "stacks": [[0], [0]],
+                "moves": [{"from": 0, "to": 1, "stack": 0, "pop": 0, "push": [0, 0]},
+                          {"from": 1, "to": 0, "stack": 1, "pop": 0, "push": [0, 0]}],
+                "horizon": str(2**90 + 5)}
+        found = self.run_both(data)
+        self.assertEqual(found["verdict"], "proved")
+        self.assertEqual(found.pop("search")["phrases"], 3)
+        self.assertEqual(self.run_both({**data, "certificate": found["certificate"]}), found)
+        partial = self.run_both({**data, "max_phrases": 2})
+        self.assertEqual(partial["verdict"], "not concluded")
+        self.assertEqual(partial["steps"], "2")
+        with self.assertRaises(ValueError):
+            dynacert.call("stack_trace", {**data, "certificate": [], "max_phrases": 1})

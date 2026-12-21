@@ -138,6 +138,66 @@ fn all_words(max: usize) -> Vec<Vec<usize>> {
     (0..=max).flat_map(|len| (0..1 << len).map(move |bits| (0..len).map(|i| (bits >> i) & 1).collect())).collect()
 }
 
+fn search_replay(d: &Value) -> Value {
+    let result = run(d).unwrap();
+    let mut again = d.clone();
+    again.as_object_mut().unwrap().remove("max_phrases");
+    again["certificate"] = result["certificate"].clone();
+    let mut prefix = result.clone();
+    prefix.as_object_mut().unwrap().remove("search");
+    assert_eq!(run(&again).unwrap(), prefix);
+    result
+}
+
+#[test]
+fn automatic_growth_and_alternation() {
+    let t = (Integer::from(1) << 257u32) + 71u32;
+    let mut d = json!({"states":["a","b","bad"],"initial":0,"bad":2,"alphabet":["z"],
+        "stacks":[[0],[0]],"moves":[movement(0,1,0,0,&[0,0]),movement(1,0,1,0,&[0,0])],
+        "horizon":t.to_string()});
+    let out = search_replay(&d);
+    assert_eq!(out["verdict"], "proved");
+    assert_eq!(out["steps"], d["horizon"]);
+    assert_eq!(out["state"], 1);
+    assert_eq!(out["search"]["phrases"], 3);
+    assert!(out["certificate"].as_array().unwrap().len() < 300);
+    d["max_phrases"] = json!(2);
+    assert_eq!(search_replay(&d)["steps"], "2");
+    d["max_phrases"] = json!(0);
+    assert_eq!(search_replay(&d)["verdict"], "not concluded");
+    d["max_phrases"] = json!(-1);
+    assert!(run(&d).is_err());
+}
+
+#[test]
+fn find_alarm_or_stop_before_a_missing_move() {
+    let mut d = small();
+    d["max_phrases"] = json!(2);
+    assert!(run(&d).is_err());
+    d.as_object_mut().unwrap().remove("certificate");
+    assert_eq!(search_replay(&d)["verdict"], "false");
+    d["moves"].as_array_mut().unwrap().pop();
+    assert_eq!(search_replay(&d)["verdict"], "not concluded");
+    d["horizon"] = json!(0);
+    assert_eq!(search_replay(&d)["verdict"], "proved");
+    d["moves"] = json!([]);
+    d["initial"] = json!(1);
+    assert_eq!(search_replay(&d)["verdict"], "false");
+}
+
+#[test]
+fn reconstruct_nested_example_without_its_grammar() {
+    for k in [2, 3, 5, 7] {
+        let mut d = example(k, false);
+        d.as_object_mut().unwrap().remove("certificate");
+        d["max_phrases"] = json!(64);
+        let out = search_replay(&d);
+        assert_eq!(out["verdict"], "proved");
+        assert_eq!(out["heights"], json!(["0", "0"]));
+        assert_eq!(out["steps"], d["horizon"]);
+    }
+}
+
 #[test]
 fn explicit_execution_for_all_small_prefix_replacements() {
     let options = all_words(2);

@@ -4,6 +4,7 @@
 //! are refused. A trace certifies a finite horizon. A saturated one-stack
 //! projection can prove safety at every horizon.
 pub mod safety;
+mod search;
 mod words;
 use rug::Integer;
 use serde_json::{json, Value};
@@ -138,15 +139,33 @@ impl Action {
     }
 }
 
-/// Replay the supplied trace prefix. The last row is the start rule.
-/// A leaf is a move index, a join is a pair of earlier row indices.
-/// A shorter safe prefix does not decide the remaining steps.
+/// Check a trace or look for one using prefix tests. Without a supplied
+/// certificate, the default search allows one phrase per horizon bit
+/// plus the initial phrase. In both cases the verdict is from replay.
 pub fn trace(d: &Value) -> Result<Value, String> {
-    object(d, &["states", "alphabet", "initial", "bad", "stacks", "moves", "horizon", "certificate"])?;
+    object(d, &["states", "alphabet", "initial", "bad", "stacks", "moves", "horizon", "certificate", "max_phrases"])?;
     let model = Rules::standard(d)?;
     model.deterministic()?;
     let t = horizon(&d["horizon"])?;
-    let rows = list(&d["certificate"])?;
+    if let Some(cert) = d.get("certificate") {
+        if d.get("max_phrases").is_some() {
+            return Err("select either search or trace replay".into());
+        }
+        return replay(&model, &t, list(cert)?);
+    }
+    let limit = match d.get("max_phrases") {
+        Some(v) => v.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or("invalid phrase budget")?,
+        None => (t.significant_bits() as usize).saturating_add(1),
+    };
+    let (rows, used) = search::find(model.moves.len(), &t, limit, |trial| replay(&model, &t, trial).is_ok())?;
+    let mut result = replay(&model, &t, &rows)?;
+    result["search"] = json!({"phrases":used,"max_phrases":limit});
+    Ok(result)
+}
+
+/// The last row is the start rule. A leaf is a move index, a join is a
+/// pair of earlier row indices. A short safe prefix certifies only itself.
+fn replay(model: &Rules, t: &Integer, rows: &[Value]) -> Result<Value, String> {
     let mut needed = vec![false; rows.len()];
     if let Some(last) = needed.last_mut() {
         *last = true;
@@ -171,7 +190,7 @@ pub fn trace(d: &Value) -> Result<Value, String> {
         } else {
             Action::one(&mut words, &model.moves[index(row, model.moves.len())?])
         };
-        if action.steps > t {
+        if action.steps > *t {
             return Err("trace exceeds the horizon".into());
         }
         actions.push(action);
@@ -200,7 +219,7 @@ pub fn trace(d: &Value) -> Result<Value, String> {
     words.check()?;
     let verdict = if run.to == model.bad {
         "false"
-    } else if run.steps == t {
+    } else if run.steps == *t {
         "proved"
     } else {
         "not concluded"
