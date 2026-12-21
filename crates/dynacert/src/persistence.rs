@@ -12,6 +12,7 @@ use rug::{Integer, Rational};
 pub mod affine_roundtrip;
 pub mod allen_cahn;
 pub mod automaton_tableau;
+pub mod profile_parity;
 pub mod profile_roles;
 pub mod proof_balance;
 pub mod squeeze;
