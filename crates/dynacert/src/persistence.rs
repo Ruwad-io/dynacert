@@ -11,6 +11,7 @@ use rug::{Integer, Rational};
 
 pub mod affine_roundtrip;
 pub mod allen_cahn;
+pub mod automatic_balance;
 pub mod automaton_tableau;
 mod binary;
 pub mod forecast_balance;
