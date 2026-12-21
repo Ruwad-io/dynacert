@@ -25,6 +25,7 @@ use std::collections::BTreeMap;
 pub const COMMANDS: &[&str] = &[
     "active_price",
     "action_cover",
+    "causal_cover",
     "switch_rate",
     "affine_roundtrip",
     "word_factors",
@@ -154,6 +155,7 @@ pub fn call(name: &str, d: &Value) -> Result<Value, String> {
     let d = &crate::legacy::normalize(d);
     match name {
         "switch_rate" => crate::persistence::switch_rate::call_json(d),
+        "causal_cover" => crate::persistence::causal_cover::call_json(d),
         "action_cover" => crate::persistence::action_cover::call_json(d),
         "active_price" => crate::persistence::active_price::call_json(d),
         "affine_roundtrip" => crate::persistence::affine_roundtrip::call_json(d),
