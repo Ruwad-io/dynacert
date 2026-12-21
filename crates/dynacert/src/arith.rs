@@ -230,5 +230,27 @@ impl Num for Iv {
 
 /// Exact binomial coefficient.
 pub fn binom(n: usize, k: usize) -> rug::Integer {
-    rug::Integer::from(rug::Integer::binomial_u(n as u32, k as u32))
+    use rug::Integer;
+    if k > n {
+        return Integer::new();
+    }
+    let k = k.min(n - k);
+    if let Ok(k) = u32::try_from(k) {
+        if let Ok(n) = u32::try_from(n) {
+            return Integer::from(Integer::binomial_u(n, k));
+        }
+        return binom_wide(&Integer::from(n), k);
+    }
+    // Both sides of the choice exceed the GMP binding's u32 index.
+    let mut value = Integer::from(1);
+    for i in 1..=k {
+        value *= n - k + i;
+        value /= i;
+    }
+    value
+}
+
+/// Exact binomial coefficient for an arbitrary-width upper index.
+pub(crate) fn binom_wide(n: &rug::Integer, k: u32) -> rug::Integer {
+    rug::Integer::from(n.binomial_ref(k))
 }

@@ -20,6 +20,7 @@ pub mod proof_balance;
 pub mod query_exposure;
 pub mod retry_word;
 pub mod rule_escape;
+pub mod sparse_clock;
 pub mod squeeze;
 pub mod stack;
 pub(crate) mod transfer;
