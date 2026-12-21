@@ -12,7 +12,7 @@
 //! A projection polynomial that is identically zero is a refusal (the decomposition would not be valid), not a pass.
 //!
 //! Used by THEORIE-CHERKAS §10–§11 (Liénard reduction of planar mass-action networks; monotonicity of f/g for
-//! Zhang's theorem and f + α g ≥ 0 for lemma B). Ported from pistes/banaji-cycle/code/zhang_cad.py, after the
+//! Zhang's theorem and f + α g ≥ 0 for lemma B). Ported from the research script zhang_cad.py, after the
 //! referee report RAPPORT-LIENARD-1 (point S2: sample points chosen from isolating intervals only).
 use rug::Rational;
 use serde_json::{json, Value};

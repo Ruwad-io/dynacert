@@ -6,12 +6,12 @@
   {λ > 0, sign·c(λ) > 0, x > a(λ)} by a cylindrical decomposition over λ (leading coefficient, resultant
   Res_x(H, H_x) by fraction-free Bareiss over ℚ[λ], boundary value, condition), Sturm isolation over ℚ and one
   rational sample per cell; returns `nonnegative` or a rational `negative` point. An identically zero projection
-  polynomial is a refusal. Used by THEORIE-CHERKAS §10–§11 (pistes/banaji-cycle: Zhang monotonicity and lemma B for
+  polynomial is a refusal. Used by THEORIE-CHERKAS §10–§11 (Zhang monotonicity and lemma B for
   116 networks); reproduces the sympy prototype exactly (same verdicts, same α).
 
 ## Unreleased — toric_dulac: Dulac–Cherkas mode
 
-- `toric_dulac` mode `cherkas` (THEORIE-CHERKAS, pistes/banaji-cycle): M = ⟨∇V, f⟩ + κ V div f > 0 on Q for
+- `toric_dulac` mode `cherkas` (THEORIE-CHERKAS): M = ⟨∇V, f⟩ + κ V div f > 0 on Q for
   V = Σ θ_α z^α − z^γ (class `log_convex`, θ ≥ 0: at most one limit cycle) or V free; exponents on (1/q)Z²
   (`denominator`); margin on all monomials or on the non-vertices only (`margin`).
 - `search_with` / `SearchOpts` (θ ≥ 0, interior margin); `search` unchanged.

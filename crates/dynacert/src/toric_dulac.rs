@@ -1,4 +1,4 @@
-//! Toric Dulac certificates (THEORIE-DT, pistes/banaji-cycle): no periodic orbit of a planar polynomial field in
+//! Toric Dulac certificates (THEORIE-DT): no periodic orbit of a planar polynomial field in
 //! the open quadrant Q = ]0, ∞[².
 //!
 //! Certificate class 𝒯_d: g = a log x + b log y + q(x, y), q of degree ≤ d without constant term, h = e^g. Then
