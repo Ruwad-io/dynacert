@@ -121,9 +121,73 @@ fn every_small_pair_chooses_the_smaller_total_at_each_step() {
     }
 }
 
+// Expand all 4^2 interpretations of both labels, including two copies
+// of silence. Run the literal forecast problem on all histories visited
+// by the word, preserving the relative weight of the ordinary test.
+fn expand_small(a: Vec<u64>, b: Vec<u64>, priority: bool) {
+    let n = a.len();
+    let next = [[0, 1], [1, 0]];
+    let before = "?1?0?1";
+    let test = &before[..n];
+    let order = if priority { vec![0] } else { Vec::new() };
+    let profile = json!({"outputs":[a,b],"next":next,"initial":1});
+    let input = json!({"tests":[test],"profiles":[profile],"priority":order});
+    let mut expanded = vec![json!(test); 16];
+    for mask in 0..16usize {
+        let convert =
+            |v: &Vec<u64>| -> String { v.iter().map(|&x| char::from(b"01??"[(mask >> (x * 2)) & 3usize])).collect() };
+        expanded.push(json!({"outputs":[convert(&a),convert(&b)],"next":next,"initial":1}));
+    }
+    let literal = json!({"tests":expanded,"priority":order});
+    let compact = replay(input.clone());
+    let full = replay(literal.clone());
+    assert_eq!(compact["certificate"], full["certificate"]);
+    assert_eq!(compact["forced"], full["forced"]);
+    for name in ["limit_numerator", "final_numerator"] {
+        let num = |v: &Value| v[name].as_str().unwrap().parse::<u128>().unwrap();
+        assert_eq!(num(&compact) * 16, num(&full) << (2 * n));
+    }
+}
+
+#[test]
+fn adaptive_and_static_profiles_agree_with_every_interpretation() {
+    for n in 1..=4 {
+        for i in 0..(1 << n) {
+            let labels = |j: u64| (0..n).map(|p| (j >> p) & 1).collect::<Vec<_>>();
+            for j in 0..(1 << n) {
+                for priority in [false, true] {
+                    expand_small(labels(i), labels(j), priority);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn labels_abstention_and_independent_replay() {
+    let distinct = replay(json!({"profiles":[[0,1,2,3,4,5,6,u64::MAX]]}));
+    assert_eq!(distinct["final_numerator"], distinct["limit_numerator"]);
+    assert_eq!(distinct["certificate"]["word"], "00000000");
+    assert_eq!(distinct["profiles"][0], json!({"distinct":8,"pure_covered":8,"imbalance_l1":8,"perfect_limit":18}));
+    let r = run(&json!({"profiles":[[3,3,3,3,3,3,3,3]],"certificate":{"word":"00000000"}})).unwrap();
+    assert_eq!(r["verdict"], "false");
+    assert_eq!(r["profiles"][0]["perfect_limit"], 4);
+    let p = json!({"initial":0,"outputs":[[9,9,9,9,9,9],[8,8,8,8,8,8]],"next":[[0,1],[0,1]]});
+    let r = run(&json!({"profiles":[p,[7,7,7,7,7,7]],"certificate":{"word":"110101"}})).unwrap();
+    assert_eq!(r["profiles"][0], json!({"distinct":2,"pure_covered":3,"imbalance_l1":4,"perfect_limit":7}));
+    assert_eq!(r["profiles"][1], json!({"distinct":1,"pure_covered":0,"imbalance_l1":2,"perfect_limit":5}));
+}
+
 #[test]
 fn reject_bad_forecasts_and_malformed_certificates() {
     for input in [
+        json!({"profiles":[]}),
+        json!({"profiles":[[]]}),
+        json!({"profiles":[[0]],"tests":["??"]}),
+        json!({"profiles":[["0"]]}),
+        json!({"profiles":[[1,-1]]}),
+        json!({"profiles":[[1]],"priority":[0]}),
+        json!({"profiles":[{"outputs":[[2],[3,4]],"next":[[0,1],[1,1]],"initial":0}]}),
         json!({"tests":[]}),
         json!({"tests":[""]}),
         json!({"tests":["1","??"]}),
