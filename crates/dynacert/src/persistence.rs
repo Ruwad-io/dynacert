@@ -15,6 +15,7 @@ pub mod automaton_tableau;
 pub mod profile_roles;
 pub mod proof_balance;
 pub mod squeeze;
+pub mod stack;
 pub(crate) mod transfer;
 pub mod transition;
 pub mod word_factors;
