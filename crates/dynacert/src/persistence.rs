@@ -18,6 +18,7 @@ pub mod forecast_balance;
 pub mod grid_contact;
 pub mod local_repair;
 pub mod moment_contact;
+pub mod orbit_budget;
 pub mod priority_capacity;
 pub mod profile_parity;
 pub mod profile_roles;
