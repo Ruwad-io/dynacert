@@ -15,3 +15,12 @@ def test_modal_replay(d, sign):
     req["certificate"]["multipliers"][0] = 0
     with pytest.raises(ValueError):
         dynacert.call("modal_floor", req)
+
+
+def test_allocation():
+    d = dict(task="search", diagonal=[0, 0, -1], channels=[[[1, 0, 0], [0, 1, 0]]],
+             controls=[[3, 3, 0], [0, 0, 3]])
+    r = dynacert.call("modal_floor", d)
+    assert r["verdict"] == "positive"
+    d.update(task="verify", certificate=r["certificate"])
+    assert dynacert.call("modal_floor", d) == r

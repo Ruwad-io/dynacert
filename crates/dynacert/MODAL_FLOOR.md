@@ -30,3 +30,9 @@ where A_e and B_e are the profile averages. The lower bound follows by a square,
 For diagonal [1,1] and the same channel, verify multipliers [1] and mass [1,1] to get exact zero. A zero multiplier is malformed. With multipliers [2] and mass [1,0] the certificate is valid but inconclusive.
 
 The user must establish the profile bounds and control any omitted indices. This command checks a finite table and does not formalize a PDE or a field theory.
+
+## Optional continuous control
+
+Provide controls as a nonempty array of at most 512 nonnegative vectors. Each is the diagonal damping achieved by spending the entire budget on that profile. The controller chooses a single convex combination before the worst energy distribution is revealed. The judge normalizes the extra certificate vector shares to sum to one. The lower bound adds this feasible damping to the rows. The upper bound adds the largest control average against the mass. That average bounds the performance of every fixed design on this distribution.
+
+For diagonal [0,0,-1], channels [[[1,0,0],[0,1,0]]] and controls [[2,2,0],[0,0,2]], shares [1,1], multipliers [1], mass [1,1,2] certify the best floor is zero. Increasing both profiles by a factor of 3/2 gives a positive margin. This is continuous allocation with no discrete rank constraint.

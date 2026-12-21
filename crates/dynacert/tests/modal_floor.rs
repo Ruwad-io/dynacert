@@ -54,3 +54,14 @@ fn single_block_irrational() {
     assert!((Rational::from(3) - l).square() >= 8);
     assert!((Rational::from(3) - u).square() <= 8);
 }
+
+#[test]
+fn continuous_allocation() {
+    for (c, sign) in [("201/100", "positive"), ("199/100", "negative")] {
+        test_bounds(json!({"task":"search","diagonal":[-1,-1],"channels":[],"controls":[[c,0],[0,c]]}), sign);
+    }
+    let mut d = json!({"task":"verify","diagonal":[0,0,-1],"channels":[[[1,0,0],[0,1,0]]],"controls":[[2,2,0],[0,0,2]],"certificate":{"mass":[1,1,2],"multipliers":[1],"shares":[1,1]}});
+    assert_eq!(solve(&d)["verdict"], "zero");
+    d["certificate"]["shares"] = json!([0, 0]);
+    assert!(call("modal_floor", &d).is_err());
+}

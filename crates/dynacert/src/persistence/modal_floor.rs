@@ -23,6 +23,7 @@ type Pair = (Vec<Q>, Vec<Q>);
 struct Model {
     d: Vec<Q>,
     channels: Vec<Pair>,
+    controls: Vec<Vec<Q>>,
 }
 
 fn vector(v: &Value, n: usize) -> Result<Vec<Q>, String> {
@@ -59,14 +60,25 @@ impl Model {
             }
             channels.push((a, b));
         }
-        Ok(Self { d, channels })
+        let mut controls = Vec::new();
+        if let Some(h) = v.get("controls") {
+            for raw in h.as_array().filter(|v| !v.is_empty() && v.len() <= MAX_SIZE).ok_or("invalid control count")? {
+                let profile = vector(raw, n)?;
+                if profile.iter().any(|x| *x < 0) {
+                    return Err("negative control".into());
+                }
+                controls.push(profile);
+            }
+        }
+        Ok(Self { d, channels, controls })
     }
 
     fn program(&self) -> ConicProblem {
         // Maximize g with g + sum(t A + s B) <= d.  t s >= 1
         // is the Lorentz constraint (t+s, t-s, 2).
         let n = self.d.len();
-        let dim = 1 + 2 * self.channels.len();
+        let start = 1 + 2 * self.channels.len();
+        let dim = start + self.controls.len();
         let mut objective = vec![0.; dim];
         objective[0] = -1.;
         let mut p = ConicProblem {
@@ -90,6 +102,22 @@ impl Model {
             p.a.extend([(r, col, -1.), (r, col + 1, -1.), (r + 1, col, -1.), (r + 1, col + 1, 1.)]);
             p.cones.push(Cone::Lorentz3);
         }
+        if !self.controls.is_empty() {
+            // The input profiles include the full budget. Nonnegative shares sum to at most one.
+            let r = p.b.len();
+            p.b.push(1.);
+            p.b.resize(r + 1 + self.controls.len(), 0.);
+            p.cones.push(Cone::Nonnegative(1 + self.controls.len()));
+            for (j, h) in self.controls.iter().enumerate() {
+                p.a.push((r, start + j, 1.));
+                p.a.push((r + 1 + j, start + j, -1.));
+                for (i, c) in h.iter().enumerate() {
+                    if *c != 0 {
+                        p.a.push((i, start + j, -c.to_f64()));
+                    }
+                }
+            }
+        }
         p
     }
 
@@ -99,15 +127,21 @@ impl Model {
         let mut t = vec![Q::from(1); self.channels.len()];
         let mut p = vec![Q::new(); n];
         p[self.d.iter().enumerate().min_by_key(|(_, x)| *x).unwrap().0] = Q::from(1);
-        if !self.channels.is_empty() {
+        let mut shares = vec![Q::from(1); self.controls.len()];
+        if !self.channels.is_empty() || !shares.is_empty() {
             let sol = conic::solve(&self.program(), rules.tolerance, rules.max_iterations);
-            if sol.status == Status::Optimal && sol.x.len() == 1 + 2 * t.len() && sol.z.len() >= n {
+            if sol.status == Status::Optimal && sol.x.len() == 1 + 2 * t.len() + shares.len() && sol.z.len() >= n {
                 for (e, x) in t.iter_mut().enumerate() {
                     if let Some(y) =
                         approx(sol.x[1 + 2 * e], 1e-10).filter(|v| v > &0 && v.to_string().len() <= MAX_DIGITS)
                     {
                         *x = y;
                     }
+                }
+                let weights: Vec<_> =
+                    sol.x[1 + 2 * t.len()..].iter().map(|z| Q::from((z.clamp(0., 1.) * 1e12).round() as u64)).collect();
+                if weights.iter().any(|x| *x > 0) {
+                    shares = weights;
                 }
                 // A common denominator keeps exact replay compact.
                 let mass: Vec<_> =
@@ -117,11 +151,16 @@ impl Model {
                 }
             }
         }
-        json!({"multipliers":strings(&t),"mass":strings(&p)})
+        let mut c = json!({"multipliers":strings(&t),"mass":strings(&p)});
+        if !shares.is_empty() {
+            c["shares"] = json!(strings(&shares));
+        }
+        c
     }
 
     fn judge(&self, c: &Value) -> Result<Value, String> {
-        fields(c, &["multipliers", "mass"])?;
+        let keys = ["multipliers", "mass", "shares"];
+        fields(c, if self.controls.is_empty() { &keys[..2] } else { &keys })?;
         let t = vector(&c["multipliers"], self.channels.len())?;
         let mut p = vector(&c["mass"], self.d.len())?;
         let total = p.iter().cloned().sum::<Q>();
@@ -141,6 +180,22 @@ impl Model {
             let root = Integer::from(scaled.numer() / scaled.denom()).sqrt();
             upper -= Q::from(root) >> (BITS - 1);
         }
+        if !self.controls.is_empty() {
+            let shares = vector(&c["shares"], self.controls.len())?;
+            let sum = shares.iter().cloned().sum::<Q>();
+            if sum <= 0 || shares.iter().any(|z| *z < 0) {
+                return Err("invalid control shares".into());
+            }
+            // A feasible allocation gives a lower bound. On a given
+            // distribution the best controller could spend everything on one profile.
+            for (h, w) in self.controls.iter().zip(shares) {
+                let fraction = w / &sum;
+                for (row, v) in rows.iter_mut().zip(h) {
+                    *row += v.clone() * &fraction;
+                }
+            }
+            upper += self.controls.iter().map(|h| dot(&p, h)).max().unwrap();
+        }
         let lower = rows.iter().min().unwrap();
         if lower > &upper {
             return Err("inconsistent bounds".into());
@@ -159,11 +214,11 @@ impl Model {
 }
 
 pub fn call_json(d: &Value) -> Result<Value, String> {
-    let keys = ["task", "diagonal", "channels", "certificate"];
+    let keys = ["task", "diagonal", "channels", "controls", "certificate"];
     let model = Model::read(d)?;
     match d["task"].as_str() {
         Some("search") => {
-            fields(d, &keys[..3])?;
+            fields(d, &keys[..4])?;
             model.judge(&model.propose())
         }
         Some("verify") => {
