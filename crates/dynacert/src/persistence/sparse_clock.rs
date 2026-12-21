@@ -6,7 +6,7 @@
 //! can be checked by a finite automaton. No traversal of the clock is needed
 //! to select or to verify a row with a given remaining duration (inclusive).
 //! Widths, positions and times are arbitrary-precision unsigned integers.
-use super::binary::fields;
+use super::binary::{fields, natural};
 use crate::arith::binom_wide as choose;
 use rug::Integer as Z;
 use serde_json::{json, Value};
@@ -14,18 +14,6 @@ use serde_json::{json, Value};
 struct Row {
     positions: Vec<Z>,
     reset: bool,
-}
-
-fn natural(v: &Value) -> Result<Z, String> {
-    if let Some(n) = v.as_u64() {
-        return Ok(n.into());
-    }
-    if let Some(s) = v.as_str() {
-        if !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()) {
-            return s.parse().map_err(|_| "invalid decimal integer".into());
-        }
-    }
-    Err("expected a nonnegative decimal integer".into())
 }
 
 // For m >= 2 the row count increases strictly up to floor(m/2)

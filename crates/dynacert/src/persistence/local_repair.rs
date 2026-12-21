@@ -87,7 +87,11 @@ fn zeta(a: &mut [Q], transpose: bool) {
 impl Program {
     fn read(d: &Value) -> Result<Self, String> {
         fields(d, &["factor", "bags", "certificate"])?;
-        let factor = nonnegative(&d["factor"])?;
+        let factor = if d["factor"].is_object() {
+            Q::from(super::priority_capacity::capacity(&d["factor"])?)
+        } else {
+            nonnegative(&d["factor"])?
+        };
         let bags = d["bags"].as_array().filter(|v| !v.is_empty()).ok_or("expected nonempty bags array")?;
         let mut last = BTreeMap::new();
         let mut out = Self { bags: vec![], links: vec![], rows: 0 };
@@ -300,7 +304,7 @@ fn approx(x: f64, eps: f64) -> Option<Q> {
     Some(binary)
 }
 
-/// Input: nonnegative factor, nonempty bags with distinct unsigned variable
+/// Input: nonnegative factor (or a priority_capacity instance), nonempty bags with distinct unsigned variable
 /// names per bag and explicit nonnegative defect and/or loss tables (omitted
 /// means zero). Bit i of a table index corresponds to variables[i]. Costs
 /// add over all bags. Optional certificate: transfers in bag order, then

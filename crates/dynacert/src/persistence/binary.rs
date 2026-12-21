@@ -1,5 +1,18 @@
 //! Shared binary input checks and a deterministic automaton with unsigned state labels.
+use rug::Integer;
 use serde_json::Value;
+
+pub(super) fn natural(v: &Value) -> Result<Integer, String> {
+    if let Some(n) = v.as_u64() {
+        return Ok(n.into());
+    }
+    if let Some(s) = v.as_str() {
+        if !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()) {
+            return s.parse().map_err(|_| "invalid decimal integer".into());
+        }
+    }
+    Err("expected a nonnegative decimal integer".into())
+}
 
 pub(super) struct Automaton {
     pub(super) initial: usize,
