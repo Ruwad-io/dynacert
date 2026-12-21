@@ -52,3 +52,20 @@ fn reject_invalid_parameters() {
     d["modes"][0]["rate"] = json!(1);
     assert!(check(&d).is_err());
 }
+
+#[test]
+fn sharpness_requires_the_phase_minimum_at_zero() {
+    use rug::Rational as Q;
+    let gap = |v: &[i32]| {
+        let mean = Q::from((v.iter().sum::<i32>(), v.len() as i32));
+        mean - *v.iter().min().unwrap()
+    };
+    assert_eq!(gap(&[0, -1, -1]), Q::from((1, 3)));
+    assert_eq!(gap(&[0, 1, 1]), Q::from((2, 3)));
+    for p in 2_i32..=31 {
+        let v: Vec<i32> = (0..p).map(|k| k.min(p - k)).collect();
+        let data = json!({"dimension":1,"cells_per_axis":1,"period":p,"noise":0,"slope":0,"modes":[]});
+        assert_eq!(check(&data).unwrap()["certificate"]["proof_penalty"], gap(&v).to_string());
+        assert_eq!(v[0], *v.iter().min().unwrap());
+    }
+}

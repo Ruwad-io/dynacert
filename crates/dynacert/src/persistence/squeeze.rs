@@ -3,6 +3,7 @@
 //! Input rows are [bias, [[zero_based_index, coefficient], ...]].
 //! At each level enclose every cell image with disturbance in the cube,
 //! then cover that enclosure by smaller cubes. No sampled coverage premise.
+pub mod lift;
 use super::transition::{check_graph, cycle_certificate};
 use crate::api::q;
 use rug::Rational as Q;
