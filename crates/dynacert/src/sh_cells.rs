@@ -9,6 +9,7 @@
 use crate::algebra::{self as al, P};
 use crate::arith::Iv;
 use crate::bernstein::Prepare;
+use crate::graph::scc;
 use crate::poly::BoxDomain;
 use crate::verdict::{positive, Issue};
 use rayon::prelude::*;
@@ -338,61 +339,6 @@ pub fn build_graph_tau(grid: &Grid, cells: Vec<Cell>, field: &[P], tau: &Rationa
         has_loop.push(false);
     }
     (CellGraph { cells, succ, has_loop }, failed)
-}
-
-/// Strongly connected components (iterative Tarjan); returns the component id of each node.
-fn scc(succ: &[Vec<usize>]) -> (Vec<usize>, Vec<usize>) {
-    let n = succ.len();
-    let (mut index, mut low, mut comp) = (vec![usize::MAX; n], vec![0; n], vec![usize::MAX; n]);
-    let (mut on, mut stack, mut sizes) = (vec![false; n], vec![], vec![]);
-    let mut next = 0;
-    for root in 0..n {
-        if index[root] != usize::MAX {
-            continue;
-        }
-        let mut work: Vec<(usize, usize)> = vec![(root, 0)];
-        index[root] = next;
-        low[root] = next;
-        next += 1;
-        stack.push(root);
-        on[root] = true;
-        while let Some(&(v, k)) = work.last() {
-            if k < succ[v].len() {
-                let w = succ[v][k];
-                work.last_mut().unwrap().1 += 1;
-                if index[w] == usize::MAX {
-                    index[w] = next;
-                    low[w] = next;
-                    next += 1;
-                    stack.push(w);
-                    on[w] = true;
-                    work.push((w, 0));
-                } else if on[w] {
-                    low[v] = low[v].min(index[w]);
-                }
-            } else {
-                work.pop();
-                if let Some(&(u, _)) = work.last() {
-                    low[u] = low[u].min(low[v]);
-                }
-                if low[v] == index[v] {
-                    let id = sizes.len();
-                    let mut size = 0;
-                    loop {
-                        let w = stack.pop().unwrap();
-                        on[w] = false;
-                        comp[w] = id;
-                        size += 1;
-                        if w == v {
-                            break;
-                        }
-                    }
-                    sizes.push(size);
-                }
-            }
-        }
-    }
-    (comp, sizes)
 }
 
 fn reach(starts: &[usize], adj: &[Vec<usize>]) -> Vec<bool> {

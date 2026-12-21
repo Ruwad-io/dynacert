@@ -17,6 +17,7 @@ pub mod profile_parity;
 pub mod profile_roles;
 pub mod proof_balance;
 pub mod query_exposure;
+pub mod rule_escape;
 pub mod squeeze;
 pub mod stack;
 pub(crate) mod transfer;
