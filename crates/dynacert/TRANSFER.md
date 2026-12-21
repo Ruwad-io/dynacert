@@ -71,9 +71,17 @@ Supply vars, f, inequalities and equalities. Optionally add parameters and polyn
 
 ## contact_auto
 
-Supply vars, f, inequalities and equalities with rational polynomials as for contact_basis. This command discovers candidate signed monomial families by collisions of exponents, then derives relations and seeks a certificate. Only acceptance by contact_matrix proves the sign and zero set. Replay the certificate directly through that command. See g-contact-auto.
+Supply vars, f, inequalities and equalities with rational polynomials as for contact_basis. This command discovers candidate signed monomial families by collisions of exponents, then derives relations and seeks a certificate. In this default mode only acceptance by contact_matrix proves the sign and zero set. Replay the certificate directly through that command. See g-contact-auto.
 
 With dilations set to true, seek scaled families by rational Laurent relations from exponent progressions. The final judge and replay are unchanged. This search is incomplete even on sums of binomial squares. See g-contact-dilatations.
+
+With `"completion":true` instead, seek triangular squares, scalar compositions, shared-variable squares or a weighted arithmetic-geometric mean certificate. Inputs are limited to seven variables, total degree 64, 512 terms and 4096 bits per rational component. Search is incomplete. In this mode:
+
+* `proved` certifies f >= 0 on the supplied domain with f = 0 exactly at the common zeros of the returned h. It does not assert existence of a zero. Replay `certificate` with `judge_command` (contact_matrix or contact_auto) and compare the entire result with `judge`. In contact_auto a completion_proof consists of positive weighted squares plus one scalar profile or a list of circuit weights.
+* `refuted` shows that f takes a negative value on the domain. Replay `counterexample` with contact_auto, check that its outcome is refuted and compare its `judge`. The polynomial curve can be constant. Negativity is existential over the reported interval.
+* `not_concluded` gives no sign information. Neither a search failure nor a rejected witness implies negativity. Malformed requests may raise an error.
+
+The three contact_auto selectors completion, completion_proof and negative_curve are mutually exclusive and separate from dilations. For any replay, bind vars, f and all constraints to the original input. The optional profiles in matrix_proof or multiplier_proof are triples [zero-based diagonal index, polynomial q in t, polynomial H in vars]. Each contributes q(H) to that diagonal. The checker infers bounds from exact affine expressions in H among the inequalities and verifies nonnegativity by square extraction and Sturm counts. The strict positive margin remains mandatory for both matrix proofs. See g-contact-profils for examples, proof and limits.
 
 ## cubic_frame
 

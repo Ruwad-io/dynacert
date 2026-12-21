@@ -166,6 +166,9 @@ impl Families {
 }
 
 pub(in crate::algcert::contact_matrix) fn run(d: &Value) -> Result<Value, String> {
+    if d.get("completion").is_some() || d.get("negative_curve").is_some() || d.get("completion_proof").is_some() {
+        return super::super::completion::run(d);
+    }
     for k in d.as_object().ok_or("contact_auto: object expected")?.keys() {
         if !matches!(k.as_str(), "vars" | "inequalities" | "equalities" | "f" | "dilations") {
             return Err(format!("contact_auto: unknown field {k}"));

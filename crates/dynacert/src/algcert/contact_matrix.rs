@@ -7,6 +7,7 @@ use crate::input::q;
 use serde_json::{json, Value};
 
 mod basis;
+mod completion;
 mod discover;
 
 pub(crate) fn auto(d: &Value) -> Result<Value, String> {
@@ -119,6 +120,9 @@ impl Domain {
                 }
             }
         }
+        // Optional diagonal additions q(h) with q nonnegative on the
+        // range implied by the domain. These use exact Sturm checks, independent of discovery.
+        let sturm = completion::subtract_profiles(&mut target, proof, self)?;
         let mut residuals = vec![];
         for (i, row) in target.iter().enumerate() {
             for (j, p) in row.iter().enumerate().skip(i) {
@@ -127,12 +131,16 @@ impl Domain {
                 }
             }
         }
-        let ok = margin > 0 && negatives.is_empty() && residuals.is_empty();
-        Ok((
-            ok,
-            json!({"ok":ok,"margin":q_str(&margin),"negative_weights":negatives,
-                       "squares":squares.len(),"residuals":residuals}),
-        ))
+        let ok = margin > 0
+            && negatives.is_empty()
+            && residuals.is_empty()
+            && sturm.iter().all(|v| v["nonnegative"] == true);
+        let mut report = json!({"ok":ok,"margin":q_str(&margin),"negative_weights":negatives,
+                       "squares":squares.len(),"residuals":residuals});
+        if !sturm.is_empty() {
+            report["profiles"] = json!(sturm);
+        }
+        Ok((ok, report))
     }
 }
 
