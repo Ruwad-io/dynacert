@@ -34,45 +34,8 @@ impl Rules {
     }
 }
 
-const P61: u64 = (1u64 << 61) - 1;
-
-fn addm(a: u64, b: u64) -> u64 {
-    let s = a + b;
-    if s >= P61 {
-        s - P61
-    } else {
-        s
-    }
-}
-fn subm(a: u64, b: u64) -> u64 {
-    if a >= b {
-        a - b
-    } else {
-        a + P61 - b
-    }
-}
-fn mulm(a: u64, b: u64) -> u64 {
-    let r = (a as u128) * (b as u128);
-    addm((r as u64) & P61, (r >> 61) as u64)
-}
-fn powm(mut a: u64, mut e: u64) -> u64 {
-    let mut r = 1u64;
-    while e > 0 {
-        if e & 1 == 1 {
-            r = mulm(r, a);
-        }
-        a = mulm(a, a);
-        e >>= 1;
-    }
-    r
-}
-fn invm(a: u64) -> Option<u64> {
-    if a == 0 {
-        None
-    } else {
-        Some(powm(a, P61 - 2))
-    }
-}
+pub use crate::arith::fp61::successive_ranks;
+use crate::arith::fp61::{addm, invm, mulm, powm, subm, P61};
 
 /// Reduction of a rational mod p; None if p divides the denominator.
 pub fn rat_mod(q: &Rational) -> Option<u64> {
@@ -394,40 +357,6 @@ pub(crate) fn focal_form<K: Field>(
         }
     }
     Some((v, f))
-}
-
-/// Ranks of the first k rows, k = 1.., mod p (reduced row echelon form).
-pub fn successive_ranks(rows: &[Vec<u64>]) -> Vec<usize> {
-    let mut basis: Vec<(usize, Vec<u64>)> = Vec::new();
-    let mut out = Vec::new();
-    for l in rows {
-        let mut r = l.clone();
-        for (piv, bl) in &basis {
-            let c = r[*piv];
-            if c != 0 {
-                for j in 0..r.len() {
-                    r[j] = subm(r[j], mulm(c, bl[j]));
-                }
-            }
-        }
-        if let Some(piv) = r.iter().position(|&x| x != 0) {
-            let inv = invm(r[piv]).unwrap();
-            for x in r.iter_mut() {
-                *x = mulm(*x, inv);
-            }
-            for (_, bl) in basis.iter_mut() {
-                let c = bl[piv];
-                if c != 0 {
-                    for j in 0..bl.len() {
-                        bl[j] = subm(bl[j], mulm(c, r[j]));
-                    }
-                }
-            }
-            basis.push((piv, r));
-        }
-        out.push(basis.len());
-    }
-    out
 }
 
 /// Report of the mod-p computation.

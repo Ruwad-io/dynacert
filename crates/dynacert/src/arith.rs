@@ -11,6 +11,8 @@
 use rug::Rational;
 use std::cmp::Ordering;
 
+pub(crate) mod fp61;
+
 pub trait Num: Clone + Send + Sync + std::fmt::Debug {
     /// true for exact arithmetic (the only one allowed to conclude "false")
     const EXACT: bool;
