@@ -1,4 +1,4 @@
-//! A binary deterministic automaton with unsigned state labels.
+//! Shared binary input checks and a deterministic automaton with unsigned state labels.
 use serde_json::Value;
 
 pub(super) struct Automaton {
@@ -8,15 +8,15 @@ pub(super) struct Automaton {
 }
 
 pub(super) fn fields(v: &Value, allowed: &[&str]) -> Result<(), String> {
-    let m = v.as_object().ok_or("expected an object for binary automaton")?;
+    let m = v.as_object().ok_or("expected an object")?;
     if m.keys().any(|k| !allowed.contains(&k.as_str())) {
-        return Err("unexpected field for binary automaton".into());
+        return Err("unexpected field".into());
     }
     Ok(())
 }
 
 pub(super) fn label(v: &Value) -> Result<u64, String> {
-    v.as_u64().ok_or("expected an unsigned automaton label".into())
+    v.as_u64().ok_or("expected an unsigned label".into())
 }
 
 pub(super) fn index(v: &Value, bound: usize) -> Result<usize, String> {
@@ -27,7 +27,7 @@ pub(super) fn index(v: &Value, bound: usize) -> Result<usize, String> {
 }
 
 pub(super) fn tuple(v: &Value, n: usize) -> Result<&[Value], String> {
-    v.as_array().filter(|a| a.len() == n).map(Vec::as_slice).ok_or("wrong binary automaton tuple length".into())
+    v.as_array().filter(|a| a.len() == n).map(Vec::as_slice).ok_or("wrong tuple length".into())
 }
 
 impl Automaton {
