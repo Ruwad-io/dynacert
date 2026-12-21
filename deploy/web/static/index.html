@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dynacert — computer-assisted proofs for dynamical systems</title>
+<meta name="description" content="dynacert checks statements about differential equations and maps by computer: proved, inconclusive, or false with a witness. Open source, by Ruwad.">
+<link rel="icon" href="https://ruwad.io/logo-light.svg">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..700&family=Fraunces:ital,opsz,wght@0,9..144,300..500;1,9..144,300..400&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--parch:#F1E8D6;--paper:#FBF4E6;--ink:#221B14;--mute:#5E5345;--lapis:#13203F;--deep:#0F1A35;--deeper:#0B1430;--verm:#B4472E;--verm-d:#A23E27;--gold:#D5A43A;--gold-d:#C8963E;--line:#D9CBB0;--cream:#F4ECDC}
+*{box-sizing:border-box}
+body{margin:0;background:var(--parch);color:var(--ink);font-family:'Source Serif 4',Georgia,serif}
+a{color:var(--verm)}a:hover{color:var(--verm-d)}
+pre{margin:0}
+button{font:inherit;cursor:pointer}
+.wrap{max-width:1240px;margin:0 auto;padding-left:32px;padding-right:32px}
+.ui{font-family:Archivo,sans-serif}.mono{font-family:'JetBrains Mono',monospace}
+.disp{font-family:Fraunces,Georgia,serif;font-weight:300;letter-spacing:-0.01em}
+.eyebrow{font-family:Archivo,sans-serif;font-size:13px;letter-spacing:.14em;text-transform:uppercase}
+.lbl{font-family:Archivo,sans-serif;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:rgba(244,236,220,.65)}
+.pill{border-radius:999px;text-decoration:none;font-weight:600;font-family:Archivo,sans-serif}
+.btn{background:var(--verm);color:#FBF4E6;border:0;padding:15px 26px;font-size:16px}.btn:hover{background:var(--verm-d);color:#FBF4E6}
+.eq{width:100%;background:var(--deeper);color:var(--cream);border:1px solid rgba(244,236,220,.2);border-radius:8px;padding:10px 12px;font:14px 'JetBrains Mono',monospace}
+.eq:focus,textarea:focus{outline:2px solid var(--gold);outline-offset:1px}
+input[type=range]{accent-color:var(--gold);width:100%;height:26px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:26px}
+.chip{font-family:'JetBrains Mono',monospace;font-size:12.5px;background:var(--parch);border-radius:999px;padding:5px 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:20px}
+.choice{display:flex;flex-direction:column;gap:3px;text-align:left;padding:10px 12px;border-radius:10px;color:var(--cream);background:transparent;border:1px solid rgba(244,236,220,.14)}
+.choice.on{background:rgba(213,164,58,.14);border-color:var(--gold)}
+.seg{border:0;border-radius:6px;padding:6px 12px;font-size:13px;font-weight:600;min-height:32px;background:rgba(244,236,220,.08);color:rgba(244,236,220,.75)}.seg.on{background:var(--cream);color:var(--lapis)}
+.preset{padding:9px 13px;border-radius:999px;font-size:14px;font-weight:600;min-height:40px;background:transparent;color:var(--cream);border:1px solid rgba(244,236,220,.22)}.preset.on{background:var(--gold);color:var(--lapis);border-color:var(--gold)}
+.tab{border:0;border-radius:999px;padding:10px 18px;min-height:40px;font-size:14px;font-weight:600;background:transparent;color:rgba(244,236,220,.75)}.tab.on{background:var(--cream);color:var(--lapis)}
+.dot{width:8px;height:8px;border-radius:50%;border:1px solid rgba(244,236,220,.45);display:inline-block}.dot.on{background:var(--gold);border-color:var(--gold)}.dot.act{animation:pulse .8s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes rise{from{transform:translateY(8px)}to{transform:none}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+nav a{color:rgba(244,236,220,.85);text-decoration:none}nav a:hover{color:#fff}
+ul.l{margin:0;padding-left:20px;font-size:16.5px;line-height:1.7}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div style="background:var(--lapis);color:var(--cream);position:relative;overflow:hidden">
+<canvas id="hero" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;display:block"></canvas>
+<div style="position:absolute;inset:0;background:linear-gradient(90deg,#13203F 0%,rgba(19,32,63,.94) 38%,rgba(19,32,63,0) 68%)"></div>
+<header class="wrap ui" style="position:relative;padding-top:18px;padding-bottom:18px;display:flex;flex-wrap:wrap;align-items:center;gap:24px">
+<a href="https://ruwad.io" style="display:flex;align-items:center;gap:10px;color:var(--cream);text-decoration:none">
+<svg width="40" height="40" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="9.5" r="5" fill="none" stroke="#F1E8D6" stroke-width="3"/><path d="M43 19.0Q50 13 57 19.0Z" fill="#F1E8D6"/><circle cx="50" cy="57" r="37" fill="none" stroke="#F1E8D6" stroke-width="5.5"/><circle cx="50" cy="57" r="28" fill="#26375F"/><path d="M50 29A28 28 0 0 1 50 85A16.8 28 0 0 0 50 29Z" fill="#C8963E"/></svg>
+<span style="font-size:17px;font-weight:500">Ruwad</span><span style="color:rgba(244,236,220,.4)">/</span><span style="font-size:17px;font-weight:600">dynacert</span></a>
+<nav style="display:flex;flex-wrap:wrap;gap:26px;font-size:15px;margin-left:auto">
+<a href="#try">Try your system</a><a href="#run">Run the kernel</a><a href="#prove">What it proves</a><a href="#trust">Trust</a><a href="#api">API</a><a href="#cite">Install and cite</a></nav>
+<a class="pill" href="https://github.com/Ruwad-io/dynacert" style="border:1px solid rgba(244,236,220,.35);color:var(--cream);font-size:15px;padding:11px 18px">GitHub</a>
+</header>
+<section class="wrap" style="position:relative;padding-top:88px;padding-bottom:104px">
+<p class="eyebrow" style="margin:0 0 22px;color:var(--gold)">Open source · Rust kernel · Python and HTTP</p>
+<h1 class="disp" style="margin:0;font-size:clamp(44px,6vw,68px);line-height:1.04;max-width:660px">Computer-assisted <em style="color:var(--gold)">proofs</em> for dynamical systems.</h1>
+<p style="margin:26px 0 0;font-size:20px;line-height:1.6;color:rgba(244,236,220,.84);max-width:560px">State a property of an ODE or a map: chaos, limit cycles, a trapping region, a whole range of parameters. dynacert answers <b style="color:var(--cream)">proved</b>, <b style="color:var(--cream)">inconclusive</b> or <b style="color:var(--cream)">false</b> with a witness, from exact arithmetic only.</p>
+<div class="ui" style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-top:36px">
+<a class="pill btn" href="#try">Enter your equations</a>
+<a href="#run" style="color:var(--cream);text-decoration:none;font-size:16px;padding:14px 4px;border-bottom:1px solid rgba(244,236,220,.5)">Run a real certificate now</a></div>
+</section>
+<div class="mono" style="position:absolute;right:32px;bottom:24px;font-size:12px;color:rgba(244,236,220,.6)">Lorenz, ρ = 28 · chaos certified: 1,087 slices, h_top ≥ log 2, checked in Lean</div>
+</div>
+
+<section id="try" class="wrap" style="padding-top:96px;padding-bottom:72px">
+<div style="display:flex;flex-wrap:wrap;gap:20px 64px;align-items:flex-end;margin-bottom:32px">
+<h2 class="disp" style="margin:0;flex:1 1 460px;font-size:clamp(34px,4vw,48px);line-height:1.08">Your system, your claim, a proof or a counterexample.</h2>
+<p style="margin:0;flex:1 1 360px;font-size:17px;line-height:1.6;color:var(--mute)">Start from an example or type your own polynomial field. The curves are a floating-point preview, drawn in your browser. Proofs come from the exact kernel.</p></div>
+<div style="background:var(--deep);border-radius:24px;overflow:hidden;display:flex;flex-wrap:wrap;color:var(--cream);box-shadow:0 30px 80px -30px rgba(19,32,63,.55)">
+<div class="ui" style="flex:1 1 360px;padding:24px;display:flex;flex-direction:column;gap:20px;border-right:1px solid rgba(244,236,220,.1)">
+<div style="display:flex;flex-direction:column;gap:8px"><span class="lbl">Start from</span><div id="presets" style="display:flex;flex-wrap:wrap;gap:6px"></div></div>
+<div style="display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;align-items:center;gap:8px"><span class="lbl">1 · Equations</span><span id="kinds" style="margin-left:auto;display:flex;gap:4px"></span></div>
+<div id="eqs" style="display:flex;flex-direction:column;gap:8px"></div>
+<div><button id="dim" style="border:1px dashed rgba(244,236,220,.3);background:transparent;color:rgba(244,236,220,.8);border-radius:8px;padding:8px 12px;font-size:13px;min-height:36px"></button></div>
+<label style="display:flex;flex-direction:column;gap:6px;margin-top:4px"><span style="font-size:13px;color:rgba(244,236,220,.75)">Parameters (exact values, fractions allowed)</span><input id="params" class="eq" spellcheck="false"></label>
+<p id="error" class="hidden" style="margin:0;font-size:13.5px;line-height:1.45;color:#F0A58E"></p></div>
+<div style="display:flex;flex-direction:column;gap:10px"><span class="lbl">2 · Tune</span><div id="sliders" style="display:flex;flex-direction:column;gap:10px"></div></div>
+<div style="display:flex;flex-direction:column;gap:8px"><span class="lbl">3 · Claim, on the region</span><input id="region" class="eq" aria-label="Region" spellcheck="false"><div id="claims" style="display:flex;flex-direction:column;gap:8px"></div></div>
+</div>
+<div style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column">
+<div style="position:relative;flex:1 1 auto;min-height:520px">
+<canvas id="sim" role="img" aria-label="Preview of trajectories" style="position:absolute;inset:0;width:100%;height:100%;display:block"></canvas>
+<span id="proj" class="ui" style="position:absolute;top:18px;left:18px;font-size:12px;padding:6px 12px;border-radius:999px;background:rgba(244,236,220,.08);color:rgba(244,236,220,.8)"></span>
+<div id="verdict" class="hidden" style="position:absolute;right:18px;bottom:18px;width:370px;max-width:calc(100% - 36px);background:var(--paper);color:var(--ink);border-radius:16px;padding:20px;animation:rise .3s ease-out;box-shadow:0 20px 50px -20px rgba(0,0,0,.6)">
+<div class="ui" style="display:flex;align-items:center;gap:10px"><span id="vdot"></span><span id="vlabel" style="font-weight:700;font-size:14px;letter-spacing:.06em;text-transform:uppercase"></span><span id="vtag" class="mono" style="margin-left:auto;font-size:11.5px;color:var(--mute)"></span></div>
+<p id="vtitle" style="margin:10px 0 8px;font-family:Fraunces,serif;font-size:20px;line-height:1.3"></p>
+<p id="vdetail" style="margin:0;font-size:14.5px;line-height:1.5;color:var(--mute)"></p>
+<p class="ui" style="margin:12px 0 0;font-size:13px;line-height:1.45;color:var(--mute)">Live certification of typed systems is being wired to the kernel. Meanwhile, <a href="#run">run any command on exact input</a>.</p></div>
+</div>
+<div id="req" class="mono" style="border-top:1px solid rgba(244,236,220,.1);padding:14px 20px;font-size:12px;line-height:1.55;color:rgba(244,236,220,.75);white-space:pre-wrap;word-break:break-word;background:var(--deeper);max-height:132px;overflow:auto"></div>
+<div class="ui" style="display:flex;flex-wrap:wrap;align-items:center;gap:16px;padding:16px 20px;border-top:1px solid rgba(244,236,220,.1)">
+<div id="steps" style="display:flex;flex-wrap:wrap;gap:16px"></div>
+<button id="certify" class="pill btn" style="margin-left:auto;min-height:48px">Certify</button></div>
+</div></div>
+</section>
+
+<section id="run" class="wrap" style="padding-top:24px;padding-bottom:96px">
+<div style="display:flex;flex-wrap:wrap;gap:20px 64px;align-items:flex-end;margin-bottom:28px">
+<h2 class="disp" style="margin:0;flex:1 1 460px;font-size:clamp(34px,4vw,48px);line-height:1.08">Run the kernel, live.</h2>
+<p style="margin:0;flex:1 1 360px;font-size:17px;line-height:1.6;color:var(--mute)">This sends exact JSON to the public API and shows the report as it comes back. Edit the input: a malformed one is refused, never guessed.</p></div>
+<div style="display:flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:20px;overflow:hidden;background:var(--paper)">
+<div style="flex:1 1 300px;padding:24px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:10px" class="ui">
+<span style="font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)">Examples</span>
+<div id="runex" style="display:flex;flex-direction:column;gap:8px"></div>
+<label style="display:flex;flex-direction:column;gap:6px;margin-top:10px"><span style="font-size:13px;color:var(--mute)">Command</span>
+<input id="runcmd" list="cmdlist" style="font:14px 'JetBrains Mono',monospace;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)"><datalist id="cmdlist"></datalist></label>
+<span id="cmdcount" style="font-size:13px;color:var(--mute)"></span></div>
+<div style="flex:999 1 560px;min-width:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))">
+<div style="padding:20px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:10px">
+<span class="ui" style="font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)">Input</span>
+<textarea id="runin" spellcheck="false" style="flex:1 1 auto;min-height:300px;width:100%;resize:vertical;font:13.5px/1.6 'JetBrains Mono',monospace;border:1px solid var(--line);border-radius:10px;padding:14px;background:#fff;color:var(--ink)"></textarea>
+<button id="runbtn" class="pill btn ui" style="align-self:flex-start;min-height:48px">Run</button></div>
+<div style="padding:20px;display:flex;flex-direction:column;gap:10px;min-width:0">
+<div class="ui" style="display:flex;align-items:center;gap:10px"><span style="font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)">Report</span><span id="runstat" class="mono" style="margin-left:auto;font-size:12.5px;color:var(--mute)"></span></div>
+<pre id="runout" class="mono" style="flex:1 1 auto;min-height:300px;font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word;background:var(--parch);border-radius:10px;padding:14px;overflow:auto;max-height:520px">Press Run.</pre></div>
+</div></div>
+</section>
+
+<section id="prove" class="wrap" style="padding-top:24px;padding-bottom:96px">
+<h2 class="disp" style="margin:0 0 12px;font-size:clamp(34px,4vw,48px)">What can it prove?</h2>
+<p style="margin:0 0 40px;font-size:18px;line-height:1.6;color:var(--mute);max-width:720px">Start from the question you would ask a referee. Each one maps to commands with a fixed input format and a three-outcome answer.</p>
+<div id="questions" class="grid"></div>
+</section>
+
+<section id="trust" style="background:var(--paper);border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><div class="wrap" style="padding-top:96px;padding-bottom:96px">
+<h2 class="disp" style="margin:0 0 12px;font-size:clamp(34px,4vw,48px)">Why should you trust a “proved”?</h2>
+<p style="margin:0 0 48px;font-size:18px;line-height:1.6;color:var(--mute);max-width:760px">Because the part that decides is small and exact, and you do not have to take our word for it.</p>
+<div id="pipeline" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));border:1px solid var(--line);border-radius:18px;overflow:hidden;background:var(--parch)"></div>
+<div style="display:flex;flex-wrap:wrap;gap:40px;margin-top:48px">
+<div style="flex:1 1 420px"><h3 class="ui" style="margin:0 0 14px;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--verm-d)">What it guarantees</h3>
+<ul class="l"><li>No “proved” without an exact or directed-rounding judge.</li><li>Every internal parameter follows a fixed rule and is reported. No hidden tuning.</li><li>Malformed input is refused with an error, never silently accepted.</li><li>Selected certificates are also checked in the Lean proof assistant.</li></ul></div>
+<div style="flex:1 1 420px"><h3 class="ui" style="margin:0 0 14px;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)">What it does not claim</h3>
+<ul class="l" style="color:#3B3229"><li>“Inconclusive” says nothing either way.</li><li>A result holds for the stated region, data and parameters only.</li><li>Certification needs polynomial fields with rational coefficients.</li><li>The public API stops each call after 10 s. Larger proofs run on your machine.</li><li>The software is new and not yet independently reviewed. Report anything odd.</li></ul></div>
+</div></div></section>
+
+<section class="wrap" style="padding-top:96px;padding-bottom:96px">
+<h2 class="disp" style="margin:0 0 12px;font-size:clamp(34px,4vw,48px)">Worked examples</h2>
+<p style="margin:0 0 40px;font-size:18px;color:var(--mute)">What has been certified with dynacert so far, and how it stands.</p>
+<div id="examples" class="grid"></div>
+</section>
+
+<section id="api" style="background:var(--lapis);color:var(--cream)"><div class="wrap" style="padding-top:96px;padding-bottom:96px;display:flex;flex-wrap:wrap;gap:56px">
+<div style="flex:1 1 360px">
+<h2 class="disp" style="margin:0;font-size:44px;line-height:1.1">One call, three front ends.</h2>
+<p style="margin:18px 0 30px;font-size:17px;line-height:1.6;color:rgba(244,236,220,.82)">The same JSON goes to HTTP, Python and Rust, and the same report comes back. No account needed. Interactive reference at <a href="/v1/docs" style="color:var(--gold)">/v1/docs</a>.</p>
+<div class="mono" style="display:flex;flex-direction:column;gap:12px;font-size:14px">
+<div style="display:flex;gap:14px"><b style="color:var(--gold);width:44px">GET</b><span>/v1/commands</span><span style="color:rgba(244,236,220,.6)">all commands, limits</span></div>
+<div style="display:flex;gap:14px"><b style="color:#E58A6F;width:44px">POST</b><span>/v1/call/{command}</span><span style="color:rgba(244,236,220,.6)">≤ 10 s, ≤ 1 MB</span></div>
+<div style="display:flex;gap:14px"><b style="color:var(--gold);width:44px">GET</b><span>/v1/health</span></div></div>
+<p class="ui" style="margin:26px 0 0;font-size:14px;line-height:1.6;color:rgba(244,236,220,.7)">Errors: 422 refused input, 429 more than 30 calls a minute, 504 over the time limit.</p>
+</div>
+<div style="flex:999 1 560px;min-width:0;border-radius:18px;overflow:hidden;background:var(--deeper);border:1px solid rgba(244,236,220,.12)">
+<div id="tabs" class="ui" style="display:flex;gap:4px;padding:10px;border-bottom:1px solid rgba(244,236,220,.1)"></div>
+<pre id="snippet" class="mono" style="color:var(--cream);font-size:14px;line-height:1.7;padding:24px;white-space:pre-wrap;word-break:break-word;min-height:240px"></pre>
+</div></div></section>
+
+<section id="cite" class="wrap" style="padding-top:96px;padding-bottom:96px;display:flex;flex-wrap:wrap;gap:48px">
+<div style="flex:1 1 360px">
+<h2 class="disp" style="margin:0 0 18px;font-size:44px">Install and cite</h2>
+<div class="mono" style="display:flex;flex-direction:column;gap:10px;font-size:13.5px">
+<span style="background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:12px 16px;word-break:break-all">pip install "git+https://github.com/Ruwad-io/dynacert#subdirectory=crates/dynacert_py"</span>
+<span style="background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:12px 16px;word-break:break-all">cargo add dynacert --git https://github.com/Ruwad-io/dynacert</span></div>
+<p style="margin:18px 0 0;font-size:16px;line-height:1.6;color:var(--mute)">Linux and macOS, Rust 1.86 or later, cmake and m4. Apache-2.0. Issues and questions on <a href="https://github.com/Ruwad-io/dynacert/issues">GitHub</a>.</p></div>
+<div style="flex:999 1 560px;min-width:0">
+<p class="ui" style="margin:0 0 10px;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)">If dynacert helps a paper</p>
+<pre class="mono" style="background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:20px;font-size:13.5px;line-height:1.65;white-space:pre-wrap">@software{dynacert,
+  title  = {dynacert: certified computation for dynamical systems},
+  author = {Mohamed, Sameh},
+  year   = {2026},
+  url    = {https://github.com/Ruwad-io/dynacert},
+  note   = {Version 0.1.0}
+}</pre></div>
+</section>
+
+<footer class="ui" style="background:var(--lapis);color:rgba(244,236,220,.75)"><div class="wrap" style="padding-top:40px;padding-bottom:40px;display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center;font-size:14px">
+<span style="font-family:Fraunces,serif;font-size:22px;font-weight:300;color:var(--cream)">We do the maths, then we build the tool.</span>
+<span style="margin-left:auto">A <a href="https://ruwad.io" style="color:var(--gold)">Ruwad</a> tool · Apache-2.0</span>
+<a href="https://github.com/Ruwad-io/dynacert" style="color:var(--cream)">Source code</a></div></footer>
+<script>
+const PRESETS = {
+  lorenz: { name: 'Lorenz', kind: 'flow', eqs: ['sigma*(y - x)', 'x*(rho - z) - y', 'x*y - beta*z'], params: 'sigma = 10, rho = 28, beta = 8/3', region: 'x: [-30, 30], y: [-30, 30], z: [0, 60]' },
+  vdp: { name: 'Van der Pol', kind: 'flow', eqs: ['y', 'mu*(1 - x^2)*y - x'], params: 'mu = 3/2', region: 'disk r <= 3' },
+  henon: { name: 'Hénon', kind: 'map', eqs: ['1 - a*x^2 + y', 'b*x'], params: 'a = 7/5, b = 3/10', region: 'x: [-2, 2], y: [-1, 1]' },
+  duffing: { name: 'Duffing', kind: 'flow', eqs: ['y', 'x - x^3 - delta*y'], params: 'delta = 1/4', region: 'x: [-2, 2], y: [-2, 2]' }
+};
+const VARS = ['x', 'y', 'z'];
+function frac(s) { const m = String(s).trim().match(/^(-?\d*\.?\d+)\s*(?:\/\s*(\d*\.?\d+))?$/); if (!m) return NaN; return m[2] ? parseFloat(m[1]) / parseFloat(m[2]) : parseFloat(m[1]); }
+function parseParams(t) {
+  const out = {}; if (!t.trim()) return out;
+  for (const part of t.split(',')) { const m = part.match(/^\s*([A-Za-z_]\w*)\s*=\s*(.+?)\s*$/); if (!m) throw 'Parameters: write name = value, separated by commas.'; const v = frac(m[2]); if (!isFinite(v)) throw 'Parameter ' + m[1] + ': not a number.'; if (VARS.includes(m[1])) throw m[1] + ' is a variable, not a parameter.'; out[m[1]] = { v, raw: m[2] }; }
+  return out;
+}
+// polynomial = Map "i,j,k" -> coefficient
+const key = (e) => e.join(','), cst = (c, n) => new Map([[key(Array(n).fill(0)), c]]);
+function padd(a, b, s) { const r = new Map(a); for (const [k, c] of b) r.set(k, (r.get(k) || 0) + s * c); return r; }
+function pmul(a, b) { const r = new Map(); for (const [ka, ca] of a) for (const [kb, cb] of b) { const ea = ka.split(',').map(Number), eb = kb.split(',').map(Number), k = key(ea.map((v, i) => v + eb[i])); r.set(k, (r.get(k) || 0) + ca * cb); } return r; }
+function parsePoly(src, n, P) {
+  const toks = src.match(/\d*\.?\d+|[A-Za-z_]\w*|[-+*/^()]|\S/g) || []; let i = 0;
+  const peek = () => toks[i], eat = (t) => { if (toks[i] !== t) throw 'expected ' + t; i++; };
+  const expr = () => { let a = term(); while (peek() === '+' || peek() === '-') { const s = toks[i++] === '+' ? 1 : -1; a = padd(a, term(), s); } return a; };
+  const term = () => { let a = unary(); while (peek() === '*' || peek() === '/') { const op = toks[i++], b = unary(); if (op === '*') a = pmul(a, b); else { if (b.size !== 1 || !b.has(key(Array(n).fill(0)))) throw 'division by a variable is not polynomial'; a = pmul(a, cst(1 / b.get(key(Array(n).fill(0))), n)); } } return a; };
+  const unary = () => peek() === '-' ? (i++, pmul(cst(-1, n), unary())) : peek() === '+' ? (i++, unary()) : power();
+  const power = () => { let a = atom(); if (peek() === '^') { i++; const e = toks[i++]; if (!/^\d+$/.test(e) || +e > 12) throw 'exponents must be whole numbers up to 12'; let r = cst(1, n); for (let k = 0; k < +e; k++) r = pmul(r, a); a = r; } return a; };
+  const atom = () => {
+    const t = toks[i++]; if (t === undefined) throw 'unexpected end';
+    if (t === '(') { const a = expr(); eat(')'); return a; }
+    if (/^\d*\.?\d+$/.test(t)) return cst(parseFloat(t), n);
+    const vi = VARS.indexOf(t); if (vi >= 0) { if (vi >= n) throw t + ' is not a variable in ' + n + 'D'; const e = Array(n).fill(0); e[vi] = 1; return new Map([[key(e), 1]]); }
+    if (P[t]) return cst(P[t].v, n);
+    if (/^[A-Za-z_]/.test(t)) throw /^(sin|cos|exp|log|tan|sqrt)$/.test(t) ? t + ': certification needs polynomial fields' : 'unknown symbol ' + t + ' (declare it as a parameter)';
+    throw 'unexpected ' + t;
+  };
+  const r = expr(); if (i < toks.length) throw 'unexpected ' + toks[i];
+  for (const [k, c] of r) if (Math.abs(c) < 1e-14) r.delete(k);
+  return r;
+}
+function compile(polys) { const T = polys.map((p) => [...p].map(([k, c]) => [c, k.split(',').map(Number)])); return (q) => T.map((t) => t.reduce((s, [c, e]) => s + c * e.reduce((m, ei, j) => m * Math.pow(q[j], ei), 1), 0)); }
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const API = '';
+const st = { preset: 'lorenz', kind: 'flow', eqs: PRESETS.lorenz.eqs.slice(), paramText: PRESETS.lorenz.params, region: PRESETS.lorenz.region, claim: 'chaos', sv: {}, phase: 0, tab: 0 };
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+let M = null, step = null, pts = [], box = null, clearSim = true, diverged = false, hp = [1, 1, 20], raf = 0, timers = [];
+
+function model() {
+  const n = st.eqs.length;
+  try {
+    const P = parseParams(st.paramText); Object.keys(st.sv).forEach((k) => { if (P[k]) P[k] = { v: st.sv[k], raw: String(st.sv[k]) }; });
+    const polys = st.eqs.map((e, j) => { try { return parsePoly(e, n, P); } catch (m) { throw 'Equation ' + (j + 1) + ': ' + m + '.'; } });
+    return { n, P, polys, f: compile(polys), error: '' };
+  } catch (m) { return { n, P: {}, polys: null, f: null, error: String(m) }; }
+}
+const proj = (q) => (q.length === 3 ? [q[0], q[2]] : [q[0], q[1]]);
+function rebuild() {
+  M = model(); clearSim = true; diverged = false; if (!M.f) return;
+  const n = M.n, map = st.kind === 'map', dt = n === 3 ? 0.005 : 0.01, f = M.f;
+  step = map ? (q) => f(q) : (q) => { const k1 = f(q), k2 = f(q.map((v, i) => v + dt / 2 * k1[i])), k3 = f(q.map((v, i) => v + dt / 2 * k2[i])), k4 = f(q.map((v, i) => v + dt * k3[i])); return q.map((v, i) => v + dt / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i])); };
+  const seeds = map ? [[0.01, 0.01]] : n === 3 ? [[1, 1, 20], [-1, -1.2, 22]] : [[0.1, 0], [2.5, 2], [-2.4, -2.1], [0.4, 2.8], [-0.3, -2.8], [2.8, -0.6]];
+  pts = seeds.map((s) => s.slice(0, n));
+  let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity], q = pts[0].slice(), ok = true;
+  for (let t = 0; t < 3000; t++) { q = step(q); if (!q.every(isFinite) || Math.max(...q.map(Math.abs)) > 1e4) { ok = false; break; } if (t > 300) { const X = proj(q); for (let j = 0; j < 2; j++) { lo[j] = Math.min(lo[j], X[j]); hi[j] = Math.max(hi[j], X[j]); } } }
+  if (!map && n === 2) pts.forEach((p) => p.forEach((v) => { lo[0] = Math.min(lo[0], v); hi[0] = Math.max(hi[0], v); lo[1] = Math.min(lo[1], v); hi[1] = Math.max(hi[1], v); }));
+  if (!isFinite(lo[0]) || hi[0] - lo[0] < 1e-6) { lo = [-3, -3]; hi = [3, 3]; }
+  const m0 = (hi[0] - lo[0]) * 0.12, m1 = (hi[1] - lo[1]) * 0.12; box = { lo: [lo[0] - m0, lo[1] - m1], hi: [hi[0] + m0, hi[1] + m1] }; diverged = !ok;
+  if (reduce.matches) { drawSim(3000); }
+}
+function fit(c) { const d = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight; if (c.width !== Math.round(w * d) || c.height !== Math.round(h * d)) { c.width = Math.round(w * d); c.height = Math.round(h * d); if (c.id === 'sim') clearSim = true; } const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return { g, w, h }; }
+function fade(g, w, h, a) { g.globalCompositeOperation = 'destination-out'; g.fillStyle = 'rgba(0,0,0,' + a + ')'; g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'source-over'; }
+function drawHero(n) {
+  const { g, w, h } = fit($('hero')); fade(g, w, h, 0.02);
+  const sc = h / 62, cx = w * 0.74, cy = h * 0.5, L = (q) => [10 * (q[1] - q[0]), q[0] * (28 - q[2]) - q[1], q[0] * q[1] - 8 / 3 * q[2]];
+  g.lineWidth = 1.2; g.strokeStyle = 'rgba(213,164,58,0.85)'; g.beginPath();
+  for (let i = 0; i < n; i++) { const a = hp, dt = 0.006, k1 = L(a), k2 = L(a.map((v, j) => v + dt / 2 * k1[j])), k3 = L(a.map((v, j) => v + dt / 2 * k2[j])), k4 = L(a.map((v, j) => v + dt * k3[j])), b = a.map((v, j) => v + dt / 6 * (k1[j] + 2 * k2[j] + 2 * k3[j] + k4[j])); g.moveTo(cx + a[0] * sc, cy - (a[2] - 25) * sc); g.lineTo(cx + b[0] * sc, cy - (b[2] - 25) * sc); hp = b; }
+  g.stroke();
+}
+function drawSim(n) {
+  const { g, w, h } = fit($('sim')); if (clearSim) { g.clearRect(0, 0, w, h); clearSim = false; } if (!M || !M.f) return;
+  const map = st.kind === 'map', { lo, hi } = box, pad = 40, s = Math.min((w - 2 * pad) / (hi[0] - lo[0]), (h - 2 * pad) / (hi[1] - lo[1])), ox = w / 2 - s * (lo[0] + hi[0]) / 2, oy = h / 2 + s * (lo[1] + hi[1]) / 2;
+  const X = (q) => { const p = proj(q); return [ox + s * p[0], oy - s * p[1]]; };
+  fade(g, w, h, map ? 0.012 : 0.025);
+  const bad = (q) => !q.every(isFinite) || Math.max(...q.map(Math.abs)) > 1e4;
+  if (map) { g.fillStyle = 'rgba(213,164,58,0.75)'; for (let i = 0; i < n * 40; i++) { const q = step(pts[0]); if (bad(q)) { pts[0] = [0.01, 0.01]; break; } pts[0] = q; const P = X(q); g.fillRect(P[0], P[1], 1.2, 1.2); } return; }
+  const cols = ['rgba(213,164,58,0.9)', 'rgba(229,138,111,0.9)', 'rgba(244,236,220,0.8)']; g.lineWidth = 1.4;
+  pts.forEach((p, k) => { g.strokeStyle = cols[k % 3]; g.beginPath(); for (let i = 0; i < n; i++) { const a = pts[k], b = step(a); if (bad(b)) break; const A = X(a), B = X(b); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); pts[k] = b; } g.stroke(); });
+}
+function loop() { drawHero(7); drawSim(6); raf = requestAnimationFrame(loop); }
+function motion() { cancelAnimationFrame(raf); if (reduce.matches) { drawHero(6000); drawSim(3000); } else loop(); }
+
+function claimsList() {
+  const n = st.eqs.length, map = st.kind === 'map';
+  return map ? [['chaos', 'The map has positive topological entropy.', 'graph'], ['trap', 'The region is mapped into itself.', 'ellipsoid_trap']]
+    : [['chaos', 'The flow is chaotic in the region.', 'graph'], ['noper', 'There is no periodic orbit in the region.', 'exclusion'], ...(n === 2 ? [['onecycle', 'There is exactly one limit cycle in the region.', 'dulac']] : []), ['trap', 'The region contains a trapping set.', 'ellipsoid_trap'], ['equil', 'Every orbit in the region tends to an equilibrium.', 'verify']];
+}
+function verdict() {
+  const pr = st.preset, c = st.claim, P = M.P, v = (k) => (P[k] ? P[k].v : NaN);
+  const OK = ['Proved', '#7A5410', 'width:12px;height:12px;border-radius:50%;background:#C8963E;display:inline-block'];
+  const NC = ['Inconclusive', '#5E5345', 'width:12px;height:12px;border-radius:3px;border:2px solid #5E5345;display:inline-block'];
+  const NO = ['False', '#A23E27', 'width:11px;height:11px;background:#B4472E;transform:rotate(45deg);display:inline-block'];
+  const RQ = ['Request ready', '#13203F', 'width:12px;height:12px;border-radius:50%;border:2px solid #13203F;display:inline-block'];
+  const none = [NC, 'No known certificate', 'Nothing is claimed for these values, either way.'];
+  let r = none;
+  if (!pr) r = [RQ, 'Ready for the kernel', 'The request above is what will be sent once typed systems are connected.'];
+  else if (pr === 'lorenz') {
+    if (c === 'chaos') r = Math.abs(v('rho') - 28) < 1e-9 && Math.abs(v('sigma') - 10) < 1e-9 && Math.abs(v('beta') - 8 / 3) < 1e-6 ? [OK, 'Chaotic: a horseshoe on a tube graph', 'Certified at the classical values: 1,087 slices, entropy of the return map at least log 2, also checked in Lean.'] : none;
+    else if (c === 'trap') r = [OK, 'A trapping ellipsoid exists', 'Classical (Lorenz 1963): a quadratic form that decreases outside a bounded set, for every positive σ, ρ, β.'];
+    else if (c === 'equil') { if (v('rho') < 1) r = [OK, 'Every orbit tends to the origin', 'Classical for ρ < 1: a quadratic Lyapunov function.']; else { const x = Math.sqrt(v('beta') * (v('rho') - 1)); r = [NO, 'False, with a witness', 'Equilibria at (±' + x.toFixed(3) + ', ±' + x.toFixed(3) + ', ' + (v('rho') - 1).toFixed(2) + ') are not the origin.']; } }
+    else r = none;
+  } else if (pr === 'vdp') {
+    if (c === 'noper') r = [NO, 'False', 'Van der Pol has a limit cycle for every μ > 0 (Liénard’s theorem), inside the disk for moderate μ.'];
+    else if (c === 'onecycle') r = [OK, 'Exactly one limit cycle', 'Classical (Liénard’s theorem) for every μ > 0.'];
+  } else if (pr === 'duffing') {
+    if (c === 'noper' || c === 'equil') r = v('delta') > 0 ? [OK, c === 'noper' ? 'No periodic orbit' : 'Every orbit tends to an equilibrium', c === 'noper' ? 'Bendixson: the divergence is −δ < 0 everywhere.' : 'The energy decreases strictly off the equilibria (LaSalle).'] : none;
+  } else if (pr === 'henon') {
+    if (c === 'trap') r = Math.abs(v('a') - 1.4) < 1e-9 && Math.abs(v('b') - 0.3) < 1e-9 ? [OK, 'A trapping region exists', 'Hénon (1976) gave a quadrilateral mapped into itself at the classical values.'] : none;
+    else if (c === 'chaos') r = Math.abs(v('a') - 1.4) < 1e-9 && Math.abs(v('b') - 0.3) < 1e-9 ? [OK, 'Positive topological entropy', 'Known rigorously at the classical values (Newhouse, Berz, Grote, Makino: about 0.465).'] : none;
+  }
+  return { r, tag: !pr ? 'not run' : r[0] === NC ? '' : 'known result' };
+}
+function render() {
+  const n = st.eqs.length, map = st.kind === 'map';
+  M = M || model();
+  $('presets').innerHTML = Object.keys(PRESETS).map((k) => '<button class="preset' + (k === st.preset ? ' on' : '') + '" data-p="' + k + '">' + esc(PRESETS[k].name) + '</button>').join('');
+  $('kinds').innerHTML = [['flow', 'ODE'], ['map', 'Map']].map(([k, l]) => '<button class="seg' + (k === st.kind ? ' on' : '') + '" data-k="' + k + '">' + l + '</button>').join('');
+  const eqBox = $('eqs');
+  if (eqBox.children.length !== n || eqBox.dataset.kind !== st.kind) {
+    eqBox.dataset.kind = st.kind;
+    eqBox.innerHTML = st.eqs.map((t, j) => '<label style="display:flex;align-items:center;gap:10px"><span class="mono" style="width:26px;font-size:15px;color:var(--gold)">' + VARS[j] + (map ? '′' : '̇') + '</span><input class="eq" data-e="' + j + '" spellcheck="false" aria-label="Right-hand side for ' + VARS[j] + '"></label>').join('');
+  }
+  eqBox.querySelectorAll('input').forEach((el, j) => { if (document.activeElement !== el) el.value = st.eqs[j]; });
+  $('dim').textContent = n === 2 ? '+ add ż (3D)' : '− back to 2D';
+  if (document.activeElement !== $('params')) $('params').value = st.paramText;
+  if (document.activeElement !== $('region')) $('region').value = st.region;
+  const errText = M.error || (diverged ? 'The preview orbit leaves every bounded region: try other parameters.' : '');
+  $('error').textContent = errText; $('error').classList.toggle('hidden', !errText);
+  let parsed = {}; try { parsed = parseParams(st.paramText); } catch (e) { parsed = {}; }
+  const keys = Object.keys(parsed), sb = $('sliders');
+  if (sb.dataset.keys !== keys.join(',')) {
+    sb.dataset.keys = keys.join(',');
+    sb.innerHTML = keys.map((k) => { const base = parsed[k].v, span = Math.max(Math.abs(base), 1); return '<label style="display:flex;flex-direction:column"><span style="display:flex;justify-content:space-between;font-size:14px"><span class="mono">' + esc(k) + '</span><span class="mono" style="color:var(--gold)" data-show="' + esc(k) + '"></span></span><input type="range" data-s="' + esc(k) + '" min="' + (base - span) + '" max="' + (base + span) + '" step="' + span / 200 + '"></label>'; }).join('');
+  }
+  sb.querySelectorAll('input').forEach((el) => { const k = el.dataset.s, val = st.sv[k] != null ? st.sv[k] : parsed[k].v; if (document.activeElement !== el) el.value = val; sb.querySelector('[data-show="' + k + '"]').textContent = Math.round(val * 1000) / 1000; });
+  const CL = claimsList(), cur = CL.find((c) => c[0] === st.claim) || CL[0]; st.claim = cur[0];
+  $('claims').innerHTML = CL.map((c) => '<button class="choice' + (c[0] === cur[0] ? ' on' : '') + '" data-c="' + c[0] + '"><span style="font-family:\'Source Serif 4\',serif;font-size:15px;line-height:1.35">' + esc(c[1]) + '</span><span class="mono" style="font-size:11.5px;color:rgba(244,236,220,.6)">' + c[2] + '</span></button>').join('');
+  $('proj').textContent = (n === 3 ? 'projection (x, z)' : map ? 'plane (x, y)' : 'phase plane (x, y)') + ' · preview, not a proof';
+  const params = {}; Object.keys(M.P).forEach((k) => { params[k] = st.sv[k] != null ? String(st.sv[k]) : M.P[k].raw; });
+  const req = { kind: st.kind, vars: VARS.slice(0, n), field: st.eqs, params, region: st.region, claim: cur[0] };
+  $('req').textContent = 'request (preview)\n' + JSON.stringify(req);
+  const ph = st.phase;
+  $('steps').innerHTML = [['Search (floating point)', 1], ['Exact judge', 2], ['Certificate', 3]].map((x) => '<span style="display:flex;align-items:center;gap:8px;font-size:14px;color:' + (ph >= x[1] ? '#F4ECDC' : 'rgba(244,236,220,.6)') + '"><span class="dot' + (ph > x[1] || ph === 3 ? ' on' : ph === x[1] ? ' on act' : '') + '"></span>' + x[0] + '</span>').join('');
+  $('certify').textContent = ph === 1 || ph === 2 ? 'Checking…' : ph === 3 ? 'Certify again' : 'Certify';
+  const vd = $('verdict'); vd.classList.toggle('hidden', ph !== 3);
+  if (ph === 3) { const { r, tag } = verdict(); $('vdot').style.cssText = r[0][2]; $('vlabel').textContent = r[0][0]; $('vlabel').style.color = r[0][1]; $('vtag').textContent = tag; $('vtitle').textContent = r[1]; $('vdetail').textContent = r[2]; }
+}
+function update(patch, keepPreset) { Object.assign(st, { phase: 0 }, keepPreset ? {} : { preset: null }, patch); rebuild(); render(); }
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.p) { const p = PRESETS[t.dataset.p]; Object.assign(st, { preset: t.dataset.p, kind: p.kind, eqs: p.eqs.slice(), paramText: p.params, region: p.region, sv: {}, phase: 0, claim: t.dataset.p === 'vdp' || t.dataset.p === 'duffing' ? 'noper' : 'chaos' }); rebuild(); render(); }
+  else if (t.dataset.k) update({ kind: t.dataset.k });
+  else if (t.dataset.c) { st.claim = t.dataset.c; st.phase = 0; render(); }
+  else if (t.id === 'dim') update(st.eqs.length === 2 ? { eqs: st.eqs.concat(['0']), kind: 'flow' } : { eqs: st.eqs.slice(0, 2) });
+  else if (t.id === 'certify') { if (st.phase === 1 || st.phase === 2 || M.error) return; timers.forEach(clearTimeout); st.phase = 1; render(); timers = [setTimeout(() => { st.phase = 2; render(); }, 500), setTimeout(() => { st.phase = 3; render(); }, 1000)]; }
+  else if (t.dataset.tab != null) { st.tab = +t.dataset.tab; renderTabs(); }
+  else if (t.dataset.ex != null) { const x = RUN[+t.dataset.ex]; $('runcmd').value = x.cmd; $('runin').value = fmt(x.input); renderRunEx(+t.dataset.ex); }
+});
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.dataset.e != null) { const a = st.eqs.slice(); a[+t.dataset.e] = t.value; update({ eqs: a }); }
+  else if (t.id === 'params') update({ paramText: t.value, sv: {} });
+  else if (t.id === 'region') { st.region = t.value; st.phase = 0; render(); }
+  else if (t.dataset.s) update({ sv: Object.assign({}, st.sv, { [t.dataset.s]: parseFloat(t.value) }) }, true);
+});
+
+// live kernel
+const RUN = [
+  { cmd: 'transition_bound', title: 'Exact transition bound', input: { task: 'search', slope: 2, samples: [[[0], [1], -1], [[1], [0], 2]] } },
+  { cmd: 'mwu_basins', title: 'Basins of learning in a 2×2 game', input: { game: { kind: 'cost', strategies: [2, 2], steps: [40, 34], payoffs: [['1/2', '1/4', '7/20', '7/10'], ['1/2', '7/20', '1/4', '7/10']] } } },
+  { cmd: 'lp', title: 'Linear program (search only)', input: { n_rows: 3, n_base: 2, l: [[0, 0, 1.0], [1, 1, 1.0], [2, 0, -1.0], [2, 1, -1.0]], psi: [0.0, 0.0, 0.0], c: 0.0, form: 'margin' } }
+];
+function renderRunEx(sel) { $('runex').innerHTML = RUN.map((x, i) => '<button class="choice" data-ex="' + i + '" style="color:var(--ink);border-color:' + (i === sel ? 'var(--verm)' : 'var(--line)') + ';background:' + (i === sel ? '#fff' : 'transparent') + '"><span class="mono" style="font-size:12.5px;color:var(--verm-d)">' + x.cmd + '</span><span style="font-size:15px">' + esc(x.title) + '</span></button>').join(''); }
+async function runKernel() {
+  const cmd = $('runcmd').value.trim(); let body;
+  try { body = JSON.stringify(JSON.parse($('runin').value)); } catch (e) { $('runstat').textContent = 'not sent'; $('runout').textContent = 'The input is not valid JSON: ' + e.message; return; }
+  $('runbtn').disabled = true; $('runstat').textContent = 'running…'; $('runout').textContent = '';
+  try {
+    const r = await fetch(API + '/v1/call/' + encodeURIComponent(cmd), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+    const j = await r.json();
+    $('runstat').textContent = r.ok ? 'HTTP ' + r.status + ' · ' + j.elapsed_ms + ' ms' : 'HTTP ' + r.status;
+    $('runout').textContent = JSON.stringify(r.ok ? j.report : j, null, 2);
+  } catch (e) { $('runstat').textContent = 'network error'; $('runout').textContent = String(e); }
+  $('runbtn').disabled = false;
+}
+$('runbtn').addEventListener('click', runKernel);
+fetch(API + '/v1/commands').then((r) => r.json()).then((j) => { $('cmdlist').innerHTML = j.commands.map((c) => '<option value="' + esc(c) + '">').join(''); $('cmdcount').textContent = j.count + ' commands available. Start typing to search.'; }).catch(() => { $('cmdcount').textContent = 'The API is not reachable right now.'; });
+
+// static content
+const QUESTIONS = [
+  ['Is this system chaotic?', 'Tube graph or symbolic cover, with a lower bound on topological entropy.', ['graph', 'tubes', 'gluing', 'witness']],
+  ['Does a limit cycle exist here? How many?', 'Existence in a trapping annulus, non-existence by Dulac functions, counts near polycycles.', ['dulac', 'dulac_chain', 'polycycle_bound', 'focal_values']],
+  ['Does it hold for every parameter in a box?', 'The whole box is covered: no sampling, no gaps.', ['param_range', 'degenerate', 'exclusion']],
+  ['Is this region invariant, or a trap?', 'Trapping ellipsoids, passage tubes, isolating blocks.', ['ellipsoid_trap', 'passage_tube', 'slice']],
+  ['Is this polynomial positive on this domain?', 'Bernstein certificates on boxes and simplex meshes, or an exact counterexample.', ['verify', 'min', 'logpoly_sign']],
+  ['Where does a learning dynamic converge?', 'Basins of multiplicative weights in games, exact transition bounds.', ['mwu_basins', 'learning_cover', 'transition_bound']]
+];
+$('questions').innerHTML = QUESTIONS.map((q) => '<div class="card" style="display:flex;flex-direction:column;gap:12px"><h3 style="margin:0;font-family:Fraunces,serif;font-weight:400;font-size:23px;line-height:1.25">' + q[0] + '</h3><p style="margin:0;font-size:16px;line-height:1.5;color:var(--mute)">' + q[1] + '</p><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:6px">' + q[2].map((c) => '<span class="chip">' + c + '</span>').join('') + '</div></div>').join('');
+const PIPE = [['floating point · proves nothing', 'Search', 'LP solvers (HiGHS, Clarabel) and a validated Taylor integrator look for a candidate.'], ['candidate', 'Certificate', 'A finite object: boxes, polynomials, a graph, a cycle of transitions.'], ['exact · decides', 'Judge', 'GMP rationals, outward-rounded intervals, Bernstein coefficients. A small, tested core.'], ['anyone · replays', 'Re-check', 'Run the same input again, on your machine, and get the same report.']];
+$('pipeline').innerHTML = PIPE.map((p, i) => '<div style="padding:26px;' + (i < 3 ? 'border-right:1px solid var(--line);' : '') + (i === 2 ? 'background:var(--paper)' : '') + '"><p class="mono" style="margin:0 0 6px;font-size:12px;color:' + (i === 2 ? 'var(--verm-d)' : 'var(--mute)') + '">' + p[0] + '</p><h3 style="margin:0 0 8px;font-family:Fraunces,serif;font-weight:400;font-size:22px">' + p[1] + '</h3><p style="margin:0;font-size:15px;line-height:1.55;color:var(--mute)">' + p[2] + '</p></div>').join('');
+const EXAMPLES = [
+  ['Known result, reproduced', false, 'Lorenz attractor, ρ = 28', 'Chaos certified by a tube graph of 1,087 slices, with topological entropy at least log 2.', 'First proved by Mischaikow–Mrozek (1995) and Tucker (2002). Here the certificate is also checked end to end in Lean.'],
+  ['Known result, reproduced', false, 'Rössler system', 'Ten tubes for one return, entropy at least log(45)/25.', 'Checked in exact arithmetic and in Lean.'],
+  ['Preprint, not yet reviewed', true, 'Learning in 2×2 games', 'Multiplicative weights converge almost surely to a pure profile, for every game in a box.', 'You can run this one live above (mwu_basins).']
+];
+$('examples').innerHTML = EXAMPLES.map((e) => '<div class="card" style="display:flex;flex-direction:column;gap:10px"><span class="ui" style="align-self:flex-start;font-size:12px;font-weight:600;letter-spacing:.04em;padding:5px 10px;border-radius:999px;background:' + (e[1] ? '#F6DDD3' : '#E8DFCB') + ';color:' + (e[1] ? '#8A2F1C' : '#3B3229') + '">' + e[0] + '</span><h3 style="margin:4px 0 0;font-family:Fraunces,serif;font-weight:400;font-size:24px">' + e[2] + '</h3><p style="margin:0;font-size:16px;line-height:1.55;color:#3B3229">' + e[3] + '</p><p style="margin:0;font-size:14.5px;line-height:1.5;color:var(--mute)">' + e[4] + '</p></div>').join('');
+const RB = JSON.stringify(RUN[0].input);
+function fmt(o) { return '{\n' + Object.entries(o).map(([k, v]) => '  ' + JSON.stringify(k) + ': ' + JSON.stringify(v)).join(',\n') + '\n}'; }
+const SN = [
+  ['curl', 'curl https://dynacert.ruwad.io/v1/call/transition_bound \\\n  -H "Content-Type: application/json" \\\n  -d \'' + RB + '\''],
+  ['Python', 'import dynacert\n\ndata = {"task": "search", "slope": 2,\n        "samples": [[[0], [1], -1], [[1], [0], 2]]}\nreport = dynacert.call("transition_bound", data)\nassert report["certificate"]["value"] == "1/2"\n\n# anyone can re-check the certificate\ndata.update(task="verify", certificate=report["certificate"])\nassert dynacert.call("transition_bound", data) == report'],
+  ['Rust', 'use serde_json::json;\n\nlet out = dynacert::api::call("transition_bound", &json!({\n    "task": "search", "slope": 2,\n    "samples": [[[0], [1], -1], [[1], [0], 2]]\n}))?;']
+];
+function renderTabs() { $('tabs').innerHTML = SN.map((t, i) => '<button class="tab' + (i === st.tab ? ' on' : '') + '" data-tab="' + i + '">' + t[0] + '</button>').join(''); $('snippet').textContent = SN[st.tab][1]; }
+
+renderTabs(); renderRunEx(0); $('runcmd').value = RUN[0].cmd; $('runin').value = fmt(RUN[0].input);
+rebuild(); render(); reduce.addEventListener('change', motion); motion();
+addEventListener('resize', () => { clearSim = true; });
+</script>
+</body></html>
