@@ -43,6 +43,22 @@ pub(super) fn tuple(v: &Value, n: usize) -> Result<&[Value], String> {
     v.as_array().filter(|a| a.len() == n).map(Vec::as_slice).ok_or("wrong tuple length".into())
 }
 
+pub(super) fn signs(v: &Value) -> Result<Vec<Vec<u8>>, String> {
+    let rows = v.as_array().filter(|v| !v.is_empty()).ok_or("expected nonempty sign table")?;
+    let mut dense: Vec<Vec<u8>> = Vec::with_capacity(rows.len());
+    for row in rows {
+        let line = row.as_str().ok_or("expected a sign string")?.as_bytes();
+        if line.is_empty()
+            || line.iter().any(|b| !matches!(b, b'+' | b'-'))
+            || dense.first().is_some_and(|r| r.len() != line.len())
+        {
+            return Err("expected a rectangular table with entries + or -".into());
+        }
+        dense.push(line.to_vec());
+    }
+    Ok(dense)
+}
+
 impl Automaton {
     pub(super) fn read(v: &Value) -> Result<Self, String> {
         fields(v, &["initial", "next", "labels"])?;

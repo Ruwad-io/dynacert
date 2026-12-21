@@ -14,7 +14,7 @@
 //! automaton can count them in a product of four copies without expanding
 //! its 2^length entries. Replay uses a backward count of negative rectangles.
 //! Bounds use arbitrary-precision integers and strict comparisons only.
-use super::binary::{fields, natural, Automaton};
+use super::binary::{fields, natural, signs, Automaton};
 use rug::Integer as Z;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -141,18 +141,7 @@ impl Table {
         match (d.get("rows"), d.get("automaton")) {
             (Some(rows), None) => {
                 fields(d, &["rows", "certificate"])?;
-                let rows = rows.as_array().filter(|v| !v.is_empty()).ok_or("expected nonempty sign table")?;
-                let mut dense: Vec<Vec<u8>> = Vec::with_capacity(rows.len());
-                for row in rows {
-                    let line = row.as_str().ok_or("expected a sign string")?.as_bytes();
-                    if line.is_empty()
-                        || line.iter().any(|b| !matches!(b, b'+' | b'-'))
-                        || dense.first().is_some_and(|r| r.len() != line.len())
-                    {
-                        return Err("expected a rectangular table with entries + or -".into());
-                    }
-                    dense.push(line.to_vec());
-                }
+                let mut dense = signs(rows)?;
                 let (m, n) = (dense.len(), dense[0].len());
                 // Keep the smaller dimension as the outside pair loop.
                 if m > n {
