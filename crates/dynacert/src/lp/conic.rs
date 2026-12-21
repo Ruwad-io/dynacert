@@ -1,4 +1,4 @@
-//! Conic programs (zero, nonnegative and exponential cones) solved by Clarabel.
+//! Conic programs (zero, nonnegative, Lorentz and exponential cones) solved by Clarabel.
 //!
 //! Same role as the LP builder: the calling module states the program, this module only passes it to an existing
 //! engine (Clarabel, interior point) and returns primal and dual. It **proves nothing**: the caller rounds the
@@ -15,6 +15,8 @@ pub enum Cone {
     Zero(usize),
     /// s ≥ 0, dimension n
     Nonnegative(usize),
+    /// (u, v, w) with u >= hypot(v,w).
+    Lorentz3,
     /// (s₁, s₂, s₃) with s₃ ≥ s₂ exp(s₁/s₂), s₂ > 0 (closure): one block of 3 rows
     Exponential,
 }
@@ -23,7 +25,7 @@ impl Cone {
     pub fn dim(&self) -> usize {
         match self {
             Cone::Zero(n) | Cone::Nonnegative(n) => *n,
-            Cone::Exponential => 3,
+            Cone::Lorentz3 | Cone::Exponential => 3,
         }
     }
 }
@@ -90,6 +92,7 @@ pub fn solve(p: &ConicProblem, tolerance: f64, max_iterations: u32) -> ConicSolu
         .map(|c| match c {
             Cone::Zero(n) => SupportedConeT::ZeroConeT(*n),
             Cone::Nonnegative(n) => SupportedConeT::NonnegativeConeT(*n),
+            Cone::Lorentz3 => SupportedConeT::SecondOrderConeT(3),
             Cone::Exponential => SupportedConeT::ExponentialConeT(),
         })
         .collect();

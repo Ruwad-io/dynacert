@@ -26,6 +26,7 @@ pub mod ks_modes;
 pub mod local_repair;
 pub mod memory_rate;
 pub mod mixed_obstruction;
+pub mod modal_floor;
 pub mod mode_probe;
 pub mod moment_contact;
 pub mod orbit_budget;
