@@ -1,5 +1,5 @@
 {
- "source": "pistes/temps-discret-jeux/henon/certificat_K12_5_cap1.json ; m_eps par pistes/union-g/proto/ur_henon_conditions.py",
+ "source": "research certificate certificat_K12_5_cap1.json; m_eps from the research script ur_henon_conditions.py",
  "n": 19,
  "vertices": [
   "B0",

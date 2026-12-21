@@ -1,4 +1,4 @@
-//! Theorem MH-F on cells (mesure-hyperbolicite-g/THEORIE-MH.md §I.4 bis, Prop. MH-F2): area expansion of planes for a
+//! Theorem MH-F on cells (research note THEORIE-MH §I.4 bis, Prop. MH-F2): area expansion of planes for a
 //! polynomial flow in R³, read as the direction of the normal under the adjoint flow, in the affine chart n = (1, s, t).
 //!
 //! Variables (x, y, z, s, t). With A = DX(x) and w = Aᵀ(1, s, t):

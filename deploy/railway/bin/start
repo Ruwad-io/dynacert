@@ -1,5 +1,0 @@
-#!/bin/sh
-# The container stays up and computes nothing by itself: work is started with `job` (see README).
-mkdir -p /data/jobs
-echo "box ready: $(cat /root/recherche/VERSION); nproc=$(nproc); memory=$(free -g | awk '/Mem/{print $2}') GB"
-exec sleep infinity

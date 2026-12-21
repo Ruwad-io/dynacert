@@ -1,5 +1,5 @@
 //! Benches of `algcert` (THEORIE-CERTIFICATS-ALGEBRIQUES). Families are tests, never in the module.
-//! Data files `tests/data/algcert_*.json` come from the sympy proposers of the thread (pistes/certificats-algebriques-g);
+//! Data files `tests/data/algcert_*.json` come from the sympy proposers of the research notes (certificats-algebriques-g);
 //! the judge re-checks every identity and sign exactly.
 use serde_json::{json, Value};
 

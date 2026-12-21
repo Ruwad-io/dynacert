@@ -8,7 +8,7 @@
 //! S^2 <= m (mn + sqrt(n(n-1)K)). The latter bound keeps the diagonal
 //! exact before applying Cauchy-Schwarz. The former needs only r^2 < m,
 //! automatic for a rank excluded by the test. See
-//! pistes/g-complexite/MOMENT-DES-SIGNES.md for the normalization argument.
+//! research note MOMENT-DES-SIGNES for the normalization argument.
 //!
 //! Q counts all ordered rectangles with their product signs. A stream
 //! automaton can count them in a product of four copies without expanding

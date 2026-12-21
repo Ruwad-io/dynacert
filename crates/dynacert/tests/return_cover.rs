@@ -1,6 +1,6 @@
 //! Tests of the "return_cover" command (certified topological chaos of a natural Hamiltonian flow on one energy
 //! level, through covering relations of a first return map). Test case: H = ½(p₁² + p₂²) + ½ q₁² q₂², the planar
-//! reduction of homogeneous SU(2) Yang–Mills, at E = 1/2, section q₁ = q₂ (pistes/yang-mills-classique).
+//! reduction of homogeneous SU(2) Yang–Mills, at E = 1/2, section q₁ = q₂ (research notes, yang-mills-classique).
 use serde_json::{json, Value};
 
 fn stored() -> Value {

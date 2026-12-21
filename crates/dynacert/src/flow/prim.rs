@@ -11,7 +11,7 @@
 //!   y < 0: e^y Σ_k (−y)^k m! / (m + k + 1)!, all terms positive (substitution s ↦ 1 − s), no cancellation.
 //!   The sum stops at the first k with term ratio ≤ 1/2 from there on and term ≤ 2⁻⁶⁰ × partial sum; the tail is
 //!   then ≤ the next term / (1 − 1/2) (geometric bound, ratios decrease) and is added to the upper end.
-//! Written on 2026-12-20 (thread "chaos in Hodgkin–Huxley"); not yet reviewed.
+//! Written on 2026-12-20; not yet reviewed.
 use crate::arith::{Iv, Num};
 use rug::{float::Round, Float};
 

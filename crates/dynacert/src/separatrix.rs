@@ -1,4 +1,4 @@
-//! Separatrix loop of a planar saddle and the barrier lemma EX-B (THEORIE-EX §4, pistes/exclusion-cycles).
+//! Separatrix loop of a planar saddle and the barrier lemma EX-B (THEORIE-EX §4, research notes exclusion-cycles).
 //!
 //! Data: a planar polynomial field with parameters q in a box Q, a line H = {a·(z − p0) = 0} with a direction v
 //! along it, the half-lines H⁺ = {p0 + s v : s > 0} and R⁻ = {p0 − s v : s ≥ 0}, and an approximate saddle.

@@ -1,5 +1,5 @@
 //! Certified exclusion of periodic orbits away from equilibria and at infinity, in any dimension
-//! (pistes/exclusion-cycles/THEORIE-EX.md).
+//! (research note THEORIE-EX).
 //!
 //! Input: a polynomial field X(x; q) on ℝⁿ with parameters q in a box Π (format `probleme/1` of FORMAT-ZONES),
 //! and closed boxes ("holes") H_1..H_h. Region Ω = ℝⁿ minus the open holes. The module looks for a polynomial

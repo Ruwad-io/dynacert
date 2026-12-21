@@ -1,20 +1,33 @@
 #!/usr/bin/env bash
-# Scan avant envoi : secrets, chemins personnels, adresses, gros fichiers, fichiers de tiers.
+# Pre-push scan: secrets, personal paths, e-mail addresses, large files.
+# Usage: scripts/scanner.sh [--history]
+#   --history also scans every added line of every commit.
 # Exit 0 if nothing is found; 1 otherwise (each match is printed).
 set -u
 cd "$(dirname "$0")/.."
-fichiers=$(git ls-files 2>/dev/null || find . -type f -not -path './target/*' -not -path './.git/*')
-trouve=0
-signaler() { echo "[$1] $2"; trouve=1; }
-for f in $fichiers; do
-  [ -f "$f" ] || continue
-  case "$f" in LICENSE|scripts/scanner.sh) continue ;; esac
-  grep -nE '(/Users/|/home/[a-z]|C:\\Users)' "$f" | while read -r l; do echo "[chemin personnel] $f:$l"; done
-  grep -nE '(gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{20,}|xox[abp]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY)' "$f" \
-    | while read -r l; do echo "[secret] $f:$l"; done
-  grep -noE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}' "$f" | grep -v 'abonur@ruwad.io' \
-    | while read -r l; do echo "[adresse] $f:$l"; done
-  taille=$(wc -c < "$f")
-  [ "$taille" -gt 1000000 ] && echo "[gros fichier] $f : $taille octets"
-done | tee /dev/stderr | grep -q . && trouve=1
-exit $trouve
+paths='(/Users/|/home/[a-z]|C:\\Users)'
+secrets='(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|xox[abp]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY)'
+emails='[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+\.[a-z]{2,}'
+allowed='abonur@ruwad.io|noreply@anthropic.com'
+found=0
+report() {
+  local text; text=$(cat)
+  printf '%s\n' "$text" | grep -nE "$paths" | sed "s|^|[personal path] $1:|"
+  printf '%s\n' "$text" | grep -nE "$secrets" | sed "s|^|[secret] $1:|"
+}
+{
+  git ls-files -z | while IFS= read -r -d '' f; do
+    [ -f "$f" ] || continue
+    case "$f" in LICENSE|scripts/scanner.sh) continue ;; esac
+    report "$f" < "$f"
+    grep -noE "$emails" "$f" | grep -vE "$allowed" | sed "s|^|[address] $f:|"
+    size=$(wc -c < "$f")
+    [ "$size" -gt 1000000 ] && echo "[large file] $f: $size bytes"
+  done
+  if [ "${1:-}" = "--history" ]; then
+    git log --all -p --format='commit %h' -- . ':!scripts/scanner.sh' | grep -E '^\+[^+]' | report history
+    git log --all -p --format='' -- . ':!scripts/scanner.sh' | grep -E '^\+[^+]' | grep -oE "$emails" \
+      | grep -vE "$allowed" | sort -u | sed 's|^|[address] history: |'
+  fi
+} | tee /dev/stderr | grep -q . && found=1
+exit $found

@@ -1,4 +1,4 @@
-//! Tube along a trajectory arc (lemma TL of pistes/pont-mesures-tubes/THEORIE-PONT.md): search layer, the exact judge
+//! Tube along a trajectory arc (lemma TL of research note THEORIE-PONT): search layer, the exact judge
 //! (`graph`, contract §8 tests 1–4, 6, 7, 9, 10) decides.
 //!
 //! Given a start point x0 and a target region (box or ellipsoid), the arc of V from x0 to its first entry into the

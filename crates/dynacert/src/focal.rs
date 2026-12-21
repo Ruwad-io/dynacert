@@ -18,7 +18,7 @@
 //!   parts, r small limit cycles bifurcate.
 //!
 //! The same core runs in floating-point complex numbers (`C64`) for cross-checks only (never a certificate).
-//! Ported on 2026-12-20 from the thread prototype `pistes/hilbert-h3/code/focalrang`. AI-written, not yet reviewed.
+//! Ported on 2026-12-20 from the research prototype `focalrang`. AI-written, not yet reviewed.
 use rug::{Integer, Rational};
 use serde_json::{json, Value};
 use std::ops::{Add, Mul, Neg, Sub};

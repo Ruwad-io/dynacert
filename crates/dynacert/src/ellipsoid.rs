@@ -1,5 +1,5 @@
 //! Invariant ellipsoid around an attracting equilibrium of a quadratic polynomial field, exact certificate
-//! (pistes/pont-mesures-tubes/THEORIE-PONT.md §8: the "measure side" of the Lorenz bench, no passage leaves the zone).
+//! (research note THEORIE-PONT §8: the "measure side" of the Lorenz bench, no passage leaves the zone).
 //!
 //! Field V of degree ≤ 2 on ℝⁿ, rational centre c (an approximation of the equilibrium). With e = x − c,
 //! V(c + e) = δ + A e + R(e), R_i(e) = eᵀ H_i e. For L(e) = eᵀ P e:

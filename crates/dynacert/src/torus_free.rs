@@ -1,6 +1,6 @@
 //! Certified converse KAM for a Hamiltonian flow with two degrees of freedom: boxes of initial conditions
 //! through which no invariant surface transverse to a direction field passes (criterion C-KF′,
-//! pistes/g-conservatif/THEORIE-CONSERVATIF.md §5 bis).
+//! research note THEORIE-CONSERVATIF §5 bis).
 //!
 //! Setting: R⁴ with coordinates (x, y, p_x, p_y), ω = dx∧dp_x + dy∧dp_y, polynomial H, V = J∇H. A second
 //! polynomial K (an approximate integral, any polynomial is allowed) gives the direction field
@@ -16,7 +16,7 @@
 //! `flow` (Lohner), U on every step tube of the window. The times come from a floating-point proposer (not
 //! part of the proof).
 //!
-//! Written on 2026-12-20 (thread "G conservative"); not yet reviewed.
+//! Written on 2026-12-20; not yet reviewed.
 use crate::arith::{Iv, Num};
 use crate::flow::{self, Field, Issue, Set};
 use crate::orbits::Flow;

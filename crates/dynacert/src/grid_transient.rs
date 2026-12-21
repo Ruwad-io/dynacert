@@ -1,4 +1,4 @@
-//! Certified transient stability of lossless power networks (pistes THEORIE-RESEAUX-ELECTRIQUES, GR-1 to GR-4).
+//! Certified transient stability of lossless power networks (research note THEORIE-RESEAUX-ELECTRIQUES, GR-1 to GR-4).
 //!
 //! Network: nodes with inertia M_i > 0 (generators) or M_i = 0 (first-order, frequency-dependent loads), damping
 //! D_i > 0, injections P_i; lines e = (i, j) with susceptance B_e > 0 (voltage magnitudes already folded in):
@@ -15,7 +15,7 @@
 //! A floating-point simulation (RK4, bisection on the clearing time) is reported next to T for comparison; it
 //! proves nothing.
 //!
-//! Written on 2026-12-20 (thread « Certifier la stabilité des réseaux électriques »).
+//! Written on 2026-12-20.
 use crate::arith::{Iv, Num};
 use crate::lp::{self, Engine, Form, LpProblem, Status};
 use nalgebra::{DMatrix, DVector};

@@ -8,7 +8,7 @@
 //! F and G are both functions of h, and the involution component K = v²w + vw² − 2 of {h(v) = h(w)} passes through
 //! (1, 1) with slope −1: by Cherkas' criterion the origin is a centre for every real A. A is a polynomial variable
 //! here, so each identity holds for all A at once. The coefficients of Φ_A come from a sympy proposer
-//! (pistes/completude-g/code/centre-composition/); the judge only multiplies.
+//! (research prototype centre-composition); the judge only multiplies.
 use dynacert::algebra::{self, P};
 use rug::Rational;
 

@@ -1,5 +1,5 @@
 //! Classical multi-machine model of a MATPOWER case, Kron-reduced to the generator internal nodes, as input of
-//! `grid_transient` (pistes THEORIE-RESEAUX-ELECTRIQUES §8: data of the application).
+//! `grid_transient` (research note THEORIE-RESEAUX-ELECTRIQUES §8: data of the application).
 //!
 //! Standard construction (Anderson–Fouad, Pai): solved power flow (Vm, Va of the case), loads as constant
 //! admittances, each in-service generator behind its transient reactance x'_d with internal voltage

@@ -1,5 +1,5 @@
 //! Certified topological chaos of a natural Hamiltonian flow on one energy level: covering relations of the first
-//! return map to a section of the level (THEORIE-YM §4, theorem YM-C; pistes/yang-mills-classique).
+//! return map to a section of the level (THEORIE-YM §4, theorem YM-C; research notes yang-mills-classique).
 //!
 //! Setting. H(q, p) = ½|p|² + V(q) on R^{2d}, V polynomial (checked exactly on the input), energy E (rational).
 //! Section: hyperplane {a·(x − z₀) = 0} with a = (a_q, 0) (a configuration hyperplane), crossed with a·V = a_q·p > 0.
@@ -24,7 +24,7 @@
 //! orbit (`homoclinic_certificate`), with the graph 0 → 0, 0 → 1 → … → m → 0; a floating-point screen of every
 //! edge before the interval judge. No equation name in this file; tests in tests/.
 //!
-//! Written on 2026-12-20 (thread "Yang–Mills chaos"); not yet reviewed.
+//! Written on 2026-12-20; not yet reviewed.
 use crate::arith::{Iv, Num};
 use crate::flow::jet::{derive, div, eval, from_, monomials, pt};
 use crate::flow::{first_return, without_panic, Field, Hyperplane, Issue, Set};

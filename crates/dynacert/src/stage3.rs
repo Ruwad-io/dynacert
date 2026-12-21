@@ -1,4 +1,4 @@
-//! Stage 3 of the completeness theory (pistes/completude-g/THEORIE-COMPLETUDE.md §12): recreate a margin where
+//! Stage 3 of the completeness theory (research note THEORIE-COMPLETUDE §12): recreate a margin where
 //! there is none, for any equation. Generic tools only; no equation name appears here (examples are tests in
 //! `tests/stage3.rs`).
 //! - `monomials`: exact tensor polynomial -> sparse monomials (input format of the witness judges of `witness`);
@@ -9,7 +9,7 @@
 //! - `branch` (gesture 3 with an interval parameter): parametric Krawczyk; if K(B, P) ⊂ int B, then for **every**
 //!   parameter value in P the system has exactly one zero in B.
 //! Trust boundary: the preconditioner, the centre m and the radius are proposer data; the judges only do +, −, × in
-//! outward-rounded intervals (`Iv`) on exact rational inputs. Written 20 Dec. 2026 (completeness thread);
+//! outward-rounded intervals (`Iv`) on exact rational inputs. Written 20 Dec. 2026;
 //! statements: AI proof, reviewed by an AI referee, not by a human.
 use crate::algebra::{self, P};
 use crate::arith::{Iv, Num};

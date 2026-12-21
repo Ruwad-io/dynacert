@@ -1,4 +1,4 @@
-//! Criterion C-KF′ (pistes/g-conservatif/THEORIE-CONSERVATIF.md §5 bis).
+//! Criterion C-KF′ (research note THEORIE-CONSERVATIF §5 bis).
 //! Positive: Hénon–Heiles boxes near E = 1/6 are certified. Negative controls: `check` itself (the proof,
 //! not the proposer) must refuse every time triple on two integrable systems whose invariant tori are
 //! transverse to ξ. Containment: the interval P_t encloses the floating-point P_t at points of the box.

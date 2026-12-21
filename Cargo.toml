@@ -38,5 +38,5 @@ type_complexity = "allow"
 too_many_arguments = "allow"
 doc_lazy_continuation = "allow"
 doc_overindented_list_items = "allow"
-# `!(a > b)` est voulu : vrai aussi pour NaN, donc refus prudent dans les juges.
+# `!(a > b)` is intended: it is also true for NaN, so the judges refuse cautiously.
 neg_cmp_op_on_partial_ord = "allow"

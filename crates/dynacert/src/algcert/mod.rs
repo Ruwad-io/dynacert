@@ -18,7 +18,7 @@
 //! monomials); they are converted to the dense tensor `Poly` only for the Bernstein sign test. No Rust crate offers
 //! exact multivariate polynomials over GMP rationals with a compatible licence (symbolica is not open source;
 //! feanor-math has no GMP rationals); the operations needed here are simple.
-//! Added on 2026-12-20 (thread "Ajouter à G des certificats algébriques"). AI-written, not yet reviewed.
+//! Added on 2026-12-20. AI-written, not yet reviewed.
 use crate::poly::{BoxDomain, Poly};
 use crate::verdict::{positive_auto, Issue};
 use rug::Rational;

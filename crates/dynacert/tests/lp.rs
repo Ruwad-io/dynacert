@@ -72,7 +72,7 @@ fn box_doublings() {
 }
 
 /// Real case where HiGHS fails (status Unknown): the bounded division V6 of H(3), 4752 columns, 10868 rows, S = 10
-/// (built by pistes/hilbert-h3/code/division_lp.py). `Engine::Auto` must fall back to Clarabel and find the
+/// (built by the research script division_lp.py). `Engine::Auto` must fall back to Clarabel and find the
 /// division (margin ≈ 0). The "engine" key of the JSON door selects the engine.
 #[test]
 fn auto_falls_back_to_clarabel_on_h3_v6() {

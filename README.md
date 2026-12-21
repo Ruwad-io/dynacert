@@ -4,7 +4,19 @@
 
 dynacert checks mathematical statements about differential equations and maps by computer, so that a "yes" is a
 proof and not a numerical impression. It is the shared kernel of the *G theory* research programme (tube graphs,
-isolating blocks, sign certificates).
+isolating blocks, sign certificates), and it is written to be used on any polynomial system, not only those.
+
+- **Fast**: the kernel is Rust (interval and GMP arithmetic, Bernstein bounds, a validated Taylor integrator,
+  HiGHS and Clarabel for the searches), parallel with rayon.
+- **Simple to use**: one function, `dynacert.call(command, data)`, in Python, Rust and on the command line.
+- **Trustworthy**: solvers only propose; every "proved" goes through an exact or outward-rounded judge.
+
+| Start here | |
+|---|---|
+| [examples/quickstart.py](examples/quickstart.py) | three short proofs in Python: positivity on a box, no periodic orbit, a refused false claim |
+| [docs/COMMANDS.md](docs/COMMANDS.md) | every command, what it proves, where its input format is documented and tested |
+| [REPRODUCING.md](REPRODUCING.md) | how to replay the certificates of the papers that use dynacert |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | layers, rules, how to add a command |
 
 ## What it does
 
@@ -22,7 +34,7 @@ module replaces an older one only after an identical-output comparison.
 
 ## Quick start
 
-Rust:
+Rust (`Cargo.toml`: `dynacert = { git = "https://github.com/Ruwad-io/dynacert", tag = "v0.1.0" }`):
 
 ```rust
 use serde_json::json;
@@ -36,9 +48,12 @@ let out = dynacert::api::call("lp", &json!({
 Python:
 
 ```bash
-pip install maturin
-maturin develop --release -m crates/dynacert_py/Cargo.toml
+pip install "git+https://github.com/Ruwad-io/dynacert#subdirectory=crates/dynacert_py"
+# or, from a clone of this repository:
+pip install ./crates/dynacert_py
 ```
+
+The first install compiles the Rust kernel (a few minutes; see [Build requirements](#build-requirements)).
 
 ```python
 import dynacert
@@ -112,8 +127,7 @@ repository.
 dynacert vérifie par ordinateur des énoncés sur des équations différentielles. Exemple : « ce système n'a aucun
 cycle limite dans ce disque, pour tous les paramètres de ce pavé ». Un « oui » de dynacert est une preuve : il repose
 sur une arithmétique exacte ou à arrondi dirigé, jamais sur un calcul flottant seul. Les solveurs (LP, intégrateur)
-proposent des candidats ; un juge exact les vérifie. Les commentaires, la documentation et les
-noms du code aussi.
+proposent des candidats ; un juge exact les vérifie. Le code, les commentaires et la documentation sont en anglais.
 
 ## License
 
