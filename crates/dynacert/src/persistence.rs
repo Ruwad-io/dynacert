@@ -13,6 +13,7 @@ pub mod affine_roundtrip;
 pub mod allen_cahn;
 pub mod automaton_tableau;
 pub mod profile_roles;
+pub mod proof_balance;
 pub mod squeeze;
 pub(crate) mod transfer;
 pub mod transition;
