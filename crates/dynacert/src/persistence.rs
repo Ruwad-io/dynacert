@@ -67,6 +67,7 @@ pub mod retry_word;
 pub mod rule_escape;
 pub mod safe_load;
 pub mod sector_response;
+pub mod shattered_columns;
 pub mod sign_rank;
 pub mod sofic_entropy;
 pub mod sparse_clock;
