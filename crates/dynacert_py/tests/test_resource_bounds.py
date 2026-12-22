@@ -20,3 +20,17 @@ def test_resources(name, request_data, verdict):
     d["certificate"] = {}
     with pytest.raises(ValueError):
         dynacert.call(name, d)
+
+
+@pytest.mark.parametrize("bits, verdict", [(3, "impossible"), (4, "feasible")])
+def test_fixed_packet(bits, verdict):
+    d = dict(task="search", packet_bits=bits,
+             sites=[dict(growth=1, drift=1, actuation=1, error=1, radius=r)
+                    for r in ["7/2", "11/2", "11/2"]])
+    r = dynacert.call("bus_guard", d)
+    assert r["verdict"] == verdict
+    d.update(task="verify", certificate=r["certificate"])
+    assert dynacert.call("bus_guard", d) == r
+    d["packet_bits"] = 7 - bits
+    with pytest.raises(ValueError):
+        dynacert.call("bus_guard", d)

@@ -78,3 +78,27 @@ fn signed_cycle_and_forgery() {
     d["certificate"]["tables"][0][0] = json!("0");
     assert!(call("box_power", &d).is_err());
 }
+
+#[test]
+fn prescribed_packets_at_contact() {
+    let mut d = bus(&[2, 4, 4]);
+    d["packet_bits"] = json!(3);
+    assert_eq!(replay("bus_guard", d.clone())["verdict"], "impossible");
+    d["packet_bits"] = json!(4);
+    let r = replay("bus_guard", d.clone());
+    assert_eq!(r["verdict"], "feasible");
+    d["task"] = json!("verify");
+    d["certificate"] = r["certificate"].clone();
+    d["certificate"]["start"][0] = json!(0);
+    assert!(call("bus_guard", &d).is_err());
+    let mut e = bus(&[1]);
+    e["sites"][0]["radius"] = json!(3);
+    e["packet_bits"] = json!(1);
+    assert_eq!(replay("bus_guard", e.clone())["certificate"]["start"], json!([1]));
+    e["packet_bits"] = json!(0);
+    assert_eq!(replay("bus_guard", e.clone())["verdict"], "impossible");
+    e["packet_bits"] = json!(u64::MAX);
+    assert_eq!(replay("bus_guard", e.clone())["verdict"], "feasible");
+    e["sites"][0]["growth"] = json!(2);
+    assert!(call("bus_guard", &e).is_err());
+}

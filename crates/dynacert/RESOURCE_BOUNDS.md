@@ -87,3 +87,37 @@ continuous necessity and sufficiency arguments are mathematical inputs.
 
 Examples and tampering tests are in `tests/resource_bounds.rs` and
 `../dynacert_py/tests/test_resource_bounds.py`.
+
+### Prescribed packets on integrators
+
+Add `"packet_bits": B` to `bus_guard` to impose a common alphabet of
+at most 2^B letters per slot. This requires growth 1 at every site.
+B is an unsigned 64-bit integer and may be zero. The same semantics of
+sender choice apply. A size or silence signal cannot convey extra bits.
+
+If no site is blocked, write K=(R−ν−W)/W=N/D in lowest terms.
+Use a nonnegative integer state h ≤ N per site, starting at zero.
+Update h to ceil((h+D)/2^b) with b=B on the selected site and zero
+elsewhere. A site with nonpositive K is blocked. Search uses the same
+state graph traversal as the deadline problem. The grid integers N,D
+must each fit in 64 bits. Addition is widened before the shift.
+
+This is exact. On an adversarial transcript the possible reading
+centers have normalized half-measure z at least (previous z + 1)/2^b,
+with a full uncertainty interval of radius ν around each center.
+Propagation until the next action requires z ≤ K. Rounding Dz upward
+commutes with addition of D followed by division by 2^b and upward
+rounding. Conversely maintain a predicted center on the W/D lattice,
+with error at most ν + (D+h)W/D. Clip its noisy reading to the central
+interval of radius (D+h)W/D and cover it from the left with cells
+of length 2h'W/D. Project the transmitted midpoint onto the interval
+of radius R−ν−h'W/D. Cancel it with magnitude clipped to W for one
+unit of time. The resulting predicted center stays on the lattice.
+This construction assumes exact threshold comparisons.
+
+The result includes `packet_bits` in place of `sufficient_bits`.
+A positive certificate also contains `start`, a legal integer vector
+returned to itself after the proposed sender cycle. The zero state is
+bounded above by that vector and transitions preserve order. A negative
+rank certificate is checked on the integer states, not just on ages.
+Failure at a given budget leaves larger budgets undecided.

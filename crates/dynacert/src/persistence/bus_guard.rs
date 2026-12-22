@@ -15,7 +15,15 @@ impl Rules {
     const STATES: usize = 50_000;
 }
 
+// For integrators, ceil(D*z) retains every comparison with K=N/D.
+// Keep separate numerator and denominator for each site's normalized capacity.
+struct Grid {
+    budget: u64,
+    scales: Vec<(u64, u64)>,
+}
+
 struct Bus {
+    grid: Option<Grid>,
     periods: Vec<u64>,
     bits: Vec<u32>,
 }
@@ -81,11 +89,46 @@ impl Bus {
         let sites =
             d["sites"].as_array().filter(|v| (1..=Rules::SITES).contains(&v.len())).ok_or("invalid site count")?;
         let (periods, bits) = sites.iter().map(deadline).collect::<Result<Vec<_>, _>>()?.into_iter().unzip();
-        Ok(Self { periods, bits })
+        let grid = if let Some(b) = d.get("packet_bits") {
+            let budget = label(b)?;
+            let mut scales = Vec::new();
+            for site in sites {
+                if q(&site["growth"])? != 1 {
+                    return Err("packet_bits requires integrators".into());
+                }
+                let k = (q(&site["radius"])? - q(&site["error"])?) / q(&site["drift"])? - 1u32;
+                let pair = if k <= 0 {
+                    (0, 1)
+                } else {
+                    (
+                        k.numer().to_u64().ok_or("grid numerator too large")?,
+                        k.denom().to_u64().ok_or("grid denominator too large")?,
+                    )
+                };
+                scales.push(pair);
+            }
+            Some(Grid { budget, scales })
+        } else {
+            None
+        };
+        Ok(Self { periods, bits, grid })
     }
 
     fn step(&self, state: &[u64], sender: usize) -> Option<Vec<u64>> {
         let mut next = state.to_vec();
+        if let Some(grid) = &self.grid {
+            for (i, x) in next.iter_mut().enumerate() {
+                let (limit, scale) = grid.scales[i];
+                let sum = u128::from(*x) + u128::from(scale);
+                // Sum is positive and fits in 65 bits, even for enormous packet budgets.
+                let y = if i == sender { 1 + ((sum - 1) >> grid.budget.min(65)) } else { sum };
+                if y > u128::from(limit) {
+                    return None;
+                }
+                *x = y as u64;
+            }
+            return Some(next);
+        }
         for (i, x) in next.iter_mut().enumerate() {
             if i == sender {
                 *x = 0;
@@ -99,12 +142,20 @@ impl Bus {
         Some(next)
     }
 
+    fn valid(&self, s: &[u64]) -> bool {
+        if let Some(grid) = &self.grid {
+            s.iter().zip(&grid.scales).all(|(x, (limit, _))| x <= limit)
+        } else {
+            s.iter().zip(&self.periods).all(|(x, p)| x < p)
+        }
+    }
+
     fn propose(&self) -> Result<Value, String> {
         let n = self.periods.len();
         if let Some(i) = self.periods.iter().position(|&p| p == 0) {
             return Ok(json!({"blocked":i}));
         }
-        if self.periods.iter().all(|&p| p >= n as u64) {
+        if self.grid.is_none() && self.periods.iter().all(|&p| p >= n as u64) {
             return Ok(json!({"cycle":(0..n).collect::<Vec<_>>()}));
         }
         // Iterative depth-first traversal. For a live state, mark its stack position.
@@ -129,14 +180,18 @@ impl Bus {
             let Some(s) = self.step(state, i) else { continue };
             if let Some(&j) = live.get(&s) {
                 path.push(i);
-                return Ok(json!({"cycle":&path[j..]}));
+                return if self.grid.is_some() {
+                    Ok(json!({"cycle":&path[j..],"start":s}))
+                } else {
+                    Ok(json!({"cycle":&path[j..]}))
+                };
             }
             if let Some(&r) = done.get(&s) {
                 *rank = (*rank).max(r + 1);
                 continue;
             }
             if done.len() + live.len() >= Rules::STATES {
-                return Err("explicit age graph limit".into());
+                return Err("explicit state graph limit".into());
             }
             live.insert(s.clone(), stack.len());
             stack.push((s, 0, 0));
@@ -154,21 +209,39 @@ impl Bus {
             }
             "impossible"
         } else if c.get("cycle").is_some() {
-            fields(c, &["cycle"])?;
+            if self.grid.is_some() {
+                fields(c, &["cycle", "start"])?;
+            } else {
+                fields(c, &["cycle"])?;
+            }
             let word =
                 c["cycle"].as_array().filter(|v| (1..=Rules::STATES).contains(&v.len())).ok_or("invalid word")?;
-            let mut last = vec![None; n];
-            for (t, x) in word.iter().chain(word).enumerate() {
-                let i = index(x, n)?;
-                if let Some(prev) = last[i] {
-                    if (t - prev) as u64 > self.periods[i] {
-                        return Err("deadline missed".into());
-                    }
+            if self.grid.is_some() {
+                let start = tuple(&c["start"], n)?.iter().map(label).collect::<Result<Vec<_>, _>>()?;
+                if !self.valid(&start) {
+                    return Err("invalid starting bound".into());
                 }
-                last[i] = Some(t);
-            }
-            if last.contains(&None) {
-                return Err("missing site".into());
+                let mut state = start.clone();
+                for sender in word {
+                    state = self.step(&state, index(sender, n)?).ok_or("packet bound missed")?;
+                }
+                if state != start {
+                    return Err("integer cycle not closed".into());
+                }
+            } else {
+                let mut last = vec![None; n];
+                for (t, x) in word.iter().chain(word).enumerate() {
+                    let i = index(x, n)?;
+                    if let Some(prev) = last[i] {
+                        if (t - prev) as u64 > self.periods[i] {
+                            return Err("deadline missed".into());
+                        }
+                    }
+                    last[i] = Some(t);
+                }
+                if last.contains(&None) {
+                    return Err("missing site".into());
+                }
             }
             "feasible"
         } else {
@@ -178,8 +251,8 @@ impl Bus {
             for entry in list {
                 let v = tuple(entry, 2)?;
                 let s = tuple(&v[0], n)?.iter().map(label).collect::<Result<Vec<_>, _>>()?;
-                if s.iter().zip(&self.periods).any(|(x, p)| x >= p) || map.insert(s, label(&v[1])?).is_some() {
-                    return Err("invalid age vector".into());
+                if !self.valid(&s) || map.insert(s, label(&v[1])?).is_some() {
+                    return Err("invalid state vector".into());
                 }
             }
             if !map.contains_key(&vec![0; n]) {
@@ -196,6 +269,9 @@ impl Bus {
             }
             "impossible"
         };
+        if let Some(grid) = &self.grid {
+            return Ok(json!({"verdict":verdict,"deadlines":self.periods,"packet_bits":grid.budget,"certificate":c}));
+        }
         let bits = if verdict == "feasible" { json!(self.bits) } else { Value::Null };
         Ok(json!({"verdict":verdict,"deadlines":self.periods,"sufficient_bits":bits,"certificate":c}))
     }
@@ -203,13 +279,18 @@ impl Bus {
 
 pub fn call_json(d: &Value) -> Result<Value, String> {
     let bus = Bus::read(d)?;
+    let mut keys = vec!["task", "sites"];
+    if bus.grid.is_some() {
+        keys.push("packet_bits");
+    }
     match d["task"].as_str() {
         Some("search") => {
-            fields(d, &["task", "sites"])?;
+            fields(d, &keys)?;
             bus.judge(&bus.propose()?)
         }
         Some("verify") => {
-            fields(d, &["task", "sites", "certificate"])?;
+            keys.push("certificate");
+            fields(d, &keys)?;
             bus.judge(&d["certificate"])
         }
         _ => Err("expected search or verify".into()),
