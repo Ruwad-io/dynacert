@@ -27,6 +27,7 @@ pub mod entropy_probe;
 pub mod fluid_tail;
 pub mod forecast_balance;
 pub mod gram_tail;
+pub mod gate_span;
 pub mod grid_contact;
 pub mod knowledge;
 pub mod ks_modes;
