@@ -53,3 +53,23 @@ fn coarse_and_invalid() {
         assert!(call("metric_rate", &bad).is_err());
     }
 }
+
+#[test]
+fn rounding_all_tetrahedron_subsets() {
+    for k in 0..16 {
+        let pins = (0..4).map(|i| if k & (1 << i) != 0 { 32 } else { 0 }).collect::<Vec<_>>();
+        let mut d =
+            json!({"task":"pack","edges":[[0,1],[0,2],[0,3],[1,2],[1,3],[2,3]],"damping":pins,"level":2,"bits":12});
+        let p = call("metric_rate", &d).unwrap();
+        assert!(p["cover"].as_array().unwrap().len() >= 3);
+        d["task"] = json!("verify_pack");
+        d["certificate"] = p["certificate"].clone();
+        assert_eq!(call("metric_rate", &d).unwrap(), p);
+        d["certificate"]["blocks"] = json!([[0, 1, 1]]);
+        assert!(call("metric_rate", &d).is_err());
+        d.as_object_mut().unwrap().remove("certificate");
+        d["task"] = json!("search");
+        let s = call("metric_rate", &d).unwrap();
+        assert!(q(&p, "lower_nats") <= q(&s, "upper_nats"));
+    }
+}

@@ -221,6 +221,66 @@ impl Graph {
         "upper_nats":(self.mesh.clone()*hi).to_string(),"certificate":c}))
     }
 }
+// Greedy vertex-disjoint paths (triangles allowed), followed by residual edges.
+// The verifier needs only disjointness and coverage, never maximality or eigenvalues.
+impl Graph {
+    fn packing(&self) -> Value {
+        let n = self.pin.len();
+        let mut free = self.pin.iter().map(|p| *p == 0).collect::<Vec<_>>();
+        let mut blocks = Vec::new();
+        for size in [3, 2] {
+            for j in 0..n {
+                if !free[j] {
+                    continue;
+                }
+                let mut block = vec![j];
+                block.extend((0..n).filter(|&i| free[i] && self.adjacency[j][i] != 0).take(size - 1));
+                if block.len() == size {
+                    for &i in &block {
+                        free[i] = false;
+                    }
+                    blocks.push(block);
+                }
+            }
+        }
+        json!({"blocks":blocks})
+    }
+
+    fn check_packing(&self, c: &Value) -> Result<Value, String> {
+        if self.degree.iter().any(|&v| v != 3)
+            || self.pin.iter().any(|p| *p != 0 && *p != 32)
+            || self.mesh.clone() * self.cells != 2
+        {
+            return Err("packing requires cubic topology, pins 0 or 32 and level 2".into());
+        }
+        fields(c, &["blocks"])?;
+        let n = self.pin.len();
+        let mut covered = self.pin.iter().map(|p| *p != 0).collect::<Vec<_>>();
+        let mut used = covered.clone();
+        let mut weight = 0u32;
+        for v in c["blocks"].as_array().ok_or("missing blocks")? {
+            let b = v.as_array().filter(|b| matches!(b.len(), 2 | 3)).ok_or("invalid block")?;
+            let center = index(&b[0], n)?;
+            for item in b {
+                let i = index(item, n)?;
+                if used[i] || (i != center && self.adjacency[center][i] == 0) {
+                    return Err("pinned, repeated or nonadjacent site".into());
+                }
+                used[i] = true;
+                covered[i] = i == center || b.len() == 3;
+            }
+            weight += if b.len() == 3 { 87 } else { 46 };
+        }
+        for i in 0..n {
+            if !covered[i] && (0..i).any(|j| !covered[j] && self.adjacency[i][j] != 0) {
+                return Err("uncovered edge".into());
+            }
+        }
+        let cover = (0..n).filter(|&i| covered[i]).collect::<Vec<_>>();
+        Ok(json!({"verdict":"cover", "cover":cover, "lower_nats":Q::from((weight,123)).to_string(), "certificate":c}))
+    }
+}
+
 pub fn call_json(d: &Value) -> Result<Value, String> {
     let keys = ["task", "edges", "damping", "level", "bits", "certificate"];
     let graph = Graph::read(d)?;
@@ -233,7 +293,15 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
             fields(d, &keys)?;
             graph.judge(&d["certificate"])
         }
-        _ => Err("expected search or verify".into()),
+        Some("pack") => {
+            fields(d, &keys[..5])?;
+            graph.check_packing(&graph.packing())
+        }
+        Some("verify_pack") => {
+            fields(d, &keys)?;
+            graph.check_packing(&d["certificate"])
+        }
+        _ => Err("expected search, verify, pack or verify_pack".into()),
     }
 }
 #[cfg(test)]
