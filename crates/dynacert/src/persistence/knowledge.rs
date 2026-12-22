@@ -9,7 +9,10 @@ use serde_json::{json, Value};
 
 mod chart;
 mod cone;
+mod lean;
+mod session;
 mod surd;
+pub use session::Session;
 
 type Row = Vec<Q>;
 
@@ -23,6 +26,13 @@ impl Rules {
     const SCALE_BITS: u32 = 512;
     const IMAGES: usize = 200_000;
     const LEMMAS: usize = 32;
+    const LEAN_PROOFS: usize = 96;
+    const LEAN_TERMS: usize = 40000;
+    const STREAM: usize = 256;
+    const ROLLING: usize = 8;
+    const SIGNATURE_MODES: usize = 4;
+    const SIGNATURE_DIM: usize = 8;
+    const SIGNATURE_DEPTH: usize = 3;
     const WORD_DEPTH: usize = 32;
     const WORD_TERMS: usize = 50_000;
 }
@@ -176,6 +186,15 @@ fn solve(system: &System, start: &[Q], library: &[Value]) -> Result<Value, Strin
 /// A stored lemma is untrusted. All its identities, endpoint signs, input
 /// membership and implication of the requested observation are rechecked.
 pub fn call_json(d: &Value) -> Result<Value, String> {
+    if d["task"] == "stream" {
+        return session::stream(d);
+    }
+    if d["task"] == "signature" {
+        return session::signature(d);
+    }
+    if d["task"] == "lean" {
+        return lean::export(d);
+    }
     let system = System::read(d)?;
     match d["task"].as_str() {
         Some("learn") => {
@@ -208,6 +227,6 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
                 solve(&system, &start, library)
             }
         }
-        _ => Err("expected learn, check, solve or verify".into()),
+        _ => Err("expected learn, check, solve, verify, lean, stream or signature".into()),
     }
 }

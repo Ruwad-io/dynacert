@@ -53,6 +53,13 @@ impl Root {
         Ok(Self::new(q(&v[0])?, q(&v[1])?, d))
     }
 
+    pub fn coefficients(&self) -> (&Q, &Q, &Q) {
+        (&self.a, &self.b, &self.d)
+    }
+    pub fn as_rational(&self) -> Option<&Q> {
+        (self.b == 0).then_some(&self.a)
+    }
+
     pub fn data(&self) -> Value {
         json!([self.a.to_string(), self.b.to_string(), self.d.to_string()])
     }

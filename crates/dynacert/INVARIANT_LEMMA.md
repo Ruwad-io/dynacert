@@ -51,3 +51,22 @@ Related work includes [Rodman, Seyalioglu and Spitkovsky](https://arxiv.org/abs/
 At most 32 state variables, 16 modes, 32 library entries, 64 input bytes per rational and a 512-bit common denominator scale. The bound is 512 bytes per form coefficient in a lemma and 32768 bytes per quadratic coefficient. The unrolling search considers depth at most 32 and at most floor(50000/n²) word extensions. A 200000 ray-image guard is checked before each new candidate interval. The limits govern work only. An explicit word beyond the depth limit is refused even when mathematically valid. At high rank absence of a word in the search budget is inconclusive.
 
 Tests include a 625-matrix finite-prefix regression, Pell neighbours, an origin and a single ray, strict tampering below 10^-39, a changed alphabet, a changed goal, a failed strengthening and a first counterexample after 2^40 steps. The finite-prefix regression is only an empirical check. All-time positive conclusions rely on inductive invariance.
+
+## Lean proof source
+
+Give the same command `{"task":"lean","proofs":[...]}` where each entry is a complete `verify` request. The answer's `lean` field is self-contained Lean source for Mathlib. Save it as `Transfer.lean` and run `lake env lean Transfer.lean` in a matching project. The verdict `source` means code generation only. Inspect the emitted statement, check the correspondence with the input and require successful elaboration and the printed axioms for each answer. No external program can authorize a Lean theorem through this API.
+
+The generated file checks the input state, the actual affine modes, preservation for each letter, the goal implication and induction on all finite words. An explicit negative word is replayed in order instead. Identical predicates, preservation lemmas and output implications are shared across queries. The header includes an exact radical-sign argument for irrational endpoints. The compiler's maximality theorem, data translation, runtime and structural exclusion by exhaustive search are outside these declarations. The exporter refuses such exclusions. At most 96 proofs and 40000 counted input terms per module. Lean elaboration is subject to its own resource limits.
+
+## Sequential experiments
+
+A `stream` request takes a policy and a nonempty array `cases` of at most 256 records, each with only `goal`, `modes` and `initial`. The output gives all answers in order. A successful use of an earlier result reports its zero-based `origin`. No proofs, labels or extra data are accepted as input. For online use call `dynacert::persistence::knowledge::Session::new(policy)` followed by `step` on each raw case. Policies use one solver and one replay procedure.
+
+* `fresh` discards every result. `exact` replays whole proofs for identical requests.
+* `equations` caches positive lemmas by modes and goal.
+* `first` tries the lemma from the initial request on all later cases. `ablated` retains it but never offers it to the solver.
+* `rolling` tries up to eight distinct positive lemmas in order from newest to oldest. A hit does not change order.
+
+For the diagnostic `signature`, supply one raw `case` with at most eight variables and four modes. The result is the minimum and maximum observation at each word length from zero through three, divided by the absolute value of the first nonzero extremum if any. Different signatures preclude identical output series up to relabeling, duplicate letters and positive scaling. Collisions are inconclusive. The statistic is not a safety test.
+
+The example `cargo run --release --example lemma_stream -- cases.jsonl` measures twenty reset streams, alternating the order of the six policies, after a warm-up. The first request is paid but excluded from the score. Supply a previous output JSON as a second path to freeze the validation budgets before a new evaluation. The trace includes parsing, solver, witness replay, library update and serialization, excluding file I/O, scoring and Lean. The process is shared and the elapsed nanoseconds depend on the machine.

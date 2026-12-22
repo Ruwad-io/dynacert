@@ -19,7 +19,7 @@ pub(super) fn dot(r: &[Q], x: &[Q]) -> Q {
     r[1..].iter().zip(x).fold(r[0].clone(), |v, (a, b)| v + a.clone() * b)
 }
 
-fn pull(f: &[Q], m: &[Row]) -> Row {
+pub(super) fn pull(f: &[Q], m: &[Row]) -> Row {
     let mut res = vec![Q::new(); f.len()];
     res[0] = f[0].clone();
     for (a, r) in f[1..].iter().zip(m).filter(|(a, _)| **a != 0) {
@@ -55,7 +55,7 @@ impl Chart {
         Some(Self { h, g, i, j, det })
     }
 
-    fn affine(&self, r: &[Q]) -> Option<([Q; 2], Q)> {
+    pub(super) fn affine(&self, r: &[Q]) -> Option<([Q; 2], Q)> {
         let (i, j) = (self.i, self.j);
         let x = (r[i].clone() * &self.g[j] - r[j].clone() * &self.g[i]) / &self.det;
         let y = (self.h[i].clone() * &r[j] - self.h[j].clone() * &r[i]) / &self.det;

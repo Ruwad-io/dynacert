@@ -60,3 +60,27 @@ def test_refutation_by_exhaustion():
     d.update(task="verify", certificate=r["certificate"], modes=[[[0, 1]]])
     with pytest.raises(ValueError):
         invoke(d)
+
+
+def test_emit_source():
+    d = dict(task="solve", goal=[2, -1, 0], initial=[1, 3],
+             modes=[[[1, "3/8", "1/8"], [1, "1/8", "3/8"]]])
+    d.update(task="verify", certificate=invoke(d)["certificate"])
+    src = invoke(dict(task="lean", proofs=[d, dict(d, initial=[2, 1])]))
+    assert src["verdict"] == "source"
+    assert src["distinct_lemmas"] == 1
+    assert src["distinct_preservations"] == 1
+    assert src["lean"].count("(transfer0 step") == 2
+    with pytest.raises(ValueError):
+        invoke(dict(task="lean", proofs=[dict(d, initial=[3, 0])]))
+
+
+def test_sequential_replay():
+    seed = dict(initial=[1, 3], goal=[2, -1, 0],
+                modes=[[[1, "3/8", "1/8"], [1, "1/8", "3/8"]]])
+    second = dict(seed, initial=[2, 1])
+    d = dict(task="stream", policy="first", cases=[seed, second])
+    assert invoke(d)["answers"][1]["origin"] == 0
+    assert "origin" not in invoke(dict(d, policy="ablated"))["answers"][1]
+    sig = invoke(dict(task="signature", case=seed))
+    assert sig != invoke(dict(task="signature", case=second))

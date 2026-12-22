@@ -239,3 +239,81 @@ fn positive_slack_free_and_paid_discovery() {
     d["certificate"] = json!({"exhaustion":true});
     reject(&d);
 }
+
+#[test]
+fn proof_export_shares_the_rule_and_checks_its_inputs() {
+    let mut m = mixing();
+    let lemma = run(&m)["lemma"].clone();
+    m["task"] = json!("verify");
+    m["certificate"] = json!({"lemma":lemma});
+    m["initial"] = json!([1, 3]);
+    let mut s = m.clone();
+    s["initial"] = json!([0, 4]);
+    s["modes"] = json!([[[1, "1/4", "1/4"], [1, "1/4", "1/4"]]]);
+    let mut word = m.clone();
+    word["initial"] = json!([3, 3]);
+    word["certificate"] = json!({"word":[]});
+    let mut d = json!({"task":"lean","proofs":[m,s,word]});
+    let export = run(&d);
+    assert_eq!(export["verdict"], "source");
+    assert_eq!(export["distinct_lemmas"], 1);
+    assert_eq!(export["distinct_preservations"], 2);
+    assert_eq!(export["distinct_implications"], 1);
+    let code = export["lean"].as_str().unwrap();
+    assert_eq!(code.matches("theorem transfer0 ").count(), 1);
+    assert_eq!(code.matches("(transfer0 step").count(), 2);
+    assert!(!code.contains("sorry"));
+    assert!(!code.contains("native_decide"));
+    d["proofs"][1]["initial"] = json!([3, 0]);
+    reject(&d);
+}
+
+#[test]
+fn export_can_mix_quadratic_fields() {
+    let mut d = json!({"task":"solve","goal":[0,1,0],"initial":[1,0],
+        "modes":[[[0,"3/8","2/8"],[0,"4/8","3/8"]],[[0,"5/16","-1/8"],[0,"-11/32","3/16"]]]});
+    let s = solve(&d, "safe");
+    d["task"] = json!("verify");
+    d["certificate"] = s["certificate"].clone();
+    let src = run(&json!({"task":"lean","proofs":[d]}));
+    assert!(src["lean"].as_str().unwrap().contains("(root4 "));
+    let late = json!({"task":"verify","modes":[[["-1/1099511627776",1]]],"goal":[0,1],"initial":[1],
+        "certificate":{"exhaustion":true}});
+    reject(&json!({"task":"lean","proofs":[late]}));
+}
+
+#[test]
+fn explicit_session_memory_and_ablation() {
+    let seed = json!({"initial":[1,3],"goal":[2,-1,0],"modes":[[[1,"3/8","1/8"],[1,"1/8","3/8"]]]});
+    let changed = json!({"initial":[0,4],"goal":[2,-1,0],"modes":[[[1,"1/4","1/4"],[1,"1/4","1/4"]]]});
+    let mut other = seed.clone();
+    other["initial"] = json!([2, 1]);
+    let cases = json!([seed, other, changed, seed]);
+    for (policy, used) in [
+        ("fresh", [false, false, false]),
+        ("exact", [false, false, true]),
+        ("first", [true, true, true]),
+        ("equations", [true, false, true]),
+        ("ablated", [false, false, false]),
+        ("rolling", [true, true, true]),
+    ] {
+        let r = run(&json!({"task":"stream","policy":policy,"cases":cases}));
+        for (i, u) in used.iter().enumerate() {
+            let v = &r["answers"][i + 1];
+            assert_eq!(v["verdict"], "safe");
+            assert_eq!(v.get("origin").is_some(), *u);
+            if *u {
+                assert_eq!(v["origin"], 0)
+            }
+        }
+    }
+    reject(
+        &json!({"task":"stream","policy":"exact","cases":[{"initial":[0],"goal":[0,1],"modes":[[[0,1]]],"answer":"safe"}]}),
+    );
+    let sig = |q: &Value| run(&json!({"task":"signature","case":q}));
+    assert_ne!(sig(&seed), sig(&changed));
+    let mut twin = seed.clone();
+    twin["goal"] = json!([4, -2, 0]);
+    twin["modes"] = json!([seed["modes"][0], seed["modes"][0]]);
+    assert_eq!(sig(&seed), sig(&twin));
+}
