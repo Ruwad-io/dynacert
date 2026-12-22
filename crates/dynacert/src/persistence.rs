@@ -38,6 +38,7 @@ mod matrix_game;
 mod mechanical;
 pub mod memory_rate;
 pub mod metric_rate;
+pub mod majority_trace;
 pub mod mixed_obstruction;
 pub mod mixing_radius;
 pub mod modal_floor;
