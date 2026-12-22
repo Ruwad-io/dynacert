@@ -8,6 +8,8 @@ use rug::Integer;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+pub mod support;
+
 fn digits(v: &Value) -> Result<&str, String> {
     v.as_str()
         .filter(|s| s.bytes().all(|b| matches!(b, b'0' | b'1')) && u32::try_from(s.len()).is_ok())
