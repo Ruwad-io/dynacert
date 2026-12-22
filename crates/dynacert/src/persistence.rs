@@ -55,6 +55,7 @@ pub mod profile_roles;
 pub mod proof_balance;
 pub mod quadratic_return;
 pub mod query_exposure;
+pub mod query_memory;
 mod quotient;
 pub mod record_tail;
 pub mod retry_word;
