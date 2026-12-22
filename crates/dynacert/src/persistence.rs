@@ -72,6 +72,7 @@ pub mod sparse_clock;
 pub mod squeeze;
 pub mod stack;
 pub mod switch_rate;
+pub mod trace_cuts;
 pub(crate) mod transfer;
 pub mod transition;
 pub mod tree_ports;
