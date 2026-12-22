@@ -25,6 +25,7 @@ pub mod forecast_balance;
 pub mod gram_tail;
 pub mod grid_contact;
 pub mod ks_modes;
+pub mod local_ports;
 pub mod local_repair;
 pub mod memory_rate;
 pub mod metric_rate;
@@ -53,6 +54,7 @@ pub mod stack;
 pub mod switch_rate;
 pub(crate) mod transfer;
 pub mod transition;
+pub mod tree_ports;
 pub mod word_factors;
 
 fn mobius(mut n: u64) -> i64 {
