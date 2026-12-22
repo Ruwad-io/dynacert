@@ -8,6 +8,7 @@ use rug::Integer;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+pub mod audit;
 pub mod support;
 
 fn digits(v: &Value) -> Result<&str, String> {
@@ -44,13 +45,28 @@ impl Form {
     }
 }
 
-struct Gate {
+struct Gate<F = Form> {
     parents: Vec<usize>,
     table: Vec<bool>,
-    form: Form,
+    form: F,
 }
 
-impl Gate {
+impl<F> Gate<F> {
+    fn read_rule(g: &Value, i: usize, form: F) -> Result<Self, String> {
+        let parents = g["parents"]
+            .as_array()
+            .filter(|p| p.len() <= 2)
+            .ok_or("expected at most two parents")?
+            .iter()
+            .map(|j| index(j, i))
+            .collect::<Result<Vec<_>, _>>()?;
+        let table = digits(&g["table"])?;
+        if table.len() != 1usize << parents.len() {
+            return Err("wrong truth table length".into());
+        }
+        Ok(Self { parents, table: table.bytes().map(|c| c == b'1').collect(), form })
+    }
+
     fn apply(&self, mut value: impl FnMut(usize) -> Result<bool, String>) -> Result<bool, String> {
         let mut i = 0;
         for &p in &self.parents {
@@ -132,23 +148,11 @@ impl Problem {
         let mut gates = Vec::with_capacity(rows.len());
         for (i, g) in rows.iter().enumerate() {
             fields(g, &["parents", "table", "form"])?;
-            let parents = g["parents"]
-                .as_array()
-                .filter(|p| p.len() <= 2)
-                .ok_or("expected at most two parents")?
-                .iter()
-                .map(|j| index(j, i))
-                .collect::<Result<Vec<_>, _>>()?;
-            let table = digits(&g["table"])?;
             let form = digits(&g["form"])?;
-            if table.len() != 1usize << parents.len() || form.len() != width + 1 {
-                return Err("wrong truth table or affine form length".into());
+            if form.len() != width + 1 {
+                return Err("wrong affine form length".into());
             }
-            gates.push(Gate {
-                parents,
-                table: table.bytes().map(|c| c == b'1').collect(),
-                form: Form { bits: mask(&form[1..])?, c: form.starts_with('1') },
-            });
+            gates.push(Gate::read_rule(g, i, Form { bits: mask(&form[1..])?, c: form.starts_with('1') })?);
         }
         if let Some(t) = data.get("target") {
             fields(t, &["gate", "bit"])?;
