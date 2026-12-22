@@ -10,6 +10,7 @@
 //! This is the finite cancellation question in LARGEUR-LIBRE.md.
 //! The numerical LP and the affine projections only propose candidates.
 //! Neither participates in replay, which uses the original rationals.
+//! A prescribed positive integer total selects the exact count variant.
 use super::binary::{fields, signs, tuple};
 use crate::api::q;
 use crate::graph::{Mat, VecQ};
@@ -17,6 +18,8 @@ use crate::lp::{self, Engine, Form, LpProblem, Status};
 use crate::witness::{nearest_rational, project_affine};
 use rug::{Integer, Rational as Q};
 use serde_json::{json, Value};
+
+mod integer;
 
 enum Geometry {
     Rows(Mat),
@@ -343,6 +346,9 @@ impl Problem {
 /// A missing certificate requests discovery. Failed discovery is inconclusive.
 /// Replay rejects malformed data or a gap between the two rational bounds.
 pub fn call_json(d: &Value) -> Result<Value, String> {
+    if d.get("total").is_some() {
+        return integer::call_json(d);
+    }
     let prob = Problem::read(d)?;
     let (c, r) = if let Some(v) = d.get("certificate") {
         let c = prob.certificate(v)?;
