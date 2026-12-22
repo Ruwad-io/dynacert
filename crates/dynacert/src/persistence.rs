@@ -40,6 +40,7 @@ pub mod modal_floor;
 pub mod mode_probe;
 pub mod moment_contact;
 pub mod orbit_budget;
+pub mod orbit_envelope;
 pub mod posterior_reach;
 pub mod priority_capacity;
 mod probability;
