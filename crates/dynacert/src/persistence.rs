@@ -41,6 +41,7 @@ pub mod mode_probe;
 pub mod moment_contact;
 pub mod orbit_budget;
 pub mod orbit_envelope;
+pub mod orbit_horizon;
 pub mod posterior_reach;
 pub mod power_invariant;
 pub mod priority_capacity;
