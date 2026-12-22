@@ -13,6 +13,15 @@ use std::cmp::Ordering;
 
 pub(crate) mod fp61;
 
+/// The nonnegative rational square root, if it exists. No rounding.
+pub(crate) fn rational_sqrt(x: &Rational) -> Option<Rational> {
+    if x < &0 {
+        return None;
+    }
+    let y = Rational::from((x.numer().clone().sqrt(), x.denom().clone().sqrt()));
+    (y.clone().square() == *x).then_some(y)
+}
+
 pub trait Num: Clone + Send + Sync + std::fmt::Debug {
     /// true for exact arithmetic (the only one allowed to conclude "false")
     const EXACT: bool;

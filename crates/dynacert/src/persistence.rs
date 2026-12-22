@@ -26,6 +26,7 @@ pub mod fluid_tail;
 pub mod forecast_balance;
 pub mod gram_tail;
 pub mod grid_contact;
+pub mod knowledge;
 pub mod ks_modes;
 pub mod local_ports;
 pub mod local_repair;

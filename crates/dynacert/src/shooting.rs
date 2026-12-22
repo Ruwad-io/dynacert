@@ -2,7 +2,7 @@
 //! planar families. Only rational inequalities authorize conclusions. See SHOOTING.md.
 use crate::algebra::{derivative, difference as sub, embed, product_ as mul, scale, sum_ as add, P};
 use crate::api::q;
-use crate::arith::binom;
+use crate::arith::{binom, rational_sqrt};
 use crate::bernstein::Prepare;
 use crate::lp::{solve_lp, Engine, Form, LpProblem, Status};
 use crate::poly::substitute_affine;
@@ -392,11 +392,6 @@ pub fn call_json(d: &Value, rules: &Rules) -> Result<Value, String> {
     let mut result = report(found, Some(&a), disc == 0);
     result["search"] = json!({"degrees":rules.degrees,"steps":rules.steps,"calls":log});
     Ok(result)
-}
-
-fn rational_sqrt(x: &Q) -> Option<Q> {
-    let y = Q::from((x.numer().clone().sqrt(), x.denom().clone().sqrt()));
-    (y.clone().square() == *x).then_some(y)
 }
 
 enum Axis {
