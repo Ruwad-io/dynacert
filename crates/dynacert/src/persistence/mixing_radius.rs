@@ -2,7 +2,7 @@
 //! A negative witness needs one word only. A positive conclusion requires
 //! an exact identity or an upper cover of all suffixes, including the tail.
 use super::binary::{fields, index, label, tuple};
-use crate::api::q;
+use super::probability::{distribution, dot, row, scalar, Matrix, Row};
 use rug::Rational as Q;
 use serde_json::{json, Value};
 
@@ -13,34 +13,8 @@ impl Rules {
     const MODES: usize = 64;
     const STEPS: usize = 256;
     const TERMS: usize = 4_000_000;
-    const BYTES: usize = 64;
 }
 
-type Row = Vec<Q>;
-type Matrix = Vec<Row>;
-fn scalar(v: &Value) -> Result<Q, String> {
-    if v.as_str().is_some_and(|s| s.len() > Rules::BYTES) {
-        return Err("coefficient too long".into());
-    }
-    let a = q(v)?;
-    if a < 0 {
-        return Err("nonnegative data required".into());
-    }
-    Ok(a)
-}
-fn row(v: &Value, n: usize) -> Result<Row, String> {
-    tuple(v, n)?.iter().map(scalar).collect()
-}
-fn distribution(v: &Value, n: usize) -> Result<Row, String> {
-    let p = row(v, n)?;
-    if p.iter().fold(Q::new(), |s, x| s + x) != 1 {
-        return Err("expected probability row".into());
-    }
-    Ok(p)
-}
-fn dot(p: &Row, z: &Row) -> Q {
-    p.iter().zip(z).fold(Q::new(), |s, (a, b)| s + a.clone() * b)
-}
 struct Junction {
     modes: Vec<Matrix>,
     readout: Row,
