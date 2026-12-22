@@ -52,6 +52,7 @@ pub mod prefix_energy;
 pub mod priority_capacity;
 mod probability;
 pub mod profile_chain;
+pub mod profile_cuts;
 pub mod profile_parity;
 pub mod profile_roles;
 pub mod profile_width;
