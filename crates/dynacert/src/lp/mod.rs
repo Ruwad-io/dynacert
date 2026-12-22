@@ -13,6 +13,7 @@
 //! The dual (one weight ≥ 0 per row, summing to 1 for the margin form) is always returned: it is the discrete dual measure.
 mod clarabel_link;
 pub mod conic;
+pub(crate) mod cover;
 mod highs_link;
 
 /// Internal settings on a fixed scale; the report returns the value used.

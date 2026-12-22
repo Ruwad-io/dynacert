@@ -30,6 +30,7 @@ pub mod gram_tail;
 pub mod grid_contact;
 pub mod knowledge;
 pub mod ks_modes;
+pub mod lemma_cover;
 pub mod local_ports;
 pub mod local_repair;
 mod matrix_game;
