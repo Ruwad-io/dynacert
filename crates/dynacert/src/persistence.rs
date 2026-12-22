@@ -55,6 +55,7 @@ pub mod profile_chain;
 pub mod profile_cuts;
 pub mod profile_parity;
 pub mod profile_roles;
+pub mod profile_vote;
 pub mod profile_width;
 pub mod proof_balance;
 pub mod quadratic_return;
