@@ -16,6 +16,7 @@ pub mod allen_cahn;
 pub mod automatic_balance;
 pub mod automaton_tableau;
 mod binary;
+pub mod branch_pressure;
 pub mod causal_cover;
 pub mod chain_gain;
 pub mod entropy_probe;
