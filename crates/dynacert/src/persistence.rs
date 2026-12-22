@@ -48,6 +48,7 @@ pub mod orbit_horizon;
 pub mod posterior_reach;
 pub mod power_invariant;
 pub mod power_probe;
+pub mod prefix_energy;
 pub mod priority_capacity;
 mod probability;
 pub mod profile_chain;
