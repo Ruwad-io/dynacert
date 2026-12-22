@@ -48,11 +48,14 @@ impl Rule {
         if u > base || u > tiny {
             return Err("the two rate bounds are required".into());
         }
+        Ok(Self::at_rate(t, n, u))
+    }
+    fn at_rate(t: Q, n: u32, u: Q) -> Self {
         let w = u.clone() * Q::from((3, 2));
         let v = u.clone() * &w;
         let k = t.clone() / 16;
         let theta = t.clone() / 2;
-        Ok(Self { threshold: t, exponent: n, u, w, v, k, theta })
+        Self { threshold: t, exponent: n, u, w, v, k, theta }
     }
     fn parse(v: &Value) -> Result<Self, String> {
         fields(v, &["threshold", "exponent"])?;
@@ -69,6 +72,17 @@ impl Rule {
     fn encode(&self) -> Value {
         json!({"threshold":self.threshold.to_string(),"exponent":self.exponent})
     }
+}
+
+/// The same four generators including their limit at rate zero.
+/// The limit is used only for evaluation, never as an invariant certificate.
+pub(super) fn probe_table(exponent: Option<u32>) -> Result<[Matrix; 4], String> {
+    let t = Q::from((1, 4));
+    let p = match exponent {
+        Some(n) => Rule::new(t, n)?,
+        None => Rule::at_rate(t, 0, Q::new()),
+    };
+    Ok(words::generators(&p))
 }
 
 fn prior(p: &Projection) -> Mass {
