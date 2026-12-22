@@ -9,6 +9,15 @@ struct Rules;
 impl Rules {
     // At most 4096 * 10^6 * 10^6 total scaled cost, strictly below 2^53.
     const SITES: usize = 4096;
+    // Keep rational growth of the geometric alphabet bounded.
+    const BOOST_BYTES: usize = 64;
+    // Dimensionless sufficient constants of the cubic cable estimate.
+    const ROOT_SCALE: u32 = 10;
+    const MAX_READING: u32 = 3;
+    const LOOP_GAIN: u32 = 96;
+    const ACTION_SCALE: u32 = 450;
+    const STEP_DIVISOR: u32 = 100_000_000;
+    const NOISE_DIVISOR: u32 = 100_000;
     const COST: u64 = 1_000_000;
     const SCALE: u64 = 1_000_000;
 }
@@ -183,18 +192,66 @@ impl Network {
     }
 }
 
+// Optional sampled relay design for the cubic cable theorem. The LP witness
+// is unchanged. Recompute the alphabet and dimensionless requirements exactly.
+fn frame(boost: &Value, n: usize, checked: &Value) -> Result<Value, String> {
+    use rug::Rational as Q;
+    if boost.as_str().is_some_and(|s| s.len() > Rules::BOOST_BYTES) {
+        return Err("boost too long".into());
+    }
+    let a = crate::api::q(boost)?;
+    if a < 1 {
+        return Err("boost below one".into());
+    }
+    let top = Q::from(Rules::MAX_READING);
+    let mut levels = Vec::new();
+    if a.clone().square() >= n {
+        levels.push(top.to_string());
+    } else {
+        let scale = Rules::ROOT_SCALE;
+        let mut h = scale;
+        while h * h < scale * scale * (n as u32) {
+            h += 1;
+        }
+        let mut z = Q::from((1u32, h));
+        loop {
+            levels.push(z.to_string());
+            if z >= top {
+                break;
+            }
+            z *= a.clone() * 2u32;
+        }
+    }
+    let bits = (2 * levels.len()).next_power_of_two().ilog2() as u64;
+    let lo = label(&checked["lower_cost"])?;
+    let hi = label(&checked["upper_cost"])? * bits;
+    Ok(json!({"positive_levels_over_radius":levels,"gain":Rules::LOOP_GAIN,
+        "bits_per_port":bits,"weighted_frame_lower":lo,"weighted_frame_upper":hi,
+        "max_step":(Q::from(1)/(a.clone().square()*Rules::STEP_DIVISOR)).to_string(),
+        "max_noise_over_radius":(Q::from(1)/(a.clone()*Rules::NOISE_DIVISOR)).to_string(),
+        "max_power_over_radius_squared":(a*Rules::ACTION_SCALE).square().to_string()}))
+}
+
 pub fn call_json(d: &Value) -> Result<Value, String> {
-    let keys = ["task", "edges", "costs", "certificate"];
+    let mut keys = vec!["task", "edges", "costs"];
+    if d.get("boost").is_some() {
+        keys.push("boost");
+    }
     let net = Network::read(d)?;
-    match d["task"].as_str() {
+    let mut checked = match d["task"].as_str() {
         Some("search") => {
-            fields(d, &keys[..3])?;
+            fields(d, &keys)?;
             net.judge(&net.propose()?)
         }
         Some("verify") => {
+            keys.push("certificate");
             fields(d, &keys)?;
             net.judge(&d["certificate"])
         }
-        _ => Err("expected search or verify".into()),
+        _ => return Err("expected search or verify".into()),
+    }?;
+    if let Some(boost) = d.get("boost") {
+        checked["frame"] = frame(boost, net.price.len(), &checked)?;
     }
+    Ok(checked)
 }

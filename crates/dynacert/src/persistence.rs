@@ -32,6 +32,7 @@ pub mod local_repair;
 pub mod memory_rate;
 pub mod metric_rate;
 pub mod mixed_obstruction;
+pub mod mixing_radius;
 pub mod modal_floor;
 pub mod mode_probe;
 pub mod moment_contact;
