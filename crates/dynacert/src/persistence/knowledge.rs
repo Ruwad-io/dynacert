@@ -7,6 +7,7 @@ use cone::Cone;
 use rug::Rational as Q;
 use serde_json::{json, Value};
 
+mod budget;
 mod chart;
 mod cone;
 mod lean;
@@ -186,6 +187,9 @@ fn solve(system: &System, start: &[Q], library: &[Value]) -> Result<Value, Strin
 /// A stored lemma is untrusted. All its identities, endpoint signs, input
 /// membership and implication of the requested observation are rechecked.
 pub fn call_json(d: &Value) -> Result<Value, String> {
+    if d["task"] == "compare" {
+        return budget::compare(d);
+    }
     if d["task"] == "stream" {
         return session::stream(d);
     }
@@ -227,6 +231,6 @@ pub fn call_json(d: &Value) -> Result<Value, String> {
                 solve(&system, &start, library)
             }
         }
-        _ => Err("expected learn, check, solve, verify, lean, stream or signature".into()),
+        _ => Err("expected learn, check, solve, verify, lean, stream, compare or signature".into()),
     }
 }

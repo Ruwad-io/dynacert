@@ -317,3 +317,32 @@ fn explicit_session_memory_and_ablation() {
     twin["modes"] = json!([seed["modes"][0], seed["modes"][0]]);
     assert_eq!(sig(&seed), sig(&twin));
 }
+
+#[test]
+fn paired_trace_prices_the_origin_and_replays_both_policies() {
+    let c = json!({"modes":[[[1,"3/8","1/8"],[1,"1/8","3/8"]]],"goal":[2,-1,0],"initial":[1,3]});
+    let cases = json!([c, c, c]);
+    let policy = |p: &str, t: Value| {
+        let v = run(&json!({"task":"stream","policy":p,"cases":cases}));
+        json!({"policy":p,"answers":v["answers"],"cumulative":t})
+    };
+    let mut d = json!({"task":"compare","cases":cases,"budgets":[0,3,7],
+        "before":policy("fresh",json!([[1,3,9],[1,5,7]])),
+        "after":policy("first",json!([[1,4,6],[1,3,5]]))});
+    let answer = run(&d);
+    assert_eq!(answer["permanent_thresholds"], json!([4, 0]));
+    let r = &answer["scores"][1];
+    assert_eq!(r["gained"], json!([[1, 1]]));
+    assert_eq!(r["lost"], json!([[1, 1]]));
+    assert_eq!(r["wins"], 1);
+    assert_eq!(r["losses"], 1);
+    assert_eq!(answer["scores"][2]["gained"], json!([[2, 1]]));
+    let mut malformed = d.clone();
+    malformed["before"]["cumulative"][0][2] = json!(2);
+    reject(&malformed);
+    malformed = d.clone();
+    malformed["after"]["cumulative"] = json!([[0, 1, 2]]);
+    reject(&malformed);
+    d["after"]["answers"][1]["origin"] = json!(2);
+    reject(&d);
+}

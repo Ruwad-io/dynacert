@@ -84,3 +84,24 @@ def test_sequential_replay():
     assert "origin" not in invoke(dict(d, policy="ablated"))["answers"][1]
     sig = invoke(dict(task="signature", case=seed))
     assert sig != invoke(dict(task="signature", case=second))
+
+def test_paired_trace():
+    case = dict(goal=[2, -1, 0],
+                modes=[[[1, "3/8", "1/8"], [1, "1/8", "3/8"]]],
+                initial=[1, 3])
+    cases = [case] * 3
+
+    def trace(name, times):
+        return dict(invoke(dict(task="stream", policy=name, cases=cases)),
+                    cumulative=[times])
+
+    d = dict(task="compare", cases=cases, budgets=[2, 4, 6],
+             before=trace("fresh", [2, 4, 8]),
+             after=trace("first", [3, 5, 6]))
+    out = invoke(d)
+    assert out["permanent_thresholds"] == [5]
+    assert out["scores"][1]["lost"] == [[1, 1]]
+    assert out["scores"][2]["gained"] == [[2, 1]]
+    d["before"]["answers"][0]["verdict"] = "violated"
+    with pytest.raises(ValueError):
+        invoke(d)
