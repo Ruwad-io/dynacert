@@ -136,7 +136,6 @@ pub const COMMANDS: &[&str] = &[
     "tubes",
     "passage_tube",
     "return_cover",
-    "learning_cover",
     "mwu_basins",
     "transfer_bound",
     "contact_matrix",
